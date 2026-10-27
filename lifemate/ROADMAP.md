@@ -5,7 +5,7 @@
 > Kế hoạch trực quan: https://claude.ai/artifact/PsR3c7swuKb4sYhbvJMmJp
 > Ghi chú cho Claude Code: [CLAUDE.md](CLAUDE.md)
 
-**Đang làm:** Bước 2 · Agent với LLM giả lập (Bước 0–1 xong ngày 27/10 trên nhánh `dungx`).
+**Đang làm:** Bước 3 · Chuẩn bị thuê GPU (Bước 0–2 xong ngày 27/10 trên nhánh `dungx`).
 
 > Quy ước git: mọi thay đổi chỉ nằm trong `lifemate/` (kể cả `lifemate/.gitignore`), không sửa file ở gốc repo hay `datamate/`, để không xung đột với nhóm DataMate.
 
@@ -45,15 +45,15 @@ zaloaic2026/
     ├── src/
     │   ├── data.py             # ✅ đọc jsonl, catalog, ToolEnv của từng split
     │   ├── scorer.py           # ✅ chấm điểm đúng công thức BTC
-    │   ├── tools.py            # lọc schema tool, format cho prompt
-    │   ├── llm.py              # MockLLM (CPU) + backend model thật
-    │   ├── agent.py            # vòng lặp: LLM → validate → call
+    │   ├── tools.py            # ✅ lọc schema tool, format cho prompt
+    │   ├── llm.py              # ✅ MockLLM (CPU) · backend model thật ở Bước 3
+    │   ├── agent.py            # ✅ vòng lặp: LLM → validate → call
     │   └── asr.py              # phiên âm audio
     ├── scripts/
     │   ├── make_splits.py      # ✅ tách train_fit / dev / unseen_apps
     │   ├── evaluate.py         # ✅ chấm submission trên train
     │   ├── transcribe.py       # ASR toàn bộ audio → cache
-    │   └── predict.py          # chạy agent → submission.jsonl
+    │   └── predict.py          # ✅ chạy agent → submission.jsonl
     ├── splits/                 # ✅ danh sách id (có commit)
     ├── tests/                  # ✅ pytest
     ├── configs/
@@ -91,15 +91,17 @@ zaloaic2026/
 
 > Giả định của scorer khi trang đề không nói rõ: tham số rỗng (None, "", [], {}) coi như không có; hash dùng để chấm là hash khi replay lời gọi đã nộp. Xem đầu file `src/scorer.py`.
 
-## Bước 2 · Agent với LLM giả lập — 28–29/10 (CPU)
+## Bước 2 · Agent với LLM giả lập — 27/10 (CPU) ✅
 
-- [ ] **[Claude]** `tools.py`: lọc tool theo `installed_apps`, format schema gọn cho prompt, ước lượng số token
-- [ ] **[Claude]** `llm.py`: `MockLLM` (đọc lại đáp án gold để kiểm tra pipeline) + giao diện chung cho model thật
-- [ ] **[Claude]** `agent.py`: vòng lặp tối đa N bước, `validate` trước `call`, 3 nhánh kết thúc, giới hạn thời gian mỗi mẫu
-- [ ] **[Claude]** `predict.py`: ghi `submission.jsonl` đúng định dạng; chạy `--validate` của zaic_tools
-- [ ] **[Claude]** Chạy end-to-end với `MockLLM` trên dev → phải ra **100 điểm**
+- [x] **[Claude]** `tools.py`: lọc tool theo `installed_apps` (+ `sys`), function spec kiểu OpenAI cho chat template, bản text gọn (`compact_listing`, ≈ ½ số token của JSON), ước lượng token khi chưa có tokenizer
+- [x] **[Claude]** `llm.py`: giao diện `LLM.generate(Prompt) -> Reply` + `count_tokens`, `MockLLM` phát lại gold, `build_llm` để đăng ký backend
+- [x] **[Claude]** `agent.py`: tối đa 10 bước, `validate` trước `call` (lời gọi sai schema báo lại cho LLM, không chạy), bỏ lời gọi **đọc** lặp lại (lời gọi **ghi** lặp thì giữ: gold có đổi thưởng 2 lần), dừng sau `ask_missing_info`, giới hạn 25 s, cắt history cũ khi vượt context
+- [x] **[Claude]** `predict.py`: ghi `submission.jsonl` + `*_trace.jsonl` (từng bước, lý do dừng, thời gian), tự chạy `--validate` của zaic_tools; transcript lấy từ `audio_text` (`--transcripts gold`) hoặc file cache ASR
+- [x] **[Claude]** Chạy end-to-end với `MockLLM`: dev **100,00**, toàn bộ train **100** (test `tests/test_agent.py`, 19 test qua); 0 lỗi schema
 
-**Xong khi:** đổi `MockLLM` sang model thật là chạy được, không phải sửa code khác.
+**Xong khi:** đổi `MockLLM` sang model thật là chạy được, không phải sửa code khác. ✅ (backend mới chỉ cần cài `generate` + `count_tokens` và đăng ký trong `build_llm`)
+
+> Ước lượng prompt trên train (heuristic 3 ký tự/token, cần đo lại bằng tokenizer thật): p50 ≈ 5.100, p95 ≈ 8.000, max ≈ 9.900 token với tool dạng JSON, chưa mẫu nào phải cắt history.
 
 ## Bước 3 · Chuẩn bị thuê GPU — 29/10 (chưa tốn tiền)
 

@@ -72,6 +72,33 @@ def read_ids(path: Path) -> List[str]:
         return [line.strip() for line in f if line.strip()]
 
 
+def user_audios(sample: Dict[str, Any]) -> List[str]:
+    """Relative paths of every user audio of a sample: history turns first, then the final request."""
+    return [t["audio"] for t in sample.get("history", []) if t["role"] == "user"] + [sample["audio"]]
+
+
+def gold_transcripts(samples: Iterable[Dict[str, Any]]) -> Dict[str, str]:
+    """{audio path: audio_text} from the labelled split, standing in for ASR output."""
+    out = {}
+    for s in samples:
+        out[s["audio"]] = s["audio_text"]
+        for t in s.get("history", []):
+            if t["role"] == "user":
+                out[t["audio"]] = t["audio_text"]
+    return out
+
+
+def load_transcripts(path: Path) -> Dict[str, str]:
+    """ASR cache: one {"audio": <relative path>, "text": ...} per line."""
+    out = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                row = json.loads(line)
+                out[row["audio"]] = row["text"]
+    return out
+
+
 def import_zaic_tools(root: Path, split: str) -> ModuleType:
     """Import the zaic_tools package shipped with `split`.
 

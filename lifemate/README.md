@@ -32,7 +32,11 @@ PYTHONPATH=. .venv/Scripts/python scripts/make_splits.py
 # 3. Score a submission on train, optionally on a subset
 PYTHONPATH=. .venv/Scripts/python scripts/evaluate.py --pred outputs/dev/submission.jsonl --ids splits/dev.txt
 
-# 4. Organisers' schema check of a submission (run from data/lifemate)
+# 4. Run the agent (MockLLM replays gold: pipeline check, must score 100) and score it
+PYTHONPATH=. .venv/Scripts/python scripts/predict.py --ids splits/dev.txt --llm mock --out outputs/dev_mock/submission.jsonl
+PYTHONPATH=. .venv/Scripts/python scripts/evaluate.py --pred outputs/dev_mock/submission.jsonl --ids splits/dev.txt
+
+# 5. Organisers' schema check of a submission (run from data/lifemate)
 PYTHONUTF8=1 PYTHONPATH=public_test python -m zaic_tools --split public_test --root . --validate submission.jsonl
 ```
 

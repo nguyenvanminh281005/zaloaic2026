@@ -32,6 +32,7 @@ Audio tiếng Việt (yêu cầu cuối + các lượt user trong history) + con
 
 ```bash
 PYTHONPATH=. .venv/Scripts/python -m pytest -q
+PYTHONPATH=. .venv/Scripts/python scripts/predict.py --ids splits/dev.txt --llm mock --out outputs/dev_mock/submission.jsonl  # tự chạy --validate
 PYTHONPATH=. .venv/Scripts/python scripts/evaluate.py --pred <submission.jsonl> --ids splits/dev.txt
 # kiểm tra schema theo BTC, chạy trong ../data/lifemate:
 PYTHONUTF8=1 PYTHONPATH=public_test ../../lifemate/.venv/Scripts/python -m zaic_tools --split public_test --root . --validate <file>
