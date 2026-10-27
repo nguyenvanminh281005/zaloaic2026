@@ -1,0 +1,5 @@
+# Rented Linux GPU box (setup.sh). vllm 0.31.0 pins torch 2.13.0 built for CUDA 13.0 -> NVIDIA driver >= 580.
+-r requirements.txt
+vllm==0.31.0
+torch==2.13.0
+transformers==5.17.0
