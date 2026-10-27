@@ -50,9 +50,10 @@ def parse_vietnamese_date(
     val: Any,
     fallback_year: Optional[int] = None,
     allow_excel_serial: bool = False,
+    keep_time: bool = False,
 ) -> Optional[str]:
     """Parse common Vietnamese date strings (and Excel serial dates when allow_excel_serial=True)
-    into pure 10-character ISO 'YYYY-MM-DD'.
+    into pure 10-character ISO 'YYYY-MM-DD' (or 'YYYY-MM-DD HH:MM:SS' when keep_time=True).
     Returns None if val is not a valid date.
     """
     if val is None:
@@ -63,13 +64,19 @@ def parse_vietnamese_date(
     except Exception:
         pass
     if isinstance(val, datetime.datetime):
+        if keep_time and (val.hour != 0 or val.minute != 0 or val.second != 0):
+            return val.strftime("%Y-%m-%d %H:%M:%S")
         return val.strftime("%Y-%m-%d")
     if isinstance(val, datetime.date):
         return val.strftime("%Y-%m-%d")
 
     if allow_excel_serial and isinstance(val, (int, float)) and not isinstance(val, bool):
-        if 43831 <= float(val) <= 47848:  # 2020-01-01 .. 2030-12-31
-            dt = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(val)))
+        fval = float(val)
+        if 43831 <= fval <= 47848:  # 2020-01-01 .. 2030-12-31
+            if keep_time and (fval % 1.0) > 1e-6:
+                dt_full = datetime.datetime(1899, 12, 30) + datetime.timedelta(days=fval)
+                return dt_full.strftime("%Y-%m-%d %H:%M:%S")
+            dt = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(fval))
             return dt.isoformat()
 
     s = str(val).strip()
@@ -79,6 +86,9 @@ def parse_vietnamese_date(
     if allow_excel_serial and re.match(r"^\d{5}(?:\.\d+)?$", s):
         num_val = float(s)
         if 43831 <= num_val <= 47848:
+            if keep_time and (num_val % 1.0) > 1e-6:
+                dt_full = datetime.datetime(1899, 12, 30) + datetime.timedelta(days=num_val)
+                return dt_full.strftime("%Y-%m-%d %H:%M:%S")
             dt = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(num_val))
             return dt.isoformat()
 
@@ -86,7 +96,13 @@ def parse_vietnamese_date(
     if m:
         y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
         try:
-            return datetime.date(y, mo, d).isoformat()
+            dt = datetime.date(y, mo, d)
+            if keep_time and m.group(4) is not None:
+                hh, mm = int(m.group(4)), int(m.group(5))
+                ss = int(m.group(6)) if m.group(6) else 0
+                if hh != 0 or mm != 0 or ss != 0:
+                    return f"{dt.isoformat()} {hh:02d}:{mm:02d}:{ss:02d}"
+            return dt.isoformat()
         except ValueError:
             return None
 
@@ -94,7 +110,13 @@ def parse_vietnamese_date(
     if m:
         d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
         try:
-            return datetime.date(y, mo, d).isoformat()
+            dt = datetime.date(y, mo, d)
+            if keep_time and m.group(4) is not None:
+                hh, mm = int(m.group(4)), int(m.group(5))
+                ss = int(m.group(6)) if m.group(6) else 0
+                if hh != 0 or mm != 0 or ss != 0:
+                    return f"{dt.isoformat()} {hh:02d}:{mm:02d}:{ss:02d}"
+            return dt.isoformat()
         except ValueError:
             return None
 
@@ -120,32 +142,92 @@ def parse_vietnamese_date(
     return None
 
 
-def parse_clean_number(val: Any) -> Optional[Union[int, float]]:
-    """Parse formatted Vietnamese numeric strings like '560,000', '1.250.000 đ' into int/float."""
+_TR_SPLIT_RE = re.compile(r"^(-?\d+)\s*(?:tr|triệu|trieu)\s*(\d{1,3})\s*(?:đ|vnđ|vnd|đồng|d)?$", re.IGNORECASE)
+_TR_DEC_RE = re.compile(r"^(-?\d+(?:[.,]\d+)?)\s*(?:tr|triệu|trieu)\s*(?:đ|vnđ|vnd|đồng|d)?$", re.IGNORECASE)
+_K_DEC_RE = re.compile(r"^(-?\d+(?:[.,]\d+)?)\s*(?:k|nghìn|nghin|ngàn|ngan)\s*(?:đ|vnđ|vnd|đồng|d)?$", re.IGNORECASE)
+_QTY_UNIT_RE = re.compile(r"^(-?\d+(?:[.,]\d+)?)\s+[a-zA-ZÀ-ỹ]")
+
+
+def parse_clean_number(val: Any, allow_unit_suffix: bool = False) -> Optional[Union[int, float]]:
+    """Parse formatted Vietnamese numeric strings like:
+    - '560,000', '1.250.000 đ', '10.000đ', '189.000', '129 000'
+    - '1tr090' (1,090,000), '19tr990' (19,990,000), '16,56tr' (16,560,000), '294,7703tr' (294,770,300)
+    - '29k' (29,000), '14036k' (14,036,000), '611 nghìn' (611,000)
+    - '2 viên', '1 bao 25kg', '3 đĩa' when allow_unit_suffix=True
+    into int/float.
+    """
     if val is None or isinstance(val, bool):
         return None
     if isinstance(val, (int, float)):
-        if pd.isna(val):
+        try:
+            if pd.isna(val):
+                return None
+        except Exception:
             return None
+        if isinstance(val, float) and val.is_integer():
+            return int(val)
         return val
     s = str(val).strip()
-    if not s:
+    if not s or s.upper() in ("#VALUE!", "#N/A", "#REF!", "#DIV/0!", "N/A", "NAN", "NONE", "-"):
         return None
+
+    # Shorthand: 1tr090, 19tr990, 9tr960, 1tr2
+    m_tr_split = _TR_SPLIT_RE.match(s)
+    if m_tr_split:
+        g1_str, g2_str = m_tr_split.group(1), m_tr_split.group(2)
+        sign = -1 if g1_str.startswith("-") else 1
+        millions = abs(int(g1_str)) * 1_000_000
+        thousands = int(g2_str.ljust(3, "0")) * 1_000
+        return sign * (millions + thousands)
+
+    # Shorthand: 16,56tr, 294,7703tr, 4,544tr, 6tr
+    m_tr_dec = _TR_DEC_RE.match(s)
+    if m_tr_dec:
+        num_f = float(m_tr_dec.group(1).replace(",", ".")) * 1_000_000.0
+        rounded = round(num_f, 2)
+        return int(rounded) if rounded.is_integer() else rounded
+
+    # Shorthand: 29k, 79k, 14036k, 611 nghìn
+    m_k_dec = _K_DEC_RE.match(s)
+    if m_k_dec:
+        num_f = float(m_k_dec.group(1).replace(",", ".")) * 1_000.0
+        rounded = round(num_f, 2)
+        return int(rounded) if rounded.is_integer() else rounded
+
     # Remove currency symbols
+    has_currency = bool(re.search(r"(?:đ|vnđ|vnd|đồng)\s*$", s, flags=re.IGNORECASE))
     s_clean = re.sub(r"\s*(?:đ|vnđ|vnd|đồng)\s*$", "", s, flags=re.IGNORECASE).strip()
-    # Comma-separated thousands: e.g., 1,250,000 or -560,000
-    if re.match(r"^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$", s_clean):
+
+    # Space-separated thousands: e.g., '129 000', '16 076'
+    if re.match(r"^-?\d{1,3}(?:\s+\d{3})+(?:\.\d+)?$", s_clean):
+        s_clean = re.sub(r"\s+", "", s_clean)
+    # Comma-separated thousands: e.g., 1,250,000 or 62,000.0000
+    elif re.match(r"^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$", s_clean):
         s_clean = s_clean.replace(",", "")
-    # Dot-separated thousands: e.g., 1.250.000 (at least 2 dots, or 1 dot followed by 3 digits when integer money)
-    elif re.match(r"^-?\d{1,3}(?:\.\d{3}){2,}$", s_clean):
+    # Dot-separated thousands with optional comma decimal: e.g., 1.250.000, 10.000, 189.000, 581.333đ
+    elif re.match(r"^-?\d{1,3}(?:\.\d{3}){2,}(?:,\d+)?$", s_clean):
+        s_clean = s_clean.replace(".", "").replace(",", ".")
+    elif re.match(r"^-?\d{1,3}\.\d{3}$", s_clean) and (has_currency or s_clean.endswith("00") or s_clean.endswith("50") or int(s_clean.split(".")[0].lstrip("-")) >= 1):
         s_clean = s_clean.replace(".", "")
+
     try:
         if "." in s_clean:
             f = float(s_clean)
             return int(f) if f.is_integer() else f
         return int(s_clean)
     except ValueError:
-        return None
+        pass
+
+    if allow_unit_suffix:
+        m_qty = _QTY_UNIT_RE.match(s)
+        if m_qty:
+            try:
+                f = float(m_qty.group(1).replace(",", "."))
+                return int(f) if f.is_integer() else f
+            except ValueError:
+                return None
+
+    return None
 
 
 def _col_letters_to_index(letters: str) -> int:
@@ -268,8 +350,46 @@ def _recover_truncated_xlsx_sheets(fpath: Path) -> Dict[str, pd.DataFrame]:
     return sheets
 
 
+_SUMMARY_ROW_RE = re.compile(
+    r"^(?:tổng(?:\s+(?:cộng|ngày|tháng|tuần|quý|năm|kỳ|đơn|tiền|số|kết|thu|chi))?|cộng(?:\s+(?:ngày|tháng|tuần|quý|năm|kỳ))?|total|subtotal|grand\s+total)(?:\s*[:\-]?\s*[\d/\-\w\s]*)?$",
+    re.IGNORECASE,
+)
+
+
+def _is_summary_or_repeated_header_row(row: Sequence[Any], headers_lower: Sequence[str], max_cols: int) -> bool:
+    """Detect in-table subtotal/summary rows (Rulebook §8: 'Cuối bảng hoặc cuối mỗi kỳ (ngày, tháng...)
+    đôi khi có dòng tổng cộng... Không tính các dòng này vào số đơn hay doanh thu') and repeated header rows.
+    """
+    non_null_strs: List[str] = []
+    header_matches = 0
+    for idx, c in enumerate(row):
+        if c is not None:
+            s = str(c).strip()
+            if s and s.lower() != "nan":
+                non_null_strs.append(s)
+                if idx < len(headers_lower) and s.lower() == headers_lower[idx]:
+                    header_matches += 1
+
+    if not non_null_strs:
+        return True
+
+    # Repeated header row inside sheet (e.g. dev_002)
+    if header_matches >= max(2, min(4, max_cols - 1)):
+        return True
+
+    # Check if any of the first 4 non-empty cells is a summary/subtotal label
+    for s in non_null_strs[:4]:
+        s_low = unicodedata.normalize("NFC", s).lower()
+        if s_low in ("tổng", "tổng cộng", "total", "subtotal", "cộng", "grand total"):
+            return True
+        if _SUMMARY_ROW_RE.match(s_low) and not s_low.startswith("tổng hợp"):
+            if len(non_null_strs) <= max(4, max_cols // 2 + 1):
+                return True
+    return False
+
+
 def _rows_to_dataframe(rows: List[List[Any]]) -> pd.DataFrame:
-    """Detect header row, strip banner/title rows and summary footers, and construct DataFrame."""
+    """Detect header row, strip banner/title rows, in-table period subtotals, and summary footers."""
     if not rows:
         return pd.DataFrame()
     max_cols = max(len(r) for r in rows)
@@ -300,19 +420,11 @@ def _rows_to_dataframe(rows: List[List[Any]]) -> pd.DataFrame:
             seen[h_str] = 1
         headers.append(h_str)
 
-    data_rows = norm_rows[header_idx + 1 :]
-    # Strip trailing summary / total rows
-    while data_rows:
-        last_r = data_rows[-1]
-        non_null = [str(c).strip().lower() for c in last_r if c is not None and str(c).strip() != ""]
-        if not non_null:
-            data_rows.pop()
-            continue
-        first_text = non_null[0]
-        if first_text in ("tổng", "tổng cộng", "total", "cộng") and len(non_null) <= max(2, max_cols // 2):
-            data_rows.pop()
-        else:
-            break
+    headers_lower = [unicodedata.normalize("NFC", h).lower() for h in headers]
+    raw_data_rows = norm_rows[header_idx + 1 :]
+    data_rows = [
+        r for r in raw_data_rows if not _is_summary_or_repeated_header_row(r, headers_lower, max_cols)
+    ]
 
     return pd.DataFrame(data_rows, columns=headers)
 
@@ -517,12 +629,77 @@ def extract_year_from_name(name: str) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
+_CANCELLED_STATUSES = {
+    "hủy",
+    "huỷ",
+    "đã hủy",
+    "đã huỷ",
+    "hủy đơn",
+    "huỷ đơn",
+    "đã hủy đơn",
+    "đã huỷ đơn",
+    "khách hủy",
+    "khách huỷ",
+    "cancel",
+    "cancelled",
+    "canceled",
+    "không giao được",
+    "khong giao duoc",
+}
+
+_RETURNED_STATUSES = {
+    "trả hàng",
+    "đã trả hàng",
+    "trả lại",
+    "đã trả lại",
+    "hàng trả về",
+    "hoàn trả",
+    "đã hoàn trả",
+    "hoàn hàng",
+    "đã hoàn hàng",
+    "đổi trả",
+    "đã đổi trả",
+    "khách trả",
+    "khách trả lại",
+    "return",
+    "returned",
+}
+
+_STATUS_COL_NAMES = {
+    "trang_thai",
+    "trang_thai_don_hang",
+    "trang_thai_don",
+    "trang_thai_xu_ly",
+    "trang_thai_giao",
+    "tinh_trang",
+    "tinh_trang_don",
+    "tinhtrang",
+    "xu_ly",
+    "tien_do",
+    "ghi_chu_tt",
+    "status",
+    "ket_qua",
+}
+
+
+def _normalize_status_value(val: Any) -> Any:
+    if not isinstance(val, str):
+        return val
+    s_norm = unicodedata.normalize("NFC", val.strip()).lower()
+    if s_norm in _CANCELLED_STATUSES:
+        return "Đã hủy"
+    if s_norm in _RETURNED_STATUSES:
+        return "Đã trả hàng"
+    return val
+
+
 def clean_dataframe(df: pd.DataFrame, fallback_year: Optional[int] = None) -> Tuple[pd.DataFrame, Dict[str, str]]:
     """Sanitize a DataFrame according to Rulebook §8 and load-ready types for DuckDB:
     1. Map original column names -> SQL snake_case column names (returning mapping).
     2. Forward-fill grouped order columns when an order ID column repeats or is grouped (§8).
     3. Deduplicate exact identical rows within the same order (§8: 'Hai dòng của cùng một đơn giống nhau ở mọi ô: lỗi xuất file, tính một lần').
-    4. Convert numeric strings ('560,000') and Vietnamese date strings ('1 thg 6 2025', '01/04/2025') into clean numbers and ISO dates.
+    4. Convert numeric strings ('560,000', '1tr090', '29k', '2 viên') and Vietnamese date strings into clean numbers and ISO dates.
+    5. Normalize order status variants ('cancel', 'cancelled', 'Đã hoàn hàng', 'Không giao được', etc.) to canonical 'Đã hủy' / 'Đã trả hàng'.
     """
     if df.empty:
         return df, {}
@@ -531,7 +708,11 @@ def clean_dataframe(df: pd.DataFrame, fallback_year: Optional[int] = None) -> Tu
     # Replace empty strings with None
     for col in df.columns:
         if df[col].dtype == object:
-            df[col] = df[col].apply(lambda x: None if (x is None or (isinstance(x, str) and x.strip() == "")) else (x.strip() if isinstance(x, str) else x))
+            df[col] = df[col].apply(
+                lambda x: None
+                if (x is None or (isinstance(x, str) and x.strip() == ""))
+                else (x.strip() if isinstance(x, str) else x)
+            )
 
     # Drop completely empty rows
     df.dropna(how="all", inplace=True)
@@ -552,17 +733,44 @@ def clean_dataframe(df: pd.DataFrame, fallback_year: Optional[int] = None) -> Tu
         new_cols.append(snake)
     df.columns = new_cols
 
+    # Normalize order status columns first
+    for col in df.columns:
+        if col in _STATUS_COL_NAMES and df[col].dtype == object:
+            df[col] = df[col].apply(_normalize_status_value)
+
     # Rulebook §8: Forward-fill order-level fields if grouped by order, and deduplicate identical lines of same order
-    order_id_cols = [c for c in df.columns if c in ("ma_hoa_don", "ma_don_hang", "ma_don", "so_hoa_don", "ma_hd", "ma_phieu")]
+    order_id_cols = [
+        c for c in df.columns if c in ("ma_hoa_don", "ma_don_hang", "ma_don", "so_hoa_don", "ma_hd", "ma_phieu", "ma_bill", "mahoadon")
+    ]
     if order_id_cols:
         oid_col = order_id_cols[0]
-        # Forward fill oid_col if blank in continuation rows of same group
         if df[oid_col].isna().any() and df[oid_col].notna().any():
             df[oid_col] = df[oid_col].ffill()
-        # Forward fill order-level attributes within each order id
         order_meta_candidates = [
-            c for c in df.columns
-            if any(k in c for k in ("ngay", "trang_thai", "ket_qua", "khach", "doi_tac", "ghi_chu", "nhan_vien", "hinh_thuc", "kenh"))
+            c
+            for c in df.columns
+            if any(
+                k in c
+                for k in (
+                    "ngay",
+                    "thoi_gian",
+                    "trang_thai",
+                    "tinh_trang",
+                    "tinhtrang",
+                    "xu_ly",
+                    "tien_do",
+                    "ghi_chu_tt",
+                    "status",
+                    "ket_qua",
+                    "khach",
+                    "tenkh",
+                    "doi_tac",
+                    "ghi_chu",
+                    "nhan_vien",
+                    "hinh_thuc",
+                    "kenh",
+                )
+            )
         ]
         if order_meta_candidates:
             df[order_meta_candidates] = df.groupby(oid_col, sort=False)[order_meta_candidates].ffill()
@@ -570,41 +778,98 @@ def clean_dataframe(df: pd.DataFrame, fallback_year: Optional[int] = None) -> Tu
         # Rulebook §8: "Hai dòng của cùng một đơn giống nhau ở mọi ô: lỗi xuất file, tính một lần."
         df.drop_duplicates(keep="first", inplace=True)
 
+    # Auto-detect fallback_year from any datetime cell in the DataFrame if not provided
+    inferred_sheet_year = fallback_year
+    if inferred_sheet_year is None:
+        for col in df.columns:
+            for v in df[col].dropna().head(30):
+                if isinstance(v, (datetime.date, datetime.datetime)) and 2023 <= v.year <= 2027:
+                    inferred_sheet_year = v.year
+                    break
+                m_y = re.search(r"\b(202[4-7])\b", str(v))
+                if m_y:
+                    inferred_sheet_year = int(m_y.group(1))
+                    break
+            if inferred_sheet_year is not None:
+                break
+
     # Convert columns that are predominantly numbers or dates
     for col in df.columns:
         series = df[col].dropna()
         if series.empty:
             continue
-        # Avoid converting code/phone/id columns to numbers
         is_code_or_id = any(
             kw in col
-            for kw in ("ma_", "dien_thoai", "sdt", "so_dt", "bien_so", "lo_hang", "ma_lo", "so_lo", "size", "so_sua")
+            for kw in (
+                "ma_",
+                "mahoadon",
+                "makhach",
+                "mahang",
+                "mancc",
+                "maphieu",
+                "malo",
+                "dien_thoai",
+                "sdt",
+                "so_dt",
+                "sodienthoai",
+                "phone",
+                "cccd",
+                "barcode",
+                "ma_vach",
+                "bien_so",
+                "lo_hang",
+                "so_lo",
+                "size",
+                "so_sua",
+                "so_phieu",
+                "so_hd",
+                "so_ct",
+                "so_hoa_don",
+            )
         )
-        sample_vals = series.head(50).tolist()
+        is_date_named = any(kw in col for kw in ("ngay", "han_su_dung", "han_tra", "hansudung", "thoi_gian", "thoigian", "taoluc", "date"))
+        is_timestamp_named = any(kw in col for kw in ("thoi_gian_tao", "thoigianlap", "ngaygiothu", "ngaygiotra", "ngaygiophatsinh", "taoluc", "gio"))
+        is_qty_named = any(kw in col for kw in ("so_luong", "sl", "slg", "sluong", "ton", "quy_doi", "quydoi"))
 
-        is_date_named = any(kw in col for kw in ("ngay", "han_", "thoi_gian", "date"))
-        if not is_code_or_id and not is_date_named:
-            parsed_nums = [parse_clean_number(v) for v in sample_vals]
-            if sum(x is not None for x in parsed_nums) >= 0.85 * len(sample_vals):
-                converted = df[col].apply(parse_clean_number)
-                if converted.notna().sum() >= 0.85 * len(series):
+        sample_vals = series.head(60).tolist()
+
+        if not is_code_or_id and not is_date_named and not is_timestamp_named:
+            parsed_nums = [parse_clean_number(v, allow_unit_suffix=is_qty_named) for v in sample_vals]
+            if sum(x is not None for x in parsed_nums) >= 0.80 * len(sample_vals):
+                converted = df[col].apply(lambda v: parse_clean_number(v, allow_unit_suffix=is_qty_named))
+                if converted.notna().sum() >= 0.80 * len(series):
                     df[col] = pd.to_numeric(converted, errors="coerce")
                     continue
 
-        # Check if column values are dates (with fallback_year and Excel serial support for date-named cols)
-        use_fb_year = fallback_year if is_date_named else None
+        # Check if column values are dates
+        use_fb_year = inferred_sheet_year if is_date_named else None
         parsed_dates = [
-            parse_vietnamese_date(v, fallback_year=use_fb_year, allow_excel_serial=is_date_named)
+            parse_vietnamese_date(
+                v,
+                fallback_year=use_fb_year,
+                allow_excel_serial=is_date_named or is_timestamp_named,
+                keep_time=is_timestamp_named,
+            )
             for v in sample_vals
         ]
-        if sum(x is not None for x in parsed_dates) >= 0.7 * len(sample_vals):
+        if sum(x is not None for x in parsed_dates) >= 0.70 * len(sample_vals):
             df[col] = df[col].apply(
-                lambda v: None if (v is None or pd.isna(v)) else (parse_vietnamese_date(v, fallback_year=use_fb_year, allow_excel_serial=is_date_named) or str(v))
+                lambda v: None
+                if (v is None or pd.isna(v))
+                else (
+                    parse_vietnamese_date(
+                        v,
+                        fallback_year=use_fb_year,
+                        allow_excel_serial=is_date_named or is_timestamp_named,
+                        keep_time=is_timestamp_named,
+                    )
+                    or str(v)
+                )
             )
-        elif not is_code_or_id and is_date_named:
-            parsed_nums = [parse_clean_number(v) for v in sample_vals]
+        elif not is_code_or_id and (is_date_named or is_timestamp_named):
+            parsed_nums = [parse_clean_number(v, allow_unit_suffix=is_qty_named) for v in sample_vals]
             if sum(x is not None for x in parsed_nums) >= 0.85 * len(sample_vals):
-                converted = df[col].apply(parse_clean_number)
+                converted = df[col].apply(lambda v: parse_clean_number(v, allow_unit_suffix=is_qty_named))
                 if converted.notna().sum() >= 0.85 * len(series):
                     df[col] = pd.to_numeric(converted, errors="coerce")
 
@@ -749,7 +1014,89 @@ def ingest_business(business_dir: Union[str, Path]) -> BusinessDatabase:
 
         _register_df_table(db, tname, final_df, cmap, sources)
 
+    _propagate_partial_returns(db)
     return db
+
+
+def _propagate_partial_returns(db: BusinessDatabase) -> None:
+    """Enforce Rulebook §1: 'Đơn có trả hàng (kể cả trả một phần) không tính vào doanh thu hay số đơn bán.'
+    Propagates partial returns from lot/return tables or negative-quantity rows to the order status column ('Đã trả hàng').
+    """
+    conn = db.conn
+    t_names = set(db.tables.keys())
+
+    # 1. Separate lot return table: danhsachhoadonchitietlo (so_luong_tra_dvt_co_ban > 0) -> danhsachhoadon
+    if "danhsachhoadonchitietlo" in t_names and "danhsachhoadon" in t_names:
+        try:
+            conn.execute("""
+                UPDATE "danhsachhoadon"
+                SET "trang_thai" = 'Đã trả hàng'
+                WHERE "ma_hoa_don" IN (
+                    SELECT DISTINCT "ma_hoa_don" FROM "danhsachhoadonchitietlo"
+                    WHERE "so_luong_tra_dvt_co_ban" > 0
+                ) AND LOWER(COALESCE("trang_thai", '')) NOT LIKE '%hủy%'
+            """)
+        except Exception:
+            pass
+
+    # 2. Separate SQLite POS tables: tra_hang or chi_tiet_don_lo (sltraquydoi > 0) -> don_hang
+    if "don_hang" in t_names:
+        if "tra_hang" in t_names:
+            try:
+                conn.execute("""
+                    UPDATE "don_hang"
+                    SET "tinhtrang" = 'Đã trả hàng'
+                    WHERE "mahoadon" IN (SELECT DISTINCT "mahoadon" FROM "tra_hang")
+                      AND LOWER(COALESCE("tinhtrang", '')) NOT LIKE '%hủy%'
+                """)
+            except Exception:
+                pass
+        if "chi_tiet_don_lo" in t_names:
+            try:
+                conn.execute("""
+                    UPDATE "don_hang"
+                    SET "tinhtrang" = 'Đã trả hàng'
+                    WHERE "mahoadon" IN (
+                        SELECT DISTINCT "mahoadon" FROM "chi_tiet_don_lo" WHERE "sltraquydoi" > 0
+                    ) AND LOWER(COALESCE("tinhtrang", '')) NOT LIKE '%hủy%'
+                """)
+            except Exception:
+                pass
+
+    # 3. Within any sales table: if an order ID has a negative quantity row (e.g. biz_117) or 1 row marked 'Đã trả hàng',
+    # mark all rows of that order ID as 'Đã trả hàng' (unless 'Đã hủy')
+    for tname, tmeta in db.tables.items():
+        cols = list(tmeta.column_types.keys())
+        oid_cols = [c for c in cols if c in ("ma_hoa_don", "ma_don_hang", "ma_don", "so_hoa_don", "ma_hd", "ma_phieu", "ma_bill", "mahoadon", "stt")]
+        st_cols = [c for c in cols if c in _STATUS_COL_NAMES]
+        qty_cols = [c for c in cols if c in ("so_luong", "so_luong_hang", "so_luong_san_pham", "sl", "sl_ban", "slg", "sluong")]
+        if oid_cols and st_cols:
+            oid_c = oid_cols[0]
+            st_c = st_cols[0]
+            # Propagate 'Đã trả hàng' across all rows of the same order
+            try:
+                conn.execute(f"""
+                    UPDATE "{tname}"
+                    SET "{st_c}" = 'Đã trả hàng'
+                    WHERE "{oid_c}" IN (
+                        SELECT DISTINCT "{oid_c}" FROM "{tname}" WHERE "{st_c}" = 'Đã trả hàng'
+                    ) AND LOWER(COALESCE("{st_c}", '')) NOT LIKE '%hủy%'
+                """)
+            except Exception:
+                pass
+            # Propagate negative quantity return rows across all rows of the same order
+            for qc in qty_cols:
+                if any(t in tmeta.column_types[qc].upper() for t in ("INT", "DOUBLE", "DECIMAL", "FLOAT")):
+                    try:
+                        conn.execute(f"""
+                            UPDATE "{tname}"
+                            SET "{st_c}" = 'Đã trả hàng'
+                            WHERE "{oid_c}" IN (
+                                SELECT DISTINCT "{oid_c}" FROM "{tname}" WHERE "{qc}" < 0
+                            ) AND LOWER(COALESCE("{st_c}", '')) NOT LIKE '%hủy%'
+                        """)
+                    except Exception:
+                        pass
 
 
 def _register_df_table(

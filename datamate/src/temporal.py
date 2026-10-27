@@ -195,8 +195,9 @@ def build_temporal_cheat_sheet(
     w = compute_temporal_windows(as_of_date_str, cal)
 
     lines: List[str] = [
-        f"- Hôm nay (`as_of_date`): `{as_of.isoformat()}` (Mọi dữ liệu phát sinh sau `{as_of.isoformat()}` không tính, trừ trạng thái huỷ/trả của đơn).",
-        f"- Hôm qua: `{w['hom_qua'][0]}`",
+        f"- Hôm nay / bữa nay (`as_of_date`): `{as_of.isoformat()}` (Mọi dữ liệu phát sinh sau `{as_of.isoformat()}` không tính, trừ trạng thái huỷ/trả của đơn).",
+        f"- Hôm qua / bữa qua / ngày hôm qua: `{w['hom_qua'][0]}` (Chỉ lấy đúng 1 ngày `{w['hom_qua'][0]}`, KHÔNG lấy từ đầu tháng!).",
+        f"- Hôm kia: `{(as_of - datetime.timedelta(days=2)).isoformat()}`",
         f"- Tuần này (Thứ Hai đến hôm nay): `{w['tuan_nay'][0]}` đến `{w['tuan_nay'][1]}`",
         f"- Tuần trước / tuần rồi (Thứ Hai đến Chủ Nhật tuần liền trước): `{w['tuan_truoc'][0]}` đến `{w['tuan_truoc'][1]}`",
         f"- Tháng này (từ đầu tháng đến hôm nay): `{w['thang_nay'][0]}` đến `{w['thang_nay'][1]}`",

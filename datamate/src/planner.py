@@ -17,6 +17,7 @@ class QueryPlan(BaseModel):
     )
     sql_template_id: Literal[
         "T1_DOANH_THU_SO_DON",
+        "T1B_TONG_SO_LUONG_BAN",
         "T2_XEP_HANG_BAN_CHAY_TOP_K",
         "T3_TI_LE_PHAN_TRAM_TANG_TRUONG",
         "T4_CONG_NO_KHACH_HANG",
@@ -94,14 +95,26 @@ Khi lập kế hoạch (`QueryPlan`), hãy chọn 1 `sql_template_id` dưới đ
      SELECT SUM(ct."thanh_tien") AS doanh_thu
      FROM "<bang_chi_tiet_don>" ct
      JOIN "<bang_don_hang>" d ON ct."<ma_don>" = d."<ma_don>"
-     WHERE SUBSTR(CAST(d."<ngay_dat>" AS VARCHAR), 1, 10) BETWEEN '<start_date>' AND '<end_date>'
-       AND LOWER(d."<trang_thai>") NOT LIKE '%huỷ%'
-       AND LOWER(d."<trang_thai>") NOT LIKE '%hủy%'
-       AND LOWER(d."<trang_thai>") NOT LIKE '%trả%'
+      WHERE SUBSTR(CAST(d."<ngay_dat>" AS VARCHAR), 1, 10) BETWEEN '<start_date>' AND '<end_date>'
+        AND LOWER(d."<trang_thai>") NOT LIKE '%huỷ%'
+        AND LOWER(d."<trang_thai>") NOT LIKE '%hủy%'
+        AND LOWER(d."<trang_thai>") NOT LIKE '%trả%'
+      ```
+
+1B. `[T1B_TONG_SO_LUONG_BAN]` — **Tính Tổng Số Lượng Bán Của Mặt Hàng (§3):**
+   - **CẢNH BÁO QUAN TRỌNG:** Khi câu hỏi hỏi **"bán được mấy ly / mấy đĩa / mấy kg / mấy hộp / mấy viên / bao nhiêu cái / tổng số lượng bán"**, TUYỆT ĐỐI KHÔNG dùng `SUM("thanh_tien")` (đó là doanh thu tiền!). Bắt buộc dùng `SUM("<so_luong>")` (hoặc `SUM("<so_luong_quy_doi>")` nếu bán nhiều đơn vị tính) và **BẮT BUỘC có điều kiện lọc mặt hàng** trong `WHERE` (theo `ma_sp` hoặc `ten_sp` khớp trong mục FUZZY ENTITY LINKING), bỏ đơn huỷ và đơn trả hàng:
+     ```sql
+     SELECT SUM("<so_luong>") AS tong_so_luong
+     FROM "<bang_ban_hang>"
+     WHERE SUBSTR(CAST("<cot_ngay>" AS VARCHAR), 1, 10) BETWEEN '<start_date>' AND '<end_date>'
+       AND LOWER("<cot_trang_thai>") NOT LIKE '%huỷ%'
+       AND LOWER("<cot_trang_thai>") NOT LIKE '%hủy%'
+       AND LOWER("<cot_trang_thai>") NOT LIKE '%trả%'
+       AND "<ten_sp>" = '<ten_mat_hang_khop_fuzzy>'
      ```
 
-2. `[T2_XEP_HANG_BAN_CHAY_TOP_K]` — **Xếp Hạng Mặt Hàng Bán Chạy Nhất (§3 & §9):**
-   - **Luật:** Xếp theo **tổng số lượng quy về đơn vị cơ bản** giảm dần (`DESC`), bỏ đơn huỷ/trả, bỏ dòng `'Phí phục vụ'`. Khi bằng nhau, bắt buộc xếp theo **mã tăng dần (`ASC`)** (không có mã thì theo tên `ASC`).
+2. `[T2_XEP_HANG_BAN_CHAY_TOP_K]` — **Xếp Hạng Mặt Hàng Bán Chạy Nhất & Mặt Hàng Bị Ế (§3 & §9):**
+   - **Luật Bán chạy:** Xếp theo **tổng số lượng quy về đơn vị cơ bản** giảm dần (`DESC`), bỏ đơn huỷ/trả, bỏ dòng `'Phí phục vụ'`. Khi bằng nhau, bắt buộc xếp theo **mã tăng dần (`ASC`)** (không có mã thì theo tên `ASC`).
    - **Mẫu SQL (khi có sẵn cột số lượng quy đổi hoặc bảng quy đổi):**
      ```sql
      SELECT "<ten_sp>"
@@ -115,9 +128,12 @@ Khi lập kế hoạch (`QueryPlan`), hãy chọn 1 `sql_template_id` dưới đ
      ORDER BY SUM("<so_luong_quy_doi>") DESC, "<ma_sp>" ASC
      LIMIT <K>
      ```
+   - **Luật Mặt hàng bị ế ("không bán được / bị ế trong kỳ"):** Phải lấy từ bảng danh mục mặt hàng (`san_pham` / `mat_hang` / `dm_hang`, chỉ lấy hàng đang kinh doanh nếu có cột trạng thái và bỏ `'Phí phục vụ'`) trừ đi (`NOT IN`) các mặt hàng có phát sinh bán hợp lệ (không huỷ, không trả) trong kỳ đó!
 
 3. `[T3_TI_LE_PHAN_TRAM_TANG_TRUONG]` — **Tỉ Lệ Đơn Huỷ / Tỉ Trọng / Tăng Trưởng Phần Trăm (§1 & §9):**
-   - **Luật Tỉ lệ đơn huỷ:** Mẫu số là **MỌI ĐƠN ĐẶT TRONG KỲ** (mọi trạng thái: hoàn thành, huỷ, trả hàng, đang giao). Kết quả ở thang `0..100`, làm tròn 2 chữ số thập phân:
+   - **Phân biệt rõ SỐ ĐƠN HUỶ vs TỈ LỆ ĐƠN HUỶ:**
+     + Nếu câu hỏi hỏi **"có mấy đơn huỷ / bao nhiêu đơn ở trạng thái huỷ"** (KHÔNG có chữ `tỉ lệ` hay `%`): dùng `COUNT(DISTINCT "<ma_don>")` với `WHERE LOWER("<trang_thai>") LIKE '%hủy%' OR LOWER("<trang_thai>") LIKE '%huỷ%'` và đặt `answer_type="number"`.
+     + Nếu câu hỏi hỏi **"tỉ lệ đơn huỷ (%)"**: Mẫu số là **MỌI ĐƠN ĐẶT TRONG KỲ** (mọi trạng thái: hoàn thành, huỷ, trả hàng, đang giao). Kết quả ở thang `0..100`, làm tròn 2 chữ số thập phân, `answer_type="percent"`:
      ```sql
      SELECT ROUND(
        COUNT(DISTINCT CASE WHEN LOWER("<trang_thai>") LIKE '%huỷ%' OR LOWER("<trang_thai>") LIKE '%hủy%' THEN "<ma_don>" END) * 100.0
@@ -131,6 +147,7 @@ Khi lập kế hoạch (`QueryPlan`), hãy chọn 1 `sql_template_id` dưới đ
 
 4. `[T4_CONG_NO_KHACH_HANG]` — **Công Nợ Tính Đến Hết Ngày X (§4):**
    - **Luật:** Đơn tính vào nợ = đơn **không huỷ** (`đơn trả hàng vẫn tính` nếu còn nợ). Bỏ đơn COD và đơn sàn TMĐT. Tính mọi đơn đặt từ đầu dữ liệu đến hết ngày X, trừ các khoản thanh toán có ngày thu $\le$ ngày X. Chỉ cộng các đơn có `con_no > 0`.
+   - **Lưu ý tính số ngày quá hạn trong DuckDB:** TUYỆT ĐỐI KHÔNG dùng hàm `julianday(...)` của SQLite! Trong DuckDB, dùng `DATEDIFF('day', CAST(SUBSTR(CAST("<cot_ngay>" AS VARCHAR), 1, 10) AS DATE), CAST('<as_of_date>' AS DATE))`.
 
 5. `[T5_NHAP_HANG_TON_KHO_GIA_VON]` — **Nhập Hàng, Giá Nhập Bình Quân, Lãi Gộp (§5):**
    - **Giá nhập bình quân tháng:** `SUM(so_luong_nhap * don_gia_nhap) / NULLIF(SUM(so_luong_nhap), 0)` của các phiếu nhập trong tháng (bỏ phiếu huỷ), làm tròn về đồng (`ROUND(..., 0)`).

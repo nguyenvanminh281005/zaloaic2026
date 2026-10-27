@@ -31,6 +31,26 @@ from src.rules import load_rulebook_text
 from src.schema import BusinessSchemaProfile, build_schema_profile
 from src.temporal import SolarLunarCalendar
 
+_PCT_QUESTION_RE = re.compile(r"(%|phần\s+trăm|tỉ\s+lệ|tỷ\s+lệ|tỉ\s+trọng|tỷ\s+trọng)", re.IGNORECASE)
+_QTY_QUESTION_RE = re.compile(
+    r"\b(bán\s+được\s+mấy|bán\s+bao\s+nhiêu|mấy\s+(?:ly|đĩa|tô|chai|lon|cái|chiếc|kg|gói|hộp|viên|vỉ|lọ|tuýp|bao|thùng|tấm|m2|cuộn|cây|bộ|suất|phần)|tổng\s+số\s+lượng\s+bán)\b",
+    re.IGNORECASE,
+)
+_MONEY_WORD_RE = re.compile(r"\b(doanh\s+thu|thành\s+tiền|tổng\s+tiền|tiền\s+hàng|đồng|vnd|giá)\b", re.IGNORECASE)
+_SQL_SUM_MONEY_RE = re.compile(
+    r"SUM\s*\(\s*(?:\w+\.)?\"?(?:thanh_tien|doanh_thu|tong_tien|tien_hang|tong_cong)\"?\s*\)",
+    re.IGNORECASE,
+)
+
+
+def _align_plan_answer_type(plan: QueryPlan, q_text: str) -> None:
+    """Align number vs percent answer_type deterministically from question text."""
+    has_pct = bool(_PCT_QUESTION_RE.search(q_text or ""))
+    if has_pct and plan.answer_type == "number":
+        plan.answer_type = "percent"
+    elif not has_pct and plan.answer_type == "percent":
+        plan.answer_type = "number"
+
 
 def process_business_questions(
     db: BusinessDatabase,
@@ -127,6 +147,9 @@ def process_business_questions(
                 batch_states.append(state)
                 continue
 
+            q_text = q_rec.get("question") or ""
+            _align_plan_answer_type(plan, q_text)
+
             cleaned_sql = re.sub(
                 r"\bCOALESCE\s*\(\s*(SUM\s*\([^)]+\))\s*,\s*0(?:\.0+)?\s*\)",
                 r"\1",
@@ -152,7 +175,27 @@ def process_business_questions(
             if not exec_res.success and exec_res.error:
                 needs_react_retry = True
             elif exec_res.success:
-                if len(exec_res.rows) == 0:
+                if (
+                    plan.answer_type == "number"
+                    and not _PCT_QUESTION_RE.search(q_text)
+                    and re.search(r"\*\s*100(?:\.0+)?\s*/", cleaned_sql)
+                ):
+                    needs_react_retry = True
+                    empty_obs = (
+                        "Câu hỏi hỏi SỐ LƯỢNG / SỐ ĐƠN (không hỏi tỉ lệ %), nhưng SQL lại tính phần trăm "
+                        "(* 100.0 / ...). Hãy sửa SQL để đếm/tính con số thực tế (COUNT hoặc SUM)!"
+                    )
+                elif (
+                    _QTY_QUESTION_RE.search(q_text)
+                    and not _MONEY_WORD_RE.search(q_text)
+                    and _SQL_SUM_MONEY_RE.search(cleaned_sql)
+                ):
+                    needs_react_retry = True
+                    empty_obs = (
+                        "Câu hỏi hỏi SỐ LƯỢNG mặt hàng bán được (mấy ly/cái/kg/đĩa/...), nhưng SQL lại cộng cột TIỀN "
+                        "(thanh_tien/doanh_thu). Hãy đổi sang SUM(cột số lượng) và lọc đúng mặt hàng trong WHERE!"
+                    )
+                elif len(exec_res.rows) == 0:
                     needs_react_retry = True
                     empty_obs = "Truy vấn trả về 0 dòng (0 rows)."
                 elif len(exec_res.rows) == 1 and len(exec_res.rows[0]) >= 1:
@@ -203,6 +246,7 @@ def process_business_questions(
                         and repaired_plan.sql_query
                         and repaired_plan.confidence != "low"
                     ):
+                        _align_plan_answer_type(repaired_plan, st["q_rec"].get("question") or "")
                         st["plan"] = repaired_plan
                         repaired_sql = re.sub(
                             r"\bCOALESCE\s*\(\s*(SUM\s*\([^)]+\))\s*,\s*0(?:\.0+)?\s*\)",
