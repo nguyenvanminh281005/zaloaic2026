@@ -13,7 +13,7 @@
 | **Offline Inference** | No external APIs, no internet (`--network none`). | Bake all model weights, tokenizers, and wheels into Docker image. |
 | **Parameter Budget** | **$\le 15\text{B}$ total parameters** across ALL models used in inference (MoE counts total params; quantization does not reduce count). | Use **14B dense LLM (14.77B)** + **0-param lexical/fuzzy retriever** (`rapidfuzz` + BM25), OR **7B Coder (7.61B) + 7B Instruct (7.61B) IS ILLEGAL (15.22B > 15B)**. See Section 2 for exact model math. |
 | **Model Cutoff** | Weights publicly released **before 2026-10-01** with permissive license. | Pin exact HuggingFace commit hash (`revision`) and verify config `num_parameters` via script before locking. |
-| **Hardware & Time** | **2 × NVIDIA RTX 5090 (32 GB VRAM each = 64 GB)**, 512 GB RAM, **$\le 6$ hours** for ~500 private questions (~43.2s/question budget). | Group questions by `business_id` to ingest once per business and leverage vLLM Automatic Prefix Caching (APC). Target **< 5s/question**. |
+| **Hardware & Time** | **Server: 2 × NVIDIA RTX 5090 (32 GB × 2 = 64 GB VRAM)**, 512 GB RAM, **$\le 6$ hours** (~43.2s/question). **Local Dev: 1 × NVIDIA RTX 5060 Ti (16 GB VRAM, Blackwell `sm_120`)**. | Auto-detect GPU count & VRAM (`src/llm.py`) to switch between **Local 16GB Profile** (`TP=1, batch=4..8, AWQ/FP8`) and **Server 64GB Profile** (`TP=2 or DP=2, batch=32..64`). Group questions by `business_id` to ingest once per business and leverage vLLM Automatic Prefix Caching (APC). Target **< 5s/question**. |
 | **Reproducibility** | $\lvert \text{PA}_{\text{uploaded}} - \text{PA}_{\text{re-run}} \rvert \le 0.03$. | `temperature=0.0`, `seed=42`, greedy decoding, fixed question ordering, deterministic SQL tie-breaking (`ORDER BY metric DESC, code ASC`). |
 | **Filesystem** | `/data` (read-only), `/tmp` (writable workspace), `/result/submission.jsonl` & `/result/logs/` (writable output). | Never write to `/data`. Incrementally flush + `fsync` every line to `/result/submission.jsonl`. |
 
@@ -28,19 +28,34 @@
 
 | Configuration | Models Used | Exact Param Count | License | Why / When to Use |
 |---|---|---|---|---|
-| **Config A (Recommended Baseline)** | `Qwen/Qwen2.5-14B-Instruct` *(or `Qwen/Qwen2.5-Coder-14B-Instruct`)* + **BM25 / RapidFuzz (0 params)** | **14.77B** $\le 15\text{B}$ | Apache-2.0 | Best single-model reasoning, Vietnamese comprehension, and DuckDB SQL generation. Zero embedding model overhead. |
-| **Config B (Fast + Semantic Retrieval)** | `Qwen/Qwen2.5-Coder-7B-Instruct` (7.62B) + `BAAI/bge-m3` (0.57B) | **8.19B** $\le 15\text{B}$ | Apache-2.0 / MIT | Very fast; leaves ~6.8B budget for a second small verifier (`Qwen/Qwen2.5-3B-Instruct` at 3.09B $\rightarrow$ **11.28B total**). |
-| **Config C (Dual-Model Cross-Check)** | `Qwen/Qwen2.5-Coder-7B-Instruct` (7.62B) + `Qwen/Qwen2.5-3B-Instruct` (3.09B) + **BM25 / RapidFuzz (0 params)** | **10.71B** $\le 15\text{B}$ | Apache-2.0 | 7B generates primary SQL; 3B generates independent verification SQL or checks `unanswerable` vs `abstain`. |
+| **Config A (Recommended Unified 16GB/64GB)** | `Qwen/Qwen2.5-Coder-14B-Instruct-AWQ` *(or `Qwen/Qwen2.5-14B-Instruct-AWQ`)* + **BM25 / RapidFuzz (0 params)** | **14.77B** $\le 15\text{B}$ | Apache-2.0 | **Best for Local 16GB + Server 64GB parity:** 4-bit AWQ takes only **~9.2 GB VRAM** (fits easily on RTX 5060 Ti 16GB with ~6 GB KV cache), produces identical outputs on RTX 5090, and shrinks Docker image size by ~20 GB. |
+| **Config A-Full (Server-Only BF16)** | `Qwen/Qwen2.5-Coder-14B-Instruct` (`bfloat16`) + **BM25 / RapidFuzz (0 params)** | **14.77B** $\le 15\text{B}$ | Apache-2.0 | Unquantized BF16 (~29.5 GB VRAM); requires `tensor_parallel_size=2` on 2 × RTX 5090 (64 GB). Cannot run in BF16 on 16 GB local VRAM. |
+| **Config B (Fast + Semantic Retrieval)** | `Qwen/Qwen2.5-Coder-7B-Instruct` (7.62B, `bfloat16` or `FP8`/`AWQ`) + `BAAI/bge-m3` (0.57B) | **8.19B** $\le 15\text{B}$ | Apache-2.0 / MIT | Very fast on RTX 5060 Ti 16GB; leaves ~6.8B budget for a second small verifier (`Qwen/Qwen2.5-3B-Instruct` at 3.09B $\rightarrow$ **11.28B total**). |
+| **Config C (Dual-Model Cross-Check)** | `Qwen/Qwen2.5-Coder-7B-Instruct-AWQ` (7.62B) + `Qwen/Qwen2.5-3B-Instruct-AWQ` (3.09B) + **BM25 / RapidFuzz (0 params)** | **10.71B** $\le 15\text{B}$ | Apache-2.0 | Both AWQ models fit simultaneously in 16 GB VRAM (~5.5 GB + ~2.5 GB = 8 GB); 7B generates primary SQL, 3B generates independent verification SQL. |
 
-### Hardware Deployment on 2 × RTX 5090 (Blackwell `sm_120`, 32 GB × 2)
+### Dual-Hardware Deployment Strategy: Local RTX 5060 Ti (16 GB) $\rightarrow$ Server 2 × RTX 5090 (64 GB)
 
-1. **For Config A (14B Dense in BF16 / FP16):**
-   - Model weights take ~29.5 GB in `bfloat16`.
-   - **Recommended serving:** Run **vLLM with `tensor_parallel_size=2`** across both RTX 5090 GPUs (gives ~34 GB free VRAM for KV cache and `enable_prefix_caching=True`), **OR** run `AWQ`/`GPTQ-Int8` (~15 GB VRAM) with **2 independent data-parallel replicas** (1 per GPU) processing two businesses in parallel.
-   - Verify parameter count automatically in code before loading:
+Both your local **RTX 5060 Ti (16 GB)** and the competition server's **2 × RTX 5090 (64 GB)** share the exact same **NVIDIA Blackwell (`sm_120`) architecture and CUDA $\ge 12.8$ stack**. This is a huge advantage over Kaggle (T4/P100): every CUDA kernel, FlashAttention-2 build, and vLLM quantization format tested locally is guaranteed to work on the evaluation server.
+
+1. **Why Use `Qwen2.5-Coder-14B-Instruct-AWQ` Across Both Environments:**
+   - **Rule Compliance:** Quantization does not reduce the parameter count toward the 15B limit, and `14.77B <= 15B` is 100% compliant.
+   - **Reproducibility ($\lvert \text{PA}_{\text{uploaded}} - \text{PA}_{\text{re-run}} \rvert \le 0.03$):** If you generate `submission.jsonl` on your local RTX 5060 Ti 16GB for the Public/Private leaderboard and the organizers re-run your Docker image on 2 × RTX 5090, running the **exact same `14B-AWQ` weights with `tensor_parallel_size=1`** ensures identical floating-point kernels and near-zero PA drift!
+2. **Automatic Hardware Profile Detection (`src/llm.py` & `configs/baseline.yaml`):**
+   - At startup, `src/llm.py` queries `torch.cuda.device_count()` and `torch.cuda.get_device_properties(0).total_memory`:
+   - **Profile 1 — `local_16gb` (Detected VRAM $\le 20\text{ GB}$, 1 GPU, e.g. RTX 5060 Ti 16GB):**
+     - `tensor_parallel_size = 1`
+     - `gpu_memory_utilization = 0.88` (~14.0 GB usable; ~9.2 GB weights + ~4.8 GB KV cache)
+     - `max_model_len = 8192`
+     - `max_num_seqs = 8` (processes up to 8 questions per business concurrently with shared Prefix Cache)
+     - `enforce_eager = False`
+   - **Profile 2 — `server_64gb` (Detected VRAM $\ge 28\text{ GB}$ per GPU or $\ge 2$ GPUs, e.g. 2 × RTX 5090 64GB):**
+     - For `14B-AWQ`: `tensor_parallel_size = 1` (keeps exact numerical parity with local 1 GPU!), `gpu_memory_utilization = 0.90`, `max_model_len = 16384`, `max_num_seqs = 64` (batches all questions of a business in one pass!). Optionally runs 2 independent worker processes (`CUDA_VISIBLE_DEVICES=0` and `1`) across business groups for $2\times$ throughput.
+     - For `14B-BF16`: `tensor_parallel_size = 2`, `gpu_memory_utilization = 0.90`, `max_model_len = 16384`, `max_num_seqs = 64`.
+3. **Parameter Budget Verification Gate:**
+   - Verify parameter count automatically before inference:
      ```python
-     total_params = sum(p.numel() for p in model.parameters())
-     assert total_params <= 15_000_000_000, f"Parameter limit exceeded: {total_params}"
+     # Note: For AWQ/GPTQ, check config or official unquantized parameter count <= 15B
+     assert official_total_params <= 15_000_000_000, f"Parameter limit exceeded: {official_total_params}"
      ```
 
 ---
