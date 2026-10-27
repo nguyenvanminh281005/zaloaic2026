@@ -5,7 +5,7 @@
 > Kế hoạch trực quan: https://claude.ai/artifact/PsR3c7swuKb4sYhbvJMmJp
 > Ghi chú cho Claude Code: [CLAUDE.md](CLAUDE.md)
 
-**Đang làm:** Bước 4 · Buổi thuê Vast đầu tiên (27/10, RTX 3090 Đài Loan) — v1 nộp public được **23,62** (M1 xong sớm); đang fine-tune PhoWhisper (ASR là nút thắt lớn nhất).
+**Đang làm:** Bước 4 · Buổi thuê Vast đầu tiên (27/10, RTX 3090 Đài Loan) — v1 nộp public được **23,62** (M1 xong sớm); PhoWhisper fine-tune cho WER 9,3% và dev50 44,55, public v2 **36,98**. Tiếp theo (Bước 5): đo trên `unseen_apps`, LoRA cho LLM, dữ liệu tổng hợp cho app mới.
 
 > Quy ước git: mọi thay đổi chỉ nằm trong `lifemate/` (kể cả `lifemate/.gitignore`), không sửa file ở gốc repo hay `datamate/`, để không xung đột với nhóm DataMate.
 
@@ -212,7 +212,11 @@ Mỗi thay đổi: giả thuyết → chạy dev + app ẩn → chấm → đọ
 | 27/10 | v0 | Zero-shot, Qwen3.5-4B + whisper-large-v3-turbo | 6,39 (dev50) | — | 4,6 s | gọi thừa tham số tuỳ chọn, không bao giờ `ask_missing_info`; không nộp |
 | 27/10 | v1 | + 3 ví dụ few-shot BM25 từ `train_fit` + quy tắc prompt mới | 46,85 (dev50, transcript gốc) · **19,18** (dev50, PhoWhisper-medium) | | 4,8 s (p95 8,5 s) | ASR làm mất ~28 điểm: 18/50 mẫu đúng với transcript gốc nhưng sai với ASR |
 | 27/10 | v1 public | `outputs/public_v1/submission.jsonl` (sha256 f3b35ad4…), nộp 17:32 | | **23,62** | 4,4 s (p95 8,8 s, max 26,8 s) | **M1 xong**: 634 dòng, 0 lỗi schema, 54 mẫu rỗng |
+| 27/10 | v2 | ASR = PhoWhisper-medium **fine-tune** trên 4.094 clip `train_fit` + `unseen_apps` (3 epoch, lr 1e-5, 33 phút trên 3090; `scripts/finetune_asr.py`), LLM giữ nguyên v1 | **44,55** (dev50) | | 4,8 s (p95 7,5 s) | WER dev **28,1% → 9,3%**; gần trần 46,85 của transcript gốc → nút thắt chuyển sang LLM |
+| 27/10 | v2 public | `outputs/public_v2/submission.jsonl` (sha256 f7a71198…), nộp 19:55 | | **36,98** | 4,5 s (p95 9,1 s, max 18,4 s) | +13,4 so với v1; thấp hơn dev50 (44,55) — public có ~34 tool không có trong train, few-shot không phủ được |
 
 WER trên audio dev (942 clip, chưa chuẩn hoá số ↔ chữ): whisper-large-v3-turbo 34,1% (có ảo giác, lặp) · Qwen3-ASR-0.6B 33,4% · **PhoWhisper-medium 28,1%**.
+
+Lưu ý: ASR v2 đã học cả audio của `unseen_apps` → khi chấm LLM trên `unseen_apps`, transcript tốt hơn thực tế một chút; muốn sạch thì fine-tune lại ASR chỉ trên `train_fit`. Lý do chọn ASR (so sánh ứng viên, license, ngân sách tham số): poster https://claude.ai/artifact/1DKuT9ouRUpyg9ZYHw6PPf · slide https://claude.ai/artifact/E399uYcom3K8GVgm6EkQPX.
 
 Bài học buổi 1: máy reliability 96% (Indonesia) rớt mạng giữa chừng → chỉ thuê ≥ 98%; Qwen3.5 trên vLLM cần `max_num_seqs` ≤ số Mamba cache block (đặt 32); để `gpu_memory_utilization` 0,6 cho ASR chạy cùng GPU; tải model từ HF đôi khi treo (xet) → khởi động lại tải.
