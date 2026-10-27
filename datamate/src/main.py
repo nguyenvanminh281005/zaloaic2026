@@ -20,16 +20,21 @@ from src.executor import ExecutionResult, execute_sql_safely
 from src.ingest import BusinessDatabase, ingest_business
 from src.llm import LocalLLMEngine
 from src.logging_utils import append_submission_line, write_question_log
+from src.plan_check import check_query_plan, unmatched_literals
 from src.planner import (
     QueryPlan,
+    ToolPlan,
     build_business_system_prompt,
+    build_observation_user_prompt,
     build_question_user_prompt,
     build_repair_user_prompt,
     parse_query_plan_json,
+    parse_tool_plan_json,
 )
 from src.rules import load_rulebook_text
 from src.schema import BusinessSchemaProfile, build_schema_profile
 from src.temporal import SolarLunarCalendar
+from src.tools import ToolBox
 
 _PCT_QUESTION_RE = re.compile(r"(%|phần\s+trăm|tỉ\s+lệ|tỷ\s+lệ|tỉ\s+trọng|tỷ\s+trọng)", re.IGNORECASE)
 _QTY_QUESTION_RE = re.compile(
@@ -52,6 +57,52 @@ def _align_plan_answer_type(plan: QueryPlan, q_text: str) -> None:
         plan.answer_type = "number"
 
 
+def _run_tool_plan(
+    toolbox: ToolBox,
+    tool_plan: Optional[ToolPlan],
+    as_of_date: str,
+) -> List[Dict[str, Any]]:
+    """Execute the planner's tool calls (deduplicated) plus a join_path for each consecutive pair of
+    tables_needed the planner forgot to ask about."""
+    if tool_plan is None:
+        return []
+    calls = [(c.tool, c.arg.strip()) for c in tool_plan.tool_calls]
+    asked_joins = {frozenset(a.replace(" ", "").split(",")) for t, a in calls if t == "join_path"}
+    tables = [t for t in tool_plan.tables_needed if t in toolbox.db.tables]
+    for a, b in zip(tables, tables[1:]):
+        if frozenset((a, b)) not in asked_joins:
+            calls.append(("join_path", f"{a},{b}"))
+
+    observations: List[Dict[str, Any]] = []
+    seen = set()
+    for tool, arg in calls:
+        if (tool, arg) in seen:
+            continue
+        seen.add((tool, arg))
+        observations.append({"tool": tool, "arg": arg, "result": toolbox.call(tool, arg, as_of_date)})
+    return observations
+
+
+def _strip_coalesce_sum(sql: str) -> str:
+    return re.sub(
+        r"\bCOALESCE\s*\(\s*(SUM\s*\([^)]+\))\s*,\s*0(?:\.0+)?\s*\)",
+        r"\1",
+        sql,
+        flags=re.IGNORECASE,
+    )
+
+
+def _exec_log(exec_res: ExecutionResult) -> Dict[str, Any]:
+    return {
+        "success": exec_res.success,
+        "sql": exec_res.sql,
+        "columns": exec_res.columns,
+        "rows": [list(r) for r in exec_res.rows[:20]],
+        "error": exec_res.error,
+        "elapsed_ms": round(exec_res.elapsed_ms, 2),
+    }
+
+
 def process_business_questions(
     db: BusinessDatabase,
     schema_profile: BusinessSchemaProfile,
@@ -67,34 +118,52 @@ def process_business_questions(
     and batched LLM generation with shared prefix caching.
     """
     system_prompt = build_business_system_prompt(rulebook_text, schema_profile)
+    toolbox = ToolBox(db, schema_profile, cal)
     batch_size = max(1, llm_engine.hw.max_num_seqs)
 
     for start_idx in range(0, len(questions), batch_size):
         batch_qs = questions[start_idx : start_idx + batch_size]
-        t_batch_start = time.perf_counter()
 
-        # Build initial messages for each question in the mini-batch
-        messages_batch: List[List[Dict[str, str]]] = []
+        # ReAct Step 1 — machine plan: ToolPlan (template, answer_type, tables, tool_calls)
+        base_msgs_batch: List[List[Dict[str, str]]] = []
         for q_rec in batch_qs:
             user_prompt = build_question_user_prompt(q_rec, schema_profile, cal)
-            messages_batch.append(
+            base_msgs_batch.append(
                 [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ]
             )
+        raw_tool_plans = llm_engine.generate_structured_batch(base_msgs_batch, ToolPlan, max_tokens=384)
 
-        raw_plans = llm_engine.generate_structured_batch(messages_batch, QueryPlan, max_tokens=512)
+        # Execute tool calls deterministically, then ReAct Step 2 — QueryPlan from observations
+        t_q0s: List[float] = []
+        tool_states: List[Dict[str, Any]] = []
+        messages_batch: List[List[Dict[str, str]]] = []
+        for q_rec, base_msgs, raw_tp in zip(batch_qs, base_msgs_batch, raw_tool_plans):
+            t_q0s.append(time.perf_counter())
+            tool_plan = parse_tool_plan_json(raw_tp)
+            observations = _run_tool_plan(toolbox, tool_plan, q_rec.get("as_of_date") or "")
+            tool_states.append({"raw": raw_tp, "plan": tool_plan, "observations": observations})
+            messages_batch.append(
+                base_msgs
+                + [
+                    {"role": "assistant", "content": raw_tp or "{}"},
+                    {"role": "user", "content": build_observation_user_prompt(observations)},
+                ]
+            )
+        raw_plans = llm_engine.generate_structured_batch(messages_batch, QueryPlan, max_tokens=768)
 
-        # First pass: parse plans, run initial DuckDB SQL, and collect all ReAct repair requests for batching
+        # Validate plans, run SQL, and collect all ReAct repair requests for batching
         batch_states: List[Dict[str, Any]] = []
         repair_indices: List[int] = []
         repair_msgs_batch: List[List[Dict[str, str]]] = []
 
         for q_idx, (q_rec, raw_plan_str) in enumerate(zip(batch_qs, raw_plans)):
-            t_q0 = time.perf_counter()
+            t_q0 = t_q0s[q_idx]
             qid = q_rec["id"]
             plan = parse_query_plan_json(raw_plan_str)
+            ts = tool_states[q_idx]
 
             log_data: Dict[str, Any] = {
                 "id": qid,
@@ -103,6 +172,9 @@ def process_business_questions(
                 "as_of_date": q_rec.get("as_of_date"),
                 "hardware_profile": llm_engine.hw.profile_name,
                 "llm_backend": llm_engine.backend,
+                "tool_plan": ts["plan"].model_dump() if ts["plan"] is not None else None,
+                "raw_tool_plan": ts["raw"] if ts["plan"] is None else None,
+                "tool_observations": ts["observations"],
                 "raw_plan": raw_plan_str,
             }
 
@@ -124,6 +196,7 @@ def process_business_questions(
                 continue
 
             log_data["parsed_plan"] = plan.model_dump()
+            log_data["raw_plan"] = None  # parsed_plan already holds the full machine plan
 
             if plan.decision == "abstain" or plan.answer_type == "abstain" or plan.confidence == "low":
                 state["final_pred"] = make_abstain(qid)
@@ -150,70 +223,74 @@ def process_business_questions(
             q_text = q_rec.get("question") or ""
             _align_plan_answer_type(plan, q_text)
 
-            cleaned_sql = re.sub(
-                r"\bCOALESCE\s*\(\s*(SUM\s*\([^)]+\))\s*,\s*0(?:\.0+)?\s*\)",
-                r"\1",
-                plan.sql_query,
-                flags=re.IGNORECASE,
-            )
-
-            exec_res: ExecutionResult = execute_sql_safely(
-                db.conn, cleaned_sql, timeout_seconds=sql_timeout
-            )
-            state["exec_res"] = exec_res
-            log_data["initial_execution"] = {
-                "success": exec_res.success,
-                "sql": exec_res.sql,
-                "columns": exec_res.columns,
-                "rows": [list(r) for r in exec_res.rows[:20]],
-                "error": exec_res.error,
-                "elapsed_ms": round(exec_res.elapsed_ms, 2),
-            }
-
+            plan_issues = check_query_plan(db, plan)
+            log_data["plan_issues"] = plan_issues
+            extra_obs: List[Dict[str, Any]] = []
             needs_react_retry = False
             empty_obs: Optional[str] = None
-            if not exec_res.success and exec_res.error:
+            exec_res: Optional[ExecutionResult] = None
+
+            if plan_issues:
+                # Do not run SQL that is known to be wrong; re-resolve the bad literals for the repair round
                 needs_react_retry = True
-            elif exec_res.success:
-                if (
-                    plan.answer_type == "number"
-                    and not _PCT_QUESTION_RE.search(q_text)
-                    and re.search(r"\*\s*100(?:\.0+)?\s*/", cleaned_sql)
-                ):
-                    needs_react_retry = True
-                    empty_obs = (
-                        "Câu hỏi hỏi SỐ LƯỢNG / SỐ ĐƠN (không hỏi tỉ lệ %), nhưng SQL lại tính phần trăm "
-                        "(* 100.0 / ...). Hãy sửa SQL để đếm/tính con số thực tế (COUNT hoặc SUM)!"
+                for lit in unmatched_literals(plan_issues)[:3]:
+                    extra_obs.append(
+                        {"tool": "resolve_entity", "arg": lit, "result": toolbox.call("resolve_entity", lit)}
                     )
-                elif (
-                    _QTY_QUESTION_RE.search(q_text)
-                    and not _MONEY_WORD_RE.search(q_text)
-                    and _SQL_SUM_MONEY_RE.search(cleaned_sql)
-                ):
+            else:
+                cleaned_sql = _strip_coalesce_sum(plan.sql_query)
+                exec_res = execute_sql_safely(db.conn, cleaned_sql, timeout_seconds=sql_timeout)
+                state["exec_res"] = exec_res
+                log_data["initial_execution"] = _exec_log(exec_res)
+
+                if not exec_res.success and exec_res.error:
                     needs_react_retry = True
-                    empty_obs = (
-                        "Câu hỏi hỏi SỐ LƯỢNG mặt hàng bán được (mấy ly/cái/kg/đĩa/...), nhưng SQL lại cộng cột TIỀN "
-                        "(thanh_tien/doanh_thu). Hãy đổi sang SUM(cột số lượng) và lọc đúng mặt hàng trong WHERE!"
-                    )
-                elif len(exec_res.rows) == 0:
-                    needs_react_retry = True
-                    empty_obs = "Truy vấn trả về 0 dòng (0 rows)."
-                elif len(exec_res.rows) == 1 and len(exec_res.rows[0]) >= 1:
-                    val0 = exec_res.rows[0][0]
-                    if val0 is None:
+                    for t in plan.tables_needed[:2]:
+                        extra_obs.append({"tool": "describe_table", "arg": t, "result": toolbox.call("describe_table", t)})
+                elif exec_res.success:
+                    if (
+                        plan.answer_type == "number"
+                        and not _PCT_QUESTION_RE.search(q_text)
+                        and re.search(r"\*\s*100(?:\.0+)?\s*/", cleaned_sql)
+                    ):
                         needs_react_retry = True
-                        empty_obs = f"Truy vấn trả về giá trị NULL (0 dòng thoả mãn điều kiện WHERE): columns={exec_res.columns}"
-                    elif val0 == 0 and plan.answer_type in ("number", "percent"):
+                        empty_obs = (
+                            "Câu hỏi hỏi SỐ LƯỢNG / SỐ ĐƠN (không hỏi tỉ lệ %), nhưng SQL lại tính phần trăm "
+                            "(* 100.0 / ...). Hãy sửa SQL để đếm/tính con số thực tế (COUNT hoặc SUM)!"
+                        )
+                    elif (
+                        _QTY_QUESTION_RE.search(q_text)
+                        and not _MONEY_WORD_RE.search(q_text)
+                        and _SQL_SUM_MONEY_RE.search(cleaned_sql)
+                    ):
                         needs_react_retry = True
-                        empty_obs = f"Truy vấn trả về 0 (có thể không có dòng nào khớp điều kiện WHERE): columns={exec_res.columns}"
+                        empty_obs = (
+                            "Câu hỏi hỏi SỐ LƯỢNG mặt hàng bán được (mấy ly/cái/kg/đĩa/...), nhưng SQL lại cộng cột TIỀN "
+                            "(thanh_tien/doanh_thu). Hãy đổi sang SUM(cột số lượng) và lọc đúng mặt hàng trong WHERE!"
+                        )
+                    elif len(exec_res.rows) == 0:
+                        needs_react_retry = True
+                        empty_obs = "Truy vấn trả về 0 dòng (0 rows)."
+                    elif len(exec_res.rows) == 1 and len(exec_res.rows[0]) >= 1:
+                        val0 = exec_res.rows[0][0]
+                        if val0 is None:
+                            needs_react_retry = True
+                            empty_obs = f"Truy vấn trả về giá trị NULL (0 dòng thoả mãn điều kiện WHERE): columns={exec_res.columns}"
+                        elif val0 == 0 and plan.answer_type in ("number", "percent"):
+                            needs_react_retry = True
+                            empty_obs = f"Truy vấn trả về 0 (có thể không có dòng nào khớp điều kiện WHERE): columns={exec_res.columns}"
 
             state["needs_react_retry"] = needs_react_retry
             if needs_react_retry:
                 repair_prompt = build_repair_user_prompt(
                     plan,
-                    sql_error=exec_res.error if not exec_res.success else None,
+                    sql_error=exec_res.error if exec_res is not None and not exec_res.success else None,
                     empty_or_null_observation=empty_obs,
+                    plan_issues=plan_issues,
+                    extra_observations=extra_obs,
                 )
+                if extra_obs:
+                    log_data["repair_observations"] = extra_obs
                 repair_msgs = messages_batch[q_idx] + [
                     {"role": "assistant", "content": raw_plan_str or ""},
                     {"role": "user", "content": repair_prompt},
@@ -223,10 +300,10 @@ def process_business_questions(
 
             batch_states.append(state)
 
-        # Batched ReAct Step 2: run all repair requests in one single vLLM batch!
+        # Batched ReAct Step 3: run all repair requests in one single vLLM batch!
         if repair_msgs_batch:
             repair_raw_list = llm_engine.generate_structured_batch(
-                repair_msgs_batch, QueryPlan, max_tokens=512
+                repair_msgs_batch, QueryPlan, max_tokens=768
             )
             for r_idx, raw_rep in zip(repair_indices, repair_raw_list):
                 st = batch_states[r_idx]
@@ -248,24 +325,12 @@ def process_business_questions(
                     ):
                         _align_plan_answer_type(repaired_plan, st["q_rec"].get("question") or "")
                         st["plan"] = repaired_plan
-                        repaired_sql = re.sub(
-                            r"\bCOALESCE\s*\(\s*(SUM\s*\([^)]+\))\s*,\s*0(?:\.0+)?\s*\)",
-                            r"\1",
-                            repaired_plan.sql_query,
-                            flags=re.IGNORECASE,
-                        )
+                        log_data["repair_plan_issues"] = check_query_plan(db, repaired_plan)
                         exec_res = execute_sql_safely(
-                            db.conn, repaired_sql, timeout_seconds=sql_timeout
+                            db.conn, _strip_coalesce_sum(repaired_plan.sql_query), timeout_seconds=sql_timeout
                         )
                         st["exec_res"] = exec_res
-                        log_data["repair_execution"] = {
-                            "success": exec_res.success,
-                            "sql": exec_res.sql,
-                            "columns": exec_res.columns,
-                            "rows": [list(r) for r in exec_res.rows[:20]],
-                            "error": exec_res.error,
-                            "elapsed_ms": round(exec_res.elapsed_ms, 2),
-                        }
+                        log_data["repair_execution"] = _exec_log(exec_res)
 
         # Finalize answers and flush logs in deterministic order
         for st in batch_states:
@@ -335,10 +400,21 @@ def process_business_questions(
                         log_data["status"] = "abstain_verification_mismatch"
 
             log_data["final_answer"] = final_pred
-            log_data.setdefault("status", "answered")
+            log_data.setdefault("status", "abstain_by_formatter" if final_pred.get("type") == "abstain" else "answered")
             log_data["elapsed_sec"] = round(time.perf_counter() - t_q0, 4)
             append_submission_line(submission_fh, final_pred)
             write_question_log(logs_dir, qid, log_data)
+
+
+def _written_ids(submission_path: Path) -> set:
+    ids = set()
+    with submission_path.open("r", encoding="utf-8") as f:
+        for line in f:
+            try:
+                ids.add(json.loads(line)["id"])
+            except Exception:
+                continue
+    return ids
 
 
 def run_pipeline(
@@ -419,8 +495,9 @@ def run_pipeline(
                 continue
 
             t_ing = time.perf_counter()
-            db = ingest_business(biz_dir)
+            db: Optional[BusinessDatabase] = None
             try:
+                db = ingest_business(biz_dir)
                 schema_profile = build_schema_profile(db)
                 ing_sec = time.perf_counter() - t_ing
                 print(
@@ -439,8 +516,23 @@ def run_pipeline(
                     logs_dir=logs_dir,
                     sql_timeout=sql_timeout,
                 )
+            except Exception as e:
+                # One broken business must not stop the run: abstain on its unanswered questions and go on.
+                print(f"[DataMate] ERROR on {biz_id}: {type(e).__name__}: {e}")
+                written = _written_ids(submission_path)
+                for q_rec in biz_qs:
+                    if q_rec["id"] in written:
+                        continue
+                    pred = make_abstain(q_rec["id"])
+                    append_submission_line(sub_fh, pred)
+                    write_question_log(
+                        logs_dir,
+                        q_rec["id"],
+                        {"id": q_rec["id"], "final_answer": pred, "status": "abstain_business_error", "error": repr(e)},
+                    )
             finally:
-                db.close()
+                if db is not None:
+                    db.close()
 
     return submission_path
 

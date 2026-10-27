@@ -12,8 +12,12 @@ from pydantic import BaseModel
 
 
 def _preload_cuda_runtime_libs() -> None:
-    """Preload libcudart.so.13 / libcudart.so.12 from Python site-packages and set
-    Blackwell (sm_120) environment variables so vLLM works out-of-the-box without FlashInfer JIT crashes.
+    """Preload the CUDA 13 runtime + NVRTC from Python site-packages and set Blackwell (sm_120)
+    environment variables so vLLM works out-of-the-box without FlashInfer JIT crashes.
+
+    The pip `vllm` wheel links libcudart.so.13 / libnvrtc.so.13 while torch (cu128) ships the CUDA 12
+    runtime; setting LD_LIBRARY_PATH from inside Python is too late for this process' dynamic loader,
+    so the libraries must be dlopen'ed with RTLD_GLOBAL before `import vllm`.
     """
     os.environ.setdefault("VLLM_USE_FLASHINFER_SAMPLER", "0")
     os.environ.setdefault("TORCH_CUDA_ARCH_LIST", "12.0")
@@ -24,8 +28,8 @@ def _preload_cuda_runtime_libs() -> None:
     for d in search_dirs:
         if d.is_dir():
             os.environ["LD_LIBRARY_PATH"] = f"{d}:{os.environ.get('LD_LIBRARY_PATH', '')}"
-            for so_name in ("libcudart.so.13", "libcudart.so.12"):
-                so_path = d / so_name
+            builtins = sorted(d.glob("libnvrtc-builtins.so*"))
+            for so_path in [d / "libcudart.so.13", d / "libcudart.so.12", *builtins, d / "libnvrtc.so.13"]:
                 if so_path.exists():
                     try:
                         ctypes.CDLL(str(so_path), mode=ctypes.RTLD_GLOBAL)
@@ -48,6 +52,7 @@ class HardwareProfile:
     gpu_memory_utilization: float
     max_model_len: int
     max_num_seqs: int
+    max_num_batched_tokens: int  # caps the profiling/prefill activation peak (chunked prefill)
     dtype: str
 
 
@@ -79,6 +84,7 @@ def detect_hardware_profile(override_profile: Optional[str] = None) -> HardwareP
             gpu_memory_utilization=0.90,
             max_model_len=24576,
             max_num_seqs=64,
+            max_num_batched_tokens=8192,
             dtype="auto",
         )
 
@@ -91,6 +97,9 @@ def detect_hardware_profile(override_profile: Optional[str] = None) -> HardwareP
             gpu_memory_utilization=0.90,
             max_model_len=16384,
             max_num_seqs=8,
+            # 14B-AWQ weights take 9.3 GiB of 16 GiB: the default 8192-token profile run exhausts VRAM
+            # and cuBLAS fails with CUBLAS_STATUS_ALLOC_FAILED; 4096 leaves ~4 GiB (~22k tokens) of KV cache.
+            max_num_batched_tokens=4096,
             dtype="auto",
         )
 
@@ -102,6 +111,7 @@ def detect_hardware_profile(override_profile: Optional[str] = None) -> HardwareP
         gpu_memory_utilization=0.0,
         max_model_len=4096,
         max_num_seqs=1,
+        max_num_batched_tokens=4096,
         dtype="float32",
     )
 
@@ -161,6 +171,7 @@ class LocalLLMEngine:
                 gpu_memory_utilization=self.hw.gpu_memory_utilization,
                 max_model_len=self.hw.max_model_len,
                 max_num_seqs=self.hw.max_num_seqs,
+                max_num_batched_tokens=self.hw.max_num_batched_tokens,
                 enable_prefix_caching=True,
                 enable_lora=enable_lora,
                 enforce_eager=enforce_eager,
@@ -173,10 +184,8 @@ class LocalLLMEngine:
                 self._vllm_lora_request = LoRARequest("datamate_lora", 1, self.lora_path)
             self.backend = "vllm"
             return
-        except ImportError:
-            pass
         except Exception as e:
-            print(f"[LocalLLMEngine] vLLM initialization failed ({e}), falling back to Transformers...")
+            print(f"[LocalLLMEngine] vLLM initialization failed ({type(e).__name__}: {e}), falling back to Transformers...")
 
         # Fallback to HuggingFace Transformers
         try:
@@ -193,7 +202,12 @@ class LocalLLMEngine:
             self._hf_model.eval()
             self.backend = "transformers"
         except Exception as e:
-            print(f"[LocalLLMEngine] Transformers initialization failed ({e}). Using dry_run mode.")
+            print(f"[LocalLLMEngine] Transformers initialization failed ({e}).")
+            # A silent dry_run turns every answer into abstain (PA = 0); only allow it when asked explicitly.
+            if os.environ.get("DATAMATE_ALLOW_DRY_RUN") != "1":
+                raise RuntimeError(
+                    f"No LLM backend could load '{model_path}'. Set DATAMATE_ALLOW_DRY_RUN=1 to run abstain-only."
+                ) from e
             self.backend = "dry_run"
 
     def generate_structured_batch(
