@@ -1,12 +1,39 @@
 from __future__ import annotations
 
+import ctypes
 import json
 import os
+import site
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Type
 
 from pydantic import BaseModel
+
+
+def _preload_cuda_runtime_libs() -> None:
+    """Preload libcudart.so.13 / libcudart.so.12 from Python site-packages and set
+    Blackwell (sm_120) environment variables so vLLM works out-of-the-box without FlashInfer JIT crashes.
+    """
+    os.environ.setdefault("VLLM_USE_FLASHINFER_SAMPLER", "0")
+    os.environ.setdefault("TORCH_CUDA_ARCH_LIST", "12.0")
+    search_dirs: List[Path] = []
+    for sp in site.getsitepackages():
+        search_dirs.append(Path(sp) / "nvidia" / "cu13" / "lib")
+        search_dirs.append(Path(sp) / "nvidia" / "cuda_runtime" / "lib")
+    for d in search_dirs:
+        if d.is_dir():
+            os.environ["LD_LIBRARY_PATH"] = f"{d}:{os.environ.get('LD_LIBRARY_PATH', '')}"
+            for so_name in ("libcudart.so.13", "libcudart.so.12"):
+                so_path = d / so_name
+                if so_path.exists():
+                    try:
+                        ctypes.CDLL(str(so_path), mode=ctypes.RTLD_GLOBAL)
+                    except Exception:
+                        pass
+
+
+_preload_cuda_runtime_libs()
 
 
 MAX_COMPETITION_PARAMS = 15_000_000_000
@@ -50,7 +77,7 @@ def detect_hardware_profile(override_profile: Optional[str] = None) -> HardwareP
             vram_gb_per_gpu=vram_gb,
             tensor_parallel_size=1,  # Keep TP=1 for AWQ/7B so floating-point kernels match local 16GB 100%!
             gpu_memory_utilization=0.90,
-            max_model_len=16384,
+            max_model_len=24576,
             max_num_seqs=64,
             dtype="auto",
         )
@@ -61,8 +88,8 @@ def detect_hardware_profile(override_profile: Optional[str] = None) -> HardwareP
             gpu_count=gpu_count,
             vram_gb_per_gpu=vram_gb,
             tensor_parallel_size=1,
-            gpu_memory_utilization=0.88,
-            max_model_len=8192,
+            gpu_memory_utilization=0.90,
+            max_model_len=16384,
             max_num_seqs=8,
             dtype="auto",
         )
@@ -96,15 +123,18 @@ class LocalLLMEngine:
     def __init__(
         self,
         model_path: Optional[str] = None,
+        lora_path: Optional[str] = None,
         declared_params: int = 14_770_000_000,
         override_profile: Optional[str] = None,
         seed: int = 42,
     ) -> None:
         self.model_path = model_path
+        self.lora_path = lora_path if (lora_path and Path(lora_path).exists()) else None
         self.seed = seed
         self.hw = detect_hardware_profile(override_profile)
         self.backend: str = "dry_run"
         self._vllm_engine: Any = None
+        self._vllm_lora_request: Any = None
         self._hf_model: Any = None
         self._hf_tokenizer: Any = None
 
@@ -123,6 +153,8 @@ class LocalLLMEngine:
                 if self.hw.gpu_count >= 2:
                     tp_size = 2
 
+            enable_lora = self.lora_path is not None
+            enforce_eager = self.hw.profile_name == "local_16gb"
             self._vllm_engine = LLM(
                 model=model_path,
                 tensor_parallel_size=tp_size,
@@ -130,9 +162,15 @@ class LocalLLMEngine:
                 max_model_len=self.hw.max_model_len,
                 max_num_seqs=self.hw.max_num_seqs,
                 enable_prefix_caching=True,
+                enable_lora=enable_lora,
+                enforce_eager=enforce_eager,
                 trust_remote_code=False,
                 seed=self.seed,
             )
+            if enable_lora and self.lora_path:
+                from vllm.lora.request import LoRARequest
+
+                self._vllm_lora_request = LoRARequest("datamate_lora", 1, self.lora_path)
             self.backend = "vllm"
             return
         except ImportError:
@@ -148,7 +186,7 @@ class LocalLLMEngine:
             self._hf_tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=False)
             self._hf_model = AutoModelForCausalLM.from_pretrained(
                 model_path,
-                torch_dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
+                dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
                 device_map="auto" if torch.cuda.is_available() else None,
                 trust_remote_code=False,
             )
@@ -175,28 +213,57 @@ class LocalLLMEngine:
             from vllm import SamplingParams
 
             json_schema = schema_cls.model_json_schema()
+            sampling_params = None
+            # Support both vLLM v0.26+ (StructuredOutputsParams) and earlier vLLM (GuidedDecodingParams)
             try:
-                from vllm.sampling_params import GuidedDecodingParams
+                from vllm.sampling_params import StructuredOutputsParams
 
-                guided = GuidedDecodingParams(json=json_schema)
                 sampling_params = SamplingParams(
                     temperature=0.0,
                     top_p=1.0,
                     max_tokens=max_tokens,
                     seed=self.seed,
-                    guided_decoding=guided,
+                    structured_outputs=StructuredOutputsParams(json=json_schema),
                 )
             except Exception:
-                sampling_params = SamplingParams(
-                    temperature=0.0,
-                    top_p=1.0,
-                    max_tokens=max_tokens,
-                    seed=self.seed,
-                )
+                try:
+                    from vllm.sampling_params import GuidedDecodingParams
 
-            outputs = self._vllm_engine.chat(
-                messages=list(messages_batch),
+                    sampling_params = SamplingParams(
+                        temperature=0.0,
+                        top_p=1.0,
+                        max_tokens=max_tokens,
+                        seed=self.seed,
+                        guided_decoding=GuidedDecodingParams(json=json_schema),
+                    )
+                except Exception:
+                    sampling_params = SamplingParams(
+                        temperature=0.0,
+                        top_p=1.0,
+                        max_tokens=max_tokens,
+                        seed=self.seed,
+                    )
+
+            tokenizer = self._vllm_engine.get_tokenizer()
+            max_input_tokens = max(1024, self.hw.max_model_len - max_tokens - 64)
+            prompts: List[str] = []
+            for msgs in messages_batch:
+                prompt_str = tokenizer.apply_chat_template(
+                    msgs, tokenize=False, add_generation_prompt=True
+                )
+                token_ids = tokenizer.encode(prompt_str, add_special_tokens=False)
+                if len(token_ids) > max_input_tokens:
+                    # Keep system header + tail (user prompt + recent context) within max_input_tokens
+                    head_len = max_input_tokens // 2
+                    tail_len = max_input_tokens - head_len
+                    trimmed_ids = token_ids[:head_len] + token_ids[-tail_len:]
+                    prompt_str = tokenizer.decode(trimmed_ids, skip_special_tokens=False)
+                prompts.append(prompt_str)
+
+            outputs = self._vllm_engine.generate(
+                prompts,
                 sampling_params=sampling_params,
+                lora_request=self._vllm_lora_request,
                 use_tqdm=False,
             )
             return [out.outputs[0].text.strip() if out.outputs else None for out in outputs]

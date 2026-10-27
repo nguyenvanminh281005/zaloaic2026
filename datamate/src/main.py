@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -63,9 +64,13 @@ def process_business_questions(
                 ]
             )
 
-        raw_plans = llm_engine.generate_structured_batch(messages_batch, QueryPlan)
+        raw_plans = llm_engine.generate_structured_batch(messages_batch, QueryPlan, max_tokens=512)
 
-        # Evaluate SQL or collect repair candidates
+        # First pass: parse plans, run initial DuckDB SQL, and collect all ReAct repair requests for batching
+        batch_states: List[Dict[str, Any]] = []
+        repair_indices: List[int] = []
+        repair_msgs_batch: List[List[Dict[str, str]]] = []
+
         for q_idx, (q_rec, raw_plan_str) in enumerate(zip(batch_qs, raw_plans)):
             t_q0 = time.perf_counter()
             qid = q_rec["id"]
@@ -81,54 +86,58 @@ def process_business_questions(
                 "raw_plan": raw_plan_str,
             }
 
+            state: Dict[str, Any] = {
+                "q_rec": q_rec,
+                "qid": qid,
+                "t_q0": t_q0,
+                "plan": plan,
+                "log_data": log_data,
+                "final_pred": None,
+                "exec_res": None,
+                "needs_react_retry": False,
+            }
+
             if plan is None:
-                final_pred = make_abstain(qid)
-                log_data["final_answer"] = final_pred
+                state["final_pred"] = make_abstain(qid)
                 log_data["status"] = "abstain_no_plan"
-                log_data["elapsed_sec"] = round(time.perf_counter() - t_q0, 4)
-                append_submission_line(submission_fh, final_pred)
-                write_question_log(logs_dir, qid, log_data)
+                batch_states.append(state)
                 continue
 
             log_data["parsed_plan"] = plan.model_dump()
 
-            # Gate 1: Explicit abstain or low confidence
             if plan.decision == "abstain" or plan.answer_type == "abstain" or plan.confidence == "low":
-                final_pred = make_abstain(qid)
-                log_data["final_answer"] = final_pred
+                state["final_pred"] = make_abstain(qid)
                 log_data["status"] = "abstain_by_planner"
-                log_data["elapsed_sec"] = round(time.perf_counter() - t_q0, 4)
-                append_submission_line(submission_fh, final_pred)
-                write_question_log(logs_dir, qid, log_data)
+                batch_states.append(state)
                 continue
 
-            # Gate 2: Unanswerable decision (must be high confidence)
             if plan.decision == "unanswerable" or plan.answer_type == "unanswerable":
                 if plan.confidence == "high":
-                    final_pred = make_unanswerable(qid, plan.unanswerable_reason)
+                    state["final_pred"] = make_unanswerable(qid, plan.unanswerable_reason)
                     log_data["status"] = "unanswerable_high_conf"
                 else:
-                    final_pred = make_abstain(qid)
+                    state["final_pred"] = make_abstain(qid)
                     log_data["status"] = "abstain_uncertain_unanswerable"
-                log_data["final_answer"] = final_pred
-                log_data["elapsed_sec"] = round(time.perf_counter() - t_q0, 4)
-                append_submission_line(submission_fh, final_pred)
-                write_question_log(logs_dir, qid, log_data)
+                batch_states.append(state)
                 continue
 
-            # Gate 3: Execute primary SQL query on in-memory DuckDB
             if not plan.sql_query:
-                final_pred = make_abstain(qid)
-                log_data["final_answer"] = final_pred
+                state["final_pred"] = make_abstain(qid)
                 log_data["status"] = "abstain_missing_sql"
-                log_data["elapsed_sec"] = round(time.perf_counter() - t_q0, 4)
-                append_submission_line(submission_fh, final_pred)
-                write_question_log(logs_dir, qid, log_data)
+                batch_states.append(state)
                 continue
+
+            cleaned_sql = re.sub(
+                r"\bCOALESCE\s*\(\s*(SUM\s*\([^)]+\))\s*,\s*0(?:\.0+)?\s*\)",
+                r"\1",
+                plan.sql_query,
+                flags=re.IGNORECASE,
+            )
 
             exec_res: ExecutionResult = execute_sql_safely(
-                db.conn, plan.sql_query, timeout_seconds=sql_timeout
+                db.conn, cleaned_sql, timeout_seconds=sql_timeout
             )
+            state["exec_res"] = exec_res
             log_data["initial_execution"] = {
                 "success": exec_res.success,
                 "sql": exec_res.sql,
@@ -138,34 +147,100 @@ def process_business_questions(
                 "elapsed_ms": round(exec_res.elapsed_ms, 2),
             }
 
-            # One-shot SQL error repair if execution failed
+            needs_react_retry = False
+            empty_obs: Optional[str] = None
             if not exec_res.success and exec_res.error:
+                needs_react_retry = True
+            elif exec_res.success:
+                if len(exec_res.rows) == 0:
+                    needs_react_retry = True
+                    empty_obs = "Truy vấn trả về 0 dòng (0 rows)."
+                elif len(exec_res.rows) == 1 and len(exec_res.rows[0]) >= 1:
+                    val0 = exec_res.rows[0][0]
+                    if val0 is None:
+                        needs_react_retry = True
+                        empty_obs = f"Truy vấn trả về giá trị NULL (0 dòng thoả mãn điều kiện WHERE): columns={exec_res.columns}"
+                    elif val0 == 0 and plan.answer_type in ("number", "percent"):
+                        needs_react_retry = True
+                        empty_obs = f"Truy vấn trả về 0 (có thể không có dòng nào khớp điều kiện WHERE): columns={exec_res.columns}"
+
+            state["needs_react_retry"] = needs_react_retry
+            if needs_react_retry:
+                repair_prompt = build_repair_user_prompt(
+                    plan,
+                    sql_error=exec_res.error if not exec_res.success else None,
+                    empty_or_null_observation=empty_obs,
+                )
                 repair_msgs = messages_batch[q_idx] + [
                     {"role": "assistant", "content": raw_plan_str or ""},
-                    {"role": "user", "content": build_repair_user_prompt(plan, exec_res.error)},
+                    {"role": "user", "content": repair_prompt},
                 ]
-                repair_raw_list = llm_engine.generate_structured_batch([repair_msgs], QueryPlan)
-                repaired_plan = parse_query_plan_json(repair_raw_list[0] if repair_raw_list else None)
-                if (
-                    repaired_plan is not None
-                    and repaired_plan.decision == "answer"
-                    and repaired_plan.sql_query
-                    and repaired_plan.confidence != "low"
-                ):
-                    plan = repaired_plan
-                    exec_res = execute_sql_safely(
-                        db.conn, plan.sql_query, timeout_seconds=sql_timeout
-                    )
-                    log_data["repair_execution"] = {
-                        "success": exec_res.success,
-                        "sql": exec_res.sql,
-                        "columns": exec_res.columns,
-                        "rows": [list(r) for r in exec_res.rows[:20]],
-                        "error": exec_res.error,
-                        "elapsed_ms": round(exec_res.elapsed_ms, 2),
-                    }
+                repair_indices.append(q_idx)
+                repair_msgs_batch.append(repair_msgs)
 
-            if not exec_res.success:
+            batch_states.append(state)
+
+        # Batched ReAct Step 2: run all repair requests in one single vLLM batch!
+        if repair_msgs_batch:
+            repair_raw_list = llm_engine.generate_structured_batch(
+                repair_msgs_batch, QueryPlan, max_tokens=512
+            )
+            for r_idx, raw_rep in zip(repair_indices, repair_raw_list):
+                st = batch_states[r_idx]
+                log_data = st["log_data"]
+                qid = st["qid"]
+                repaired_plan = parse_query_plan_json(raw_rep)
+                if repaired_plan is not None:
+                    log_data["react_repaired_plan"] = repaired_plan.model_dump()
+                    if (
+                        repaired_plan.decision in ("abstain", "unanswerable")
+                        or repaired_plan.answer_type in ("abstain", "unanswerable")
+                    ):
+                        st["final_pred"] = make_abstain(qid)
+                        log_data["status"] = "abstain_after_react"
+                    elif (
+                        repaired_plan.decision == "answer"
+                        and repaired_plan.sql_query
+                        and repaired_plan.confidence != "low"
+                    ):
+                        st["plan"] = repaired_plan
+                        repaired_sql = re.sub(
+                            r"\bCOALESCE\s*\(\s*(SUM\s*\([^)]+\))\s*,\s*0(?:\.0+)?\s*\)",
+                            r"\1",
+                            repaired_plan.sql_query,
+                            flags=re.IGNORECASE,
+                        )
+                        exec_res = execute_sql_safely(
+                            db.conn, repaired_sql, timeout_seconds=sql_timeout
+                        )
+                        st["exec_res"] = exec_res
+                        log_data["repair_execution"] = {
+                            "success": exec_res.success,
+                            "sql": exec_res.sql,
+                            "columns": exec_res.columns,
+                            "rows": [list(r) for r in exec_res.rows[:20]],
+                            "error": exec_res.error,
+                            "elapsed_ms": round(exec_res.elapsed_ms, 2),
+                        }
+
+        # Finalize answers and flush logs in deterministic order
+        for st in batch_states:
+            qid = st["qid"]
+            log_data = st["log_data"]
+            t_q0 = st["t_q0"]
+            if st["final_pred"] is not None:
+                final_pred = st["final_pred"]
+                log_data["final_answer"] = final_pred
+                log_data["elapsed_sec"] = round(time.perf_counter() - t_q0, 4)
+                append_submission_line(submission_fh, final_pred)
+                write_question_log(logs_dir, qid, log_data)
+                continue
+
+            plan = st["plan"]
+            exec_res = st["exec_res"]
+            needs_react_retry = st["needs_react_retry"]
+
+            if exec_res is None or not exec_res.success:
                 final_pred = make_abstain(qid)
                 log_data["final_answer"] = final_pred
                 log_data["status"] = "abstain_sql_error"
@@ -182,6 +257,12 @@ def process_business_questions(
                 round_money_to_int=plan.round_money_to_int,
                 month_only_date=plan.month_only_date,
             )
+
+            # Conservative PA gate: if both Step 1 and Step 2 matched 0 rows (resulting in scalar 0),
+            # abstain (0 pts) rather than risking -1 pt from an unmatched filter or truncated table.
+            if needs_react_retry and final_pred.get("type") in ("number", "percent") and final_pred.get("answer") == 0:
+                final_pred = make_abstain(qid)
+                log_data["status"] = "abstain_zero_after_react"
 
             # Optional verification SQL cross-check if provided and primary succeeded
             if (
@@ -206,7 +287,6 @@ def process_business_questions(
                         ver_pred.get("type") == final_pred.get("type")
                         and ver_pred.get("answer") != final_pred.get("answer")
                     ):
-                        # Contradiction between primary and verification SQL -> abstain to avoid -1!
                         final_pred = make_abstain(qid)
                         log_data["status"] = "abstain_verification_mismatch"
 
@@ -235,6 +315,7 @@ def run_pipeline(
             cfg = yaml.safe_load(f) or {}
 
     model_path = os.environ.get("DATAMATE_MODEL_PATH") or cfg.get("model_path")
+    lora_path = os.environ.get("DATAMATE_LORA_PATH") or cfg.get("lora_path")
     declared_params = int(cfg.get("declared_params", 14_770_000_000))
     override_profile = os.environ.get("DATAMATE_HW_PROFILE") or cfg.get("hardware_profile")
     seed = int(cfg.get("seed", 42))
@@ -267,6 +348,7 @@ def run_pipeline(
 
     llm_engine = LocalLLMEngine(
         model_path=model_path,
+        lora_path=lora_path,
         declared_params=declared_params,
         override_profile=override_profile,
         seed=seed,

@@ -4,6 +4,8 @@
 # - server_64gb (2 x RTX 5090 64GB VRAM): TP=1 (for AWQ parity) or TP=2, max_num_seqs=64, max_model_len=16384
 
 model_path: "models/Qwen2.5-Coder-14B-Instruct-AWQ"
+# If models/datamate-qwen-lora exists (after running scripts/run_sft_lora.sh), vLLM loads it automatically!
+lora_path: "models/datamate-qwen-lora"
 declared_params: 14770000000
 seed: 42
 sql_timeout_seconds: 10.0

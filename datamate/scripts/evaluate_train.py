@@ -38,6 +38,15 @@ def main() -> None:
     )
 
     ref_path = args.train_dir / "answers.jsonl"
+    if args.limit is not None:
+        subset_ref_path = args.output_dir / "answers_subset.jsonl"
+        with ref_path.open("r", encoding="utf-8") as fin, subset_ref_path.open("w", encoding="utf-8") as fout:
+            for idx, line in enumerate(fin):
+                if idx >= args.limit:
+                    break
+                fout.write(line)
+        ref_path = subset_ref_path
+
     report = evaluate_predictions(sub_path, ref_path)
     print("\n========================================================")
     print("DATAMATE OFFICIAL PENALIZED ACCURACY (PA) REPORT")

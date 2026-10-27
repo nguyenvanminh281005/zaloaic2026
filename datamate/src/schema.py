@@ -47,6 +47,11 @@ def build_schema_profile(db: BusinessDatabase, max_unique_for_index: int = 5000)
     low_card: Dict[Tuple[str, str], List[str]] = {}
     min_max_dates: Dict[Tuple[str, str], Tuple[str, str]] = {}
 
+    readme_end_date: Optional[str] = None
+    m_end = re.search(r"Dữ liệu có đến hết\s+(\d{1,2})/(\d{1,2})/(\d{4})", db.readme_text)
+    if m_end:
+        readme_end_date = f"{int(m_end.group(3)):04d}-{int(m_end.group(2)):02d}-{int(m_end.group(1)):02d}"
+
     schema_lines: List[str] = []
     if db.readme_text.strip():
         schema_lines.append("### MÔ TẢ CỬA HÀNG & QUY ƯỚC DỮ LIỆU (`README.md`)")
@@ -64,6 +69,9 @@ def build_schema_profile(db: BusinessDatabase, max_unique_for_index: int = 5000)
         schema_lines.append("|---|---|---|---|")
 
         for col, col_type in tmeta.column_types.items():
+            if col_type.upper().strip('"') == "NULL":
+                # Skip completely empty NULL columns to keep schema prompt compact
+                continue
             orig_hdr = tmeta.column_mapping.get(col, col)
             note_parts: List[str] = []
 
@@ -74,8 +82,11 @@ def build_schema_profile(db: BusinessDatabase, max_unique_for_index: int = 5000)
                         f'SELECT MIN("{col}"), MAX("{col}") FROM "{tname}" WHERE "{col}" IS NOT NULL'
                     ).fetchone()
                     if res and res[0] is not None and res[1] is not None:
-                        min_max_dates[(tname, col)] = (str(res[0]), str(res[1]))
-                        note_parts.append(f"Khoảng: `{res[0]}` .. `{res[1]}`")
+                        min_d, max_d = str(res[0]), str(res[1])
+                        if readme_end_date and re.match(r"^202[4-7]-\d{2}-\d{2}$", max_d) and max_d < readme_end_date and "sinh" not in col and "tao" not in col:
+                            max_d = readme_end_date
+                        min_max_dates[(tname, col)] = (min_d, max_d)
+                        note_parts.append(f"Khoảng: `{min_d}` .. `{max_d}`")
                 except Exception:
                     pass
 
@@ -93,11 +104,11 @@ def build_schema_profile(db: BusinessDatabase, max_unique_for_index: int = 5000)
                 if not is_date_col and 1 <= len(dist_vals) <= 15:
                     # Low cardinality categorical column -> display all distinct values directly in schema!
                     low_card[(tname, col)] = dist_vals
-                    vals_preview = ", ".join(f"`{v}`" for v in dist_vals[:12])
-                    note_parts.append(f"Các giá trị ({len(dist_vals)}): {vals_preview}")
+                    vals_preview = ", ".join(f"`{v[:40]}`" for v in dist_vals[:10])
+                    note_parts.append(f"Giá trị ({len(dist_vals)}): {vals_preview}")
                 elif not is_date_col and len(dist_vals) > 15:
-                    vals_preview = ", ".join(f"`{v}`" for v in dist_vals[:4])
-                    note_parts.append(f"Ví dụ ({len(dist_vals)} giá trị): {vals_preview}")
+                    vals_preview = ", ".join(f"`{v[:35]}`" for v in dist_vals[:3])
+                    note_parts.append(f"VD ({len(dist_vals)}): {vals_preview}")
 
                 # Index entity values for fuzzy linking (skip pure date strings or huge columns)
                 if not is_date_col and 1 <= len(dist_vals) <= max_unique_for_index:

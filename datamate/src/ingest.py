@@ -46,33 +46,47 @@ _YMD_RE = re.compile(r"^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}):(\d{1,2
 _DM_NO_YEAR_RE = re.compile(r"^(\d{1,2})[/-](\d{1,2})$")
 
 
-def parse_vietnamese_date(val: Any, fallback_year: Optional[int] = None) -> Optional[str]:
-    """Parse common Vietnamese date strings into ISO 'YYYY-MM-DD' (or 'YYYY-MM-DD HH:MM:SS' if time present).
+def parse_vietnamese_date(
+    val: Any,
+    fallback_year: Optional[int] = None,
+    allow_excel_serial: bool = False,
+) -> Optional[str]:
+    """Parse common Vietnamese date strings (and Excel serial dates when allow_excel_serial=True)
+    into pure 10-character ISO 'YYYY-MM-DD'.
     Returns None if val is not a valid date.
     """
-    if val is None or (isinstance(val, float) and pd.isna(val)):
+    if val is None:
         return None
+    try:
+        if pd.isna(val):
+            return None
+    except Exception:
+        pass
     if isinstance(val, datetime.datetime):
-        if val.hour == 0 and val.minute == 0 and val.second == 0:
-            return val.strftime("%Y-%m-%d")
-        return val.strftime("%Y-%m-%d %H:%M:%S")
+        return val.strftime("%Y-%m-%d")
     if isinstance(val, datetime.date):
         return val.strftime("%Y-%m-%d")
+
+    if allow_excel_serial and isinstance(val, (int, float)) and not isinstance(val, bool):
+        if 43831 <= float(val) <= 47848:  # 2020-01-01 .. 2030-12-31
+            dt = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(val)))
+            return dt.isoformat()
 
     s = str(val).strip()
     if not s:
         return None
 
+    if allow_excel_serial and re.match(r"^\d{5}(?:\.\d+)?$", s):
+        num_val = float(s)
+        if 43831 <= num_val <= 47848:
+            dt = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(num_val))
+            return dt.isoformat()
+
     m = _YMD_RE.match(s)
     if m:
         y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
         try:
-            dt = datetime.date(y, mo, d)
-            if m.group(4) is not None:
-                hh, mm = int(m.group(4)), int(m.group(5))
-                ss = int(m.group(6)) if m.group(6) else 0
-                return f"{dt.isoformat()} {hh:02d}:{mm:02d}:{ss:02d}"
-            return dt.isoformat()
+            return datetime.date(y, mo, d).isoformat()
         except ValueError:
             return None
 
@@ -80,12 +94,7 @@ def parse_vietnamese_date(val: Any, fallback_year: Optional[int] = None) -> Opti
     if m:
         d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
         try:
-            dt = datetime.date(y, mo, d)
-            if m.group(4) is not None:
-                hh, mm = int(m.group(4)), int(m.group(5))
-                ss = int(m.group(6)) if m.group(6) else 0
-                return f"{dt.isoformat()} {hh:02d}:{mm:02d}:{ss:02d}"
-            return dt.isoformat()
+            return datetime.date(y, mo, d).isoformat()
         except ValueError:
             return None
 
@@ -573,7 +582,8 @@ def clean_dataframe(df: pd.DataFrame, fallback_year: Optional[int] = None) -> Tu
         )
         sample_vals = series.head(50).tolist()
 
-        if not is_code_or_id:
+        is_date_named = any(kw in col for kw in ("ngay", "han_", "thoi_gian", "date"))
+        if not is_code_or_id and not is_date_named:
             parsed_nums = [parse_clean_number(v) for v in sample_vals]
             if sum(x is not None for x in parsed_nums) >= 0.85 * len(sample_vals):
                 converted = df[col].apply(parse_clean_number)
@@ -581,11 +591,22 @@ def clean_dataframe(df: pd.DataFrame, fallback_year: Optional[int] = None) -> Tu
                     df[col] = pd.to_numeric(converted, errors="coerce")
                     continue
 
-        # Check if column is date-like
-        if any(kw in col for kw in ("ngay", "han_", "thoi_gian", "date")):
-            parsed_dates = [parse_vietnamese_date(v, fallback_year=fallback_year) for v in sample_vals]
-            if sum(x is not None for x in parsed_dates) >= 0.7 * len(sample_vals):
-                df[col] = df[col].apply(lambda v: parse_vietnamese_date(v, fallback_year=fallback_year) or v)
+        # Check if column values are dates (with fallback_year and Excel serial support for date-named cols)
+        use_fb_year = fallback_year if is_date_named else None
+        parsed_dates = [
+            parse_vietnamese_date(v, fallback_year=use_fb_year, allow_excel_serial=is_date_named)
+            for v in sample_vals
+        ]
+        if sum(x is not None for x in parsed_dates) >= 0.7 * len(sample_vals):
+            df[col] = df[col].apply(
+                lambda v: None if (v is None or pd.isna(v)) else (parse_vietnamese_date(v, fallback_year=use_fb_year, allow_excel_serial=is_date_named) or str(v))
+            )
+        elif not is_code_or_id and is_date_named:
+            parsed_nums = [parse_clean_number(v) for v in sample_vals]
+            if sum(x is not None for x in parsed_nums) >= 0.85 * len(sample_vals):
+                converted = df[col].apply(parse_clean_number)
+                if converted.notna().sum() >= 0.85 * len(series):
+                    df[col] = pd.to_numeric(converted, errors="coerce")
 
     return df.reset_index(drop=True), col_mapping
 
@@ -670,7 +691,8 @@ def ingest_business(business_dir: Union[str, Path]) -> BusinessDatabase:
                 if not df_clean.empty:
                     grouped_dfs.setdefault(base_tname, []).append((f"{fpath.name}[{sname}]", df_clean, cmap))
             else:
-                # Check if all sheets in workbook are monthly splits of the same table (e.g. T7-2025, T8-2025)
+                # Group sheets in workbook by their cleaned column tuple so monthly sheets merge
+                # even when the workbook also contains a reference sheet (e.g. 'Ghi tắt' + 7 monthly sheets).
                 cleaned_sheets: List[Tuple[str, pd.DataFrame, Dict[str, str]]] = []
                 for sname, sdf in sheets.items():
                     s_year = extract_year_from_name(sname) or file_year
@@ -681,15 +703,20 @@ def ingest_business(business_dir: Union[str, Path]) -> BusinessDatabase:
                 if not cleaned_sheets:
                     continue
 
-                first_cols = tuple(cleaned_sheets[0][1].columns)
-                all_same_schema = all(tuple(cs[1].columns) == first_cols for cs in cleaned_sheets)
-                if all_same_schema and len(cleaned_sheets) > 1:
-                    for sname, df_clean, cmap in cleaned_sheets:
-                        grouped_dfs.setdefault(base_tname, []).append((f"{fpath.name}[{sname}]", df_clean, cmap))
-                else:
-                    for sname, df_clean, cmap in cleaned_sheets:
-                        tname = to_snake_identifier(f"{fpath.stem}_{sname}")
-                        grouped_dfs.setdefault(tname, []).append((f"{fpath.name}[{sname}]", df_clean, cmap))
+                by_schema: Dict[Tuple[str, ...], List[Tuple[str, pd.DataFrame, Dict[str, str]]]] = {}
+                for sname, df_clean, cmap in cleaned_sheets:
+                    by_schema.setdefault(tuple(df_clean.columns), []).append((sname, df_clean, cmap))
+
+                # Pick the largest multi-sheet group (>=2 sheets with identical columns) to be base_tname
+                largest_group_cols = max(by_schema.keys(), key=lambda k: len(by_schema[k]))
+                for cols_key, group in by_schema.items():
+                    if cols_key == largest_group_cols and len(group) >= 2:
+                        for sname, df_clean, cmap in group:
+                            grouped_dfs.setdefault(base_tname, []).append((f"{fpath.name}[{sname}]", df_clean, cmap))
+                    else:
+                        for sname, df_clean, cmap in group:
+                            tname = to_snake_identifier(f"{fpath.stem}_{sname}")
+                            grouped_dfs.setdefault(tname, []).append((f"{fpath.name}[{sname}]", df_clean, cmap))
 
         elif ext == ".sqlite":
             recovered_sqlite = read_sqlite_robust(fpath)
