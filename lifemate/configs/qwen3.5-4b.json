@@ -1,0 +1,8 @@
+{
+  "model": "Qwen/Qwen3.5-4B",
+  "engine": "vllm",
+  "tool_mode": "native",
+  "max_new_tokens": 384,
+  "template_kwargs": {"enable_thinking": false},
+  "engine_kwargs": {"gpu_memory_utilization": 0.6, "max_num_seqs": 32, "limit_mm_per_prompt": {"image": 0, "video": 0}}
+}
