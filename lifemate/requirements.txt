@@ -1,0 +1,5 @@
+pytest>=8.0.0
+# GPU / ASR + LLM inference (installed on the rented GPU machine by setup.sh)
+# torch
+# transformers
+# vllm
