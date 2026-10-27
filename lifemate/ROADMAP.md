@@ -5,7 +5,7 @@
 > Kế hoạch trực quan: https://claude.ai/artifact/PsR3c7swuKb4sYhbvJMmJp
 > Ghi chú cho Claude Code: [CLAUDE.md](CLAUDE.md)
 
-**Đang làm:** Bước 3 · Chuẩn bị thuê GPU (Bước 0–2 xong ngày 27/10 trên nhánh `dungx`).
+**Đang làm:** Bước 4 · Buổi thuê Vast đầu tiên (27/10, RTX 3090 Đài Loan) — v1 nộp public được **23,62** (M1 xong sớm); đang fine-tune PhoWhisper (ASR là nút thắt lớn nhất).
 
 > Quy ước git: mọi thay đổi chỉ nằm trong `lifemate/` (kể cả `lifemate/.gitignore`), không sửa file ở gốc repo hay `datamate/`, để không xung đột với nhóm DataMate.
 
@@ -48,19 +48,19 @@ zaloaic2026/
     │   ├── tools.py            # ✅ lọc schema tool, format cho prompt
     │   ├── llm.py              # ✅ MockLLM (CPU) · backend model thật ở Bước 3
     │   ├── agent.py            # ✅ vòng lặp: LLM → validate → call
-    │   └── asr.py              # phiên âm audio
+    │   └── asr.py              # ✅ phiên âm audio + WER
     ├── scripts/
     │   ├── make_splits.py      # ✅ tách train_fit / dev / unseen_apps
     │   ├── evaluate.py         # ✅ chấm submission trên train
-    │   ├── transcribe.py       # ASR toàn bộ audio → cache
+    │   ├── transcribe.py       # ✅ ASR toàn bộ audio → cache
     │   └── predict.py          # ✅ chạy agent → submission.jsonl
     ├── splits/                 # ✅ danh sách id (có commit)
     ├── tests/                  # ✅ pytest
-    ├── configs/
+    ├── configs/                # ✅ cấu hình LLM (*.json)
     ├── docker/
     ├── outputs/                # transcript, log, submission (KHÔNG commit)
-    ├── requirements.txt
-    └── setup.sh                # cài đặt một lệnh trên máy GPU
+    ├── requirements.txt        # ✅ + requirements-gpu.txt
+    └── setup.sh                # ✅ cài đặt một lệnh trên máy GPU
 ```
 
 ---
@@ -101,37 +101,52 @@ zaloaic2026/
 
 **Xong khi:** đổi `MockLLM` sang model thật là chạy được, không phải sửa code khác. ✅ (backend mới chỉ cần cài `generate` + `count_tokens` và đăng ký trong `build_llm`)
 
-> Ước lượng prompt trên train (heuristic 3 ký tự/token, cần đo lại bằng tokenizer thật): p50 ≈ 5.100, p95 ≈ 8.000, max ≈ 9.900 token với tool dạng JSON, chưa mẫu nào phải cắt history.
+> Prompt đo bằng tokenizer Qwen3.5 trên 200 mẫu train: p50 4.555 · p95 6.909 · max 7.718 token khi đưa tool dạng JSON (native), ít hơn ~40% ở `tool_mode: text`; heuristic 3 ký tự/token lệch 2–11%. Chưa mẫu nào phải cắt history.
 
-## Bước 3 · Chuẩn bị thuê GPU — 29/10 (chưa tốn tiền)
+## Bước 3 · Chuẩn bị thuê GPU — 27/10 (chưa tốn tiền)
 
-- [ ] **[Claude]** `requirements.txt` ghi rõ phiên bản; `setup.sh` cài thư viện + tải model + giải nén dữ liệu
-- [ ] **[Claude]** `transcribe.py`: ASR batch, lưu cache transcript, đo WER với `audio_text`
-- [ ] **[Claude]** Backend LLM thật trong `llm.py` (inference engine nhanh trên GPU)
-- [ ] **[Claude]** Lập bảng model ứng viên + kiểm tra ngày phát hành và license
-  - ASR: họ Whisper / PhoWhisper (~0,3–0,8B)
-  - LLM: ~3–4B có gọi tool (họ Qwen3-4B, Gemma 3 4B)
-- [ ] **[Bạn]** Tạo SSH key: `ssh-keygen -t ed25519`, thêm public key vào tài khoản Vast
+- [x] **[Claude]** `requirements.txt` (CPU) + `requirements-gpu.txt`: **vllm 0.31.0 · torch 2.13.0 (CUDA 13.0 → driver ≥ 580) · transformers 5.17.0** (đã đối chiếu ràng buộc phụ thuộc trên PyPI)
+- [x] **[Claude]** `setup.sh`: venv Python 3.12 bằng `uv`, cài thư viện, nhận dữ liệu (đã copy sẵn hoặc `DATA_URL`), tải model về `models/hf`, chạy pytest
+- [x] **[Claude]** Repo nhóm là **private** → không `git clone` trên máy thuê; `scripts/sync_vast.sh push-data | push | pull` gửi code + dữ liệu bằng tar qua ssh và kéo `outputs/` về
+- [x] **[Claude]** `src/asr.py` + `scripts/transcribe.py`: Whisper/PhoWhisper và Qwen3-ASR, chạy theo batch, cache `.jsonl` chạy tiếp được, in WER (tách lượt cuối / history) và thời gian mỗi clip. Audio: 16 kHz mono, dài nhất 22,3 s (vừa 1 cửa sổ Whisper), tổng 9,6 giờ
+- [x] **[Claude]** Backend thật `ChatTemplateLLM` trong `llm.py`: chat template của HF + engine `vllm` (GPU, greedy, prefix caching) hoặc `hf` (transformers, test CPU); đọc được tool call dạng JSON (Qwen3) và XML (Qwen3.5); `tool_mode: text` cho template không hỗ trợ tool. Cấu hình ở `configs/*.json`, chạy bằng `predict.py --llm configs/<x>.json`
+- [x] **[Claude]** Smoke test CPU với transformers 5.17: template Qwen3.5 render đúng cả 2 chế độ, tool call do template sinh ra parse ngược lại đúng; agent chạy thật với Qwen3.5-0.8B (engine `hf`, ~5 phút/bước trên CPU) → phát hiện và sửa lỗi **không dừng ở `<|im_end|>`** (repo Qwen3.5 không có `generation_config.json`; nay truyền stop token tường minh cho cả vLLM lẫn transformers). `transcribe.py` chạy thật với whisper-tiny (chỉ để test pipeline)
+- [x] **[Claude]** `scripts/session1.sh`: phần chạy không cần người (so WER ASR, so LLM trên dev) trong tmux
+- [x] **[Claude]** Bảng model ứng viên (ngày tạo repo HF + license + số tham số lấy từ API Hugging Face, 27/10):
+
+| Vai trò | Model | Phát hành | License | Tham số | Ghi chú |
+|---|---|---|---|---|---|
+| LLM | `Qwen/Qwen3.5-4B` | 27/02/2026 | Apache-2.0 | 4,66B (gồm vision encoder) | ứng viên chính; tắt thinking; tool call XML |
+| LLM | `Qwen/Qwen3-4B-Instruct-2507` | 05/08/2025 | Apache-2.0 | 4,02B | baseline chắc chắn |
+| LLM | `Qwen/Qwen3.5-2B` | 28/02/2026 | Apache-2.0 | 2,27B | dự phòng nếu quá chậm |
+| LLM | `ibm-granite/granite-4.2-3b` | 07/08/2026 | Apache-2.0 | 3,66B | chưa rõ tiếng Việt, để Bước 5 |
+| ASR | `openai/whisper-large-v3-turbo` | 01/10/2024 | MIT | 0,81B | |
+| ASR | `vinai/PhoWhisper-medium` | 18/02/2024 | BSD-3-Clause | ~0,77B | Whisper fine-tune tiếng Việt |
+| ASR | `Qwen/Qwen3-ASR-0.6B-hf` | 26/06/2026 | Apache-2.0 | 0,78B | có prompt hotword (tên riêng) |
+
+  Tổ hợp lớn nhất: Qwen3.5-4B + ASR ~0,8B ≈ **5,45B < 6B**. Loại: `gemma-4-E4B-it` (tổng 7,99B), `gemma-4-E2B-it` (5,12B > 5B), `Llama-3.2-3B` (gated, license riêng), `whisper-large-v3` / `PhoWhisper-large` (1,55B → vượt 6B khi đi cùng Qwen3.5-4B), `Qwen3-ASR-1.7B` (2,04B).
+- [ ] **[Bạn]** Tạo SSH key: `ssh-keygen -t ed25519`, thêm nội dung `~/.ssh/id_ed25519.pub` vào Vast (Account → SSH Keys)
 - [ ] **[Bạn]** Nạp tiền Vast vừa phải (đó là mức trần chi tiêu)
-- [ ] **[Bạn]** Đặt file zip dữ liệu ở kho **riêng tư** tải nhanh (Google Drive cá nhân…) — không công khai
-- [ ] **[Bạn + Claude]** Viết sẵn danh sách việc cho buổi thuê đầu tiên (Bước 4)
+- [ ] ~~**[Bạn]** Đặt file zip dữ liệu ở kho riêng tư~~ → không cần: dữ liệu gửi thẳng từ máy local bằng `sync_vast.sh push-data` (~1,1 GB, phụ thuộc tốc độ upload)
+- [x] **[Bạn + Claude]** Danh sách việc cho buổi thuê đầu tiên: xem Bước 4
 
-**Xong khi:** mọi script đã chạy được với MockLLM; trên máy GPU chỉ cần `git clone && bash setup.sh`.
+**Xong khi:** mọi script đã chạy được với MockLLM; trên máy GPU chỉ cần `sync_vast.sh push-data && sync_vast.sh push && bash setup.sh`. ✅
 
-## Bước 4 · Buổi thuê Vast đầu tiên — 30/10 → 02/11 (M1)
+> Rủi ro cần nhớ: torch 2.13 build cho CUDA 13 cần driver ≥ 580. Trên Vast lọc máy có **CUDA ≥ 13.0**; với Docker nộp BTC phải đối chiếu driver của máy chấm khi có hướng dẫn (nếu thấp hơn thì đổi sang bản build CUDA 12).
 
-Chọn máy: RTX 3090/4090 24 GB, ổ 60–100 GB, mạng tải nhanh, reliability cao, máy Verified; xem cả giá lưu trữ và băng thông.
+## Bước 4 · Buổi thuê Vast đầu tiên — 28/10 → 02/11 (M1)
 
-- [ ] **[Bạn]** Thuê máy, gửi Claude lệnh SSH (`ssh -p <port> root@<ip>`)
-- [ ] **[Claude]** Thêm alias `vast` vào `~/.ssh/config`, `git clone`, `bash setup.sh`
-- [ ] **[Claude]** Mọi job chạy trong `tmux`, ghi log ra `outputs/`
-- [ ] **[Claude]** ASR toàn bộ audio train + public → cache transcript → kéo về local
-- [ ] **[Claude]** So WER 2 model ASR, chọn một
-- [ ] **[Claude]** Agent zero-shot trên **dev** → điểm local + thời gian/mẫu
-- [ ] **[Claude]** Sửa prompt 1–2 vòng dựa trên lỗi
+Chọn máy: **RTX 4090 hoặc 3090 24 GB**, **Max CUDA ≥ 13.0**, ổ **≥ 80 GB**, mạng tải ≥ 500 Mbps, reliability > 98%, Verified; image có Python (vd. `vastai/base-image` hoặc PyTorch bất kỳ, venv tự cài torch riêng). Xem cả giá lưu trữ và băng thông.
+
+- [ ] **[Bạn]** Thuê máy, gửi Claude lệnh SSH Vast hiển thị (`ssh -p <port> root@<ip>`)
+- [ ] **[Claude]** Thêm alias `vast` vào `~/.ssh/config`; `sync_vast.sh push-data`, `sync_vast.sh push`; `bash setup.sh` (~10–15 phút: thư viện + ~25 GB model)
+- [ ] **[Claude]** `tmux`: `scripts/session1.sh` — (A) WER của 3 ASR trên audio dev, (B) zero-shot Qwen3.5-4B và Qwen3-4B-2507 trên dev với transcript gold → điểm trần + thời gian/mẫu
+- [ ] **[Claude]** Chọn ASR tốt nhất → `transcribe.py` toàn bộ train + public_test → kéo cache về local
+- [ ] **[Claude]** LLM tốt nhất + transcript ASR trên dev → điểm thật (so với điểm transcript gold để thấy ASR làm mất bao nhiêu)
+- [ ] **[Claude]** Kéo trace về, đọc lỗi ở local (máy vẫn chạy thử `tool_mode: text` song song), sửa prompt 1–2 vòng
 - [ ] **[Claude]** Chạy **public test** → `submission.jsonl` → `--validate`
-- [ ] **[Bạn]** Nộp lên portal → ghi điểm vào Nhật ký bên dưới
-- [ ] **[Bạn]** Kéo hết kết quả về rồi **Stop** (nghỉ ngắn) hoặc **Destroy** (nghỉ nhiều ngày)
+- [x] **[Bạn]** Nộp lên portal → **23,62** (27/10 17:32)
+- [ ] **[Bạn]** Sau khi Claude `sync_vast.sh pull` xong: **Stop** (nghỉ ngắn) hoặc **Destroy** (nghỉ nhiều ngày)
 
 **Xong khi (M1):** có điểm trên leaderboard public, điểm dev, thời gian trung bình mỗi mẫu.
 
@@ -194,4 +209,10 @@ Mỗi thay đổi: giả thuyết → chạy dev + app ẩn → chấm → đọ
 
 | Ngày | Phiên bản | Thay đổi | Điểm dev | Điểm public | Thời gian/mẫu | Ghi chú |
 |---|---|---|---|---|---|---|
-| | v0 | Zero-shot | | | | |
+| 27/10 | v0 | Zero-shot, Qwen3.5-4B + whisper-large-v3-turbo | 6,39 (dev50) | — | 4,6 s | gọi thừa tham số tuỳ chọn, không bao giờ `ask_missing_info`; không nộp |
+| 27/10 | v1 | + 3 ví dụ few-shot BM25 từ `train_fit` + quy tắc prompt mới | 46,85 (dev50, transcript gốc) · **19,18** (dev50, PhoWhisper-medium) | | 4,8 s (p95 8,5 s) | ASR làm mất ~28 điểm: 18/50 mẫu đúng với transcript gốc nhưng sai với ASR |
+| 27/10 | v1 public | `outputs/public_v1/submission.jsonl` (sha256 f3b35ad4…), nộp 17:32 | | **23,62** | 4,4 s (p95 8,8 s, max 26,8 s) | **M1 xong**: 634 dòng, 0 lỗi schema, 54 mẫu rỗng |
+
+WER trên audio dev (942 clip, chưa chuẩn hoá số ↔ chữ): whisper-large-v3-turbo 34,1% (có ảo giác, lặp) · Qwen3-ASR-0.6B 33,4% · **PhoWhisper-medium 28,1%**.
+
+Bài học buổi 1: máy reliability 96% (Indonesia) rớt mạng giữa chừng → chỉ thuê ≥ 98%; Qwen3.5 trên vLLM cần `max_num_seqs` ≤ số Mamba cache block (đặt 32); để `gpu_memory_utilization` 0,6 cho ASR chạy cùng GPU; tải model từ HF đôi khi treo (xet) → khởi động lại tải.

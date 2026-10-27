@@ -42,6 +42,26 @@ PYTHONUTF8=1 PYTHONPATH=public_test python -m zaic_tools --split public_test --r
 
 On Windows set `PYTHONUTF8=1` when printing Vietnamese to the console.
 
+## GPU machine (Vast.ai)
+
+The team repo is private, so code and data are sent from the local machine over ssh (host alias `vast`):
+
+```bash
+bash scripts/sync_vast.sh push-data      # once: ../data/lifemate (~1.1 GB)
+bash scripts/sync_vast.sh push           # code
+ssh vast 'cd zaloaic2026/lifemate && bash setup.sh'   # venv (Python 3.12, uv), requirements-gpu.txt, models -> models/hf, pytest
+
+# on the GPU box (inside tmux), with HF_HOME=$PWD/models/hf
+PYTHONPATH=. .venv/bin/python scripts/transcribe.py --split train --ids splits/dev.txt --model openai/whisper-large-v3-turbo
+PYTHONPATH=. .venv/bin/python scripts/predict.py --ids splits/dev.txt --llm configs/qwen3.5-4b.json --transcripts gold --out outputs/dev_qwen35/submission.jsonl
+bash scripts/session1.sh                 # first session: ASR WER comparison + LLM zero-shot comparison on dev
+
+bash scripts/sync_vast.sh pull           # outputs/ back to the local machine
+```
+
+GPU stack: vllm 0.31.0, torch 2.13.0 (CUDA 13.0, NVIDIA driver >= 580), transformers 5.17.0. LLM backends are JSON configs in `configs/`
+(`engine`: `vllm` or `hf`; `tool_mode`: `native` passes the tools to the chat template, `text` lists them compactly in the system prompt).
+
 ## Splits
 
 | File | Samples | Use |

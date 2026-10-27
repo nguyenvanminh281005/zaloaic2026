@@ -38,6 +38,8 @@ PYTHONPATH=. .venv/Scripts/python scripts/evaluate.py --pred <submission.jsonl> 
 PYTHONUTF8=1 PYTHONPATH=public_test ../../lifemate/.venv/Scripts/python -m zaic_tools --split public_test --root . --validate <file>
 ```
 
+Máy GPU (Vast): repo private nên không clone; `bash scripts/sync_vast.sh push-data | push | pull` (alias ssh `vast`), rồi `bash setup.sh` trên máy thuê. Model cache ở `models/hf` (`HF_HOME`). LLM chọn bằng `--llm configs/<x>.json`; transcript bằng `--transcripts gold` (train) hoặc file cache của `transcribe.py`.
+
 Windows: đặt `PYTHONUTF8=1` khi in tiếng Việt ra console, và mở file bằng `encoding="utf-8"`.
 
 ## Quy ước code (theo `datamate/`)

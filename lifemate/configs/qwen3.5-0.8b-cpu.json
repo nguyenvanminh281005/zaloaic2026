@@ -1,0 +1,8 @@
+{
+  "model": "Qwen/Qwen3.5-0.8B",
+  "engine": "hf",
+  "tool_mode": "native",
+  "max_new_tokens": 160,
+  "template_kwargs": {"enable_thinking": false},
+  "engine_kwargs": {"device": "cpu", "dtype": "bfloat16"}
+}

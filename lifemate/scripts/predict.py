@@ -9,6 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from src.agent import AgentConfig, run_agent
+from src.examples import ExampleBank
 from src.data import DEFAULT_ROOT, gold_transcripts, load_catalog, load_samples, load_transcripts, open_env, read_ids, split_dir, tool_specs, user_audios
 from src.llm import build_llm
 
@@ -40,6 +41,8 @@ def main() -> None:
     parser.add_argument("--max-steps", type=int, default=AgentConfig.max_steps)
     parser.add_argument("--time-limit", type=float, default=AgentConfig.time_limit)
     parser.add_argument("--no-validate", action="store_true", help="Skip the zaic_tools schema check of the output")
+    parser.add_argument("--n-examples", type=int, default=AgentConfig.n_examples, help="Few-shot examples per request (0 = none)")
+    parser.add_argument("--bank-ids", type=Path, default=Path("splits/train_fit.txt"), help="Labelled train samples the few-shot examples come from")
     args = parser.parse_args()
 
     samples = load_samples(args.root, args.split, read_ids(args.ids) if args.ids else None)
@@ -49,7 +52,8 @@ def main() -> None:
     if missing:
         parser.error(f"{len(missing)} audio files have no transcript, e.g. {missing[0]}")
     llm = build_llm(args.llm, samples)
-    config = AgentConfig(max_steps=args.max_steps, time_limit=args.time_limit)
+    config = AgentConfig(max_steps=args.max_steps, time_limit=args.time_limit, n_examples=args.n_examples)
+    bank = ExampleBank(load_samples(args.root, "train", read_ids(args.bank_ids))) if args.n_examples else None
 
     out = args.out or Path("outputs") / args.split / "submission.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -57,15 +61,17 @@ def main() -> None:
     stops, times = Counter(), []
     with open(out, "w", encoding="utf-8") as sub, open(trace_path, "w", encoding="utf-8") as trace:
         for i, sample in enumerate(samples, 1):
-            result = run_agent(sample, llm, open_env(args.root, args.split, sample["id"]), specs, transcripts, config)
+            result = run_agent(sample, llm, open_env(args.root, args.split, sample["id"]), specs, transcripts, config, bank)
             sub.write(json.dumps(result.submission_line(), ensure_ascii=False) + "\n")
             trace.write(json.dumps(result.__dict__, ensure_ascii=False) + "\n")
+            sub.flush()
+            trace.flush()
             stops[result.stop_reason.split(":", 1)[0]] += 1
             times.append(result.elapsed)
             if result.stop_reason.startswith("error"):
                 print(f"{sample['id']}: {result.stop_reason}", file=sys.stderr)
-            if i % 100 == 0:
-                print(f"{i}/{len(samples)}", flush=True)
+            if i % 25 == 0:
+                print(f"{i}/{len(samples)}  mean {sum(times) / len(times):.2f}s/sample", flush=True)
 
     print(f"Wrote {len(samples)} lines to {out} (trace: {trace_path})")
     print("Stop reasons : " + ", ".join(f"{k}={v}" for k, v in stops.most_common()))

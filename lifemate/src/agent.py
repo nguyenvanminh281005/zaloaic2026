@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.examples import ExampleBank, format_examples
 from src.llm import LLM, Prompt
 from src.tools import available_tools, function_specs, to_json
 
@@ -13,12 +14,13 @@ ASK_TOOL = "sys.ask_missing_info"
 WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật")
 
 SYSTEM_RULES = """Quy tắc:
-1. Chỉ dùng tool trong danh sách. ID (contact_id, event_id, ...) phải lấy từ kết quả của tool đọc, không tự đoán.
-2. Chỉ gọi những tool thật sự cần, mỗi lời gọi thừa đều bị trừ điểm. Các lời gọi trong lượt hội thoại trước đã thực hiện xong, không lặp lại.
-3. Nếu thiếu tham số bắt buộc mà không suy ra được từ lời nói, ngữ cảnh hay kết quả tool, gọi sys.ask_missing_info với tool_name và danh sách params còn thiếu, rồi dừng.
-4. Nếu không app nào đã cài làm được yêu cầu, không gọi tool nào và trả lời ngắn gọn.
-5. Thời điểm dùng ISO 8601 có múi giờ, ví dụ 2026-11-28T09:00:00+07:00; ngày dạng YYYY-MM-DD.
-6. Khi đã xong, trả lời người dùng một câu ngắn và không gọi thêm tool."""
+1. Chỉ dùng tool trong danh sách. ID (contact_id, event_id, device_id, ...) phải lấy từ kết quả của tool đọc, không tự đoán.
+2. Chỉ gọi những tool thật sự cần, mỗi lời gọi thừa đều bị trừ điểm. Không gọi tool hỏi giá / xem trước nếu người dùng không hỏi. Các lời gọi trong lượt hội thoại trước đã thực hiện xong, không lặp lại.
+3. Tham số không bắt buộc: CHỈ truyền khi người dùng nói rõ giá trị đó. Không tự thêm note, label, repeat, location, type, room, address, payment, khoảng ngày... Tool đọc danh sách (list_events, get_status, list_bills, ...) gọi không kèm bộ lọc. Thời tiết ở thành phố của người dùng thì bỏ trống location.
+4. Thiếu thông tin thì gọi sys.ask_missing_info(tool_name=<tool cần gọi>, params=[<tham số thiếu>]) rồi dừng, không hỏi bằng lời và không tự bịa giá trị. Các trường hợp: người dùng không nói số tiền / nội dung / thời gian bắt buộc; tìm liên hệ ra nhiều người trùng tên hoặc không ra ai (thiếu contact_id). Vẫn làm trước các phần khác của yêu cầu đã đủ thông tin.
+5. Nếu không app nào đã cài làm được yêu cầu (ví dụ đặt khách sạn khi không có app khách sạn), không gọi tool nào và trả lời ngắn gọn.
+6. Thời điểm dùng ISO 8601 có múi giờ, ví dụ 2026-11-28T09:00:00+07:00; ngày dạng YYYY-MM-DD. Nội dung tin nhắn / nhắc việc viết ngắn gọn, đúng ý người dùng.
+7. Khi đã xong, trả lời người dùng một câu ngắn và không gọi thêm tool."""
 
 
 @dataclass
@@ -26,6 +28,7 @@ class AgentConfig:
     max_steps: int = 10  # LLM calls per sample; gold never needs more than 6 tool calls
     time_limit: float = 25.0  # seconds for the agent loop, leaving room for ASR inside the 30 s rule
     run_reserve_tokens: int = 2048  # prompt room kept free for this run's tool results when trimming history
+    n_examples: int = 3  # few-shot examples retrieved from the example bank (0 = none)
 
 
 @dataclass
@@ -40,12 +43,13 @@ class AgentResult:
     history_dropped: int = 0  # user turns of history cut to fit the context
     final_text: str = ""
     events: List[Dict[str, Any]] = field(default_factory=list)
+    raw_outputs: List[str] = field(default_factory=list)  # model text of every step (empty for MockLLM)
 
     def submission_line(self) -> Dict[str, Any]:
         return {"id": self.id, "tool_calls": self.tool_calls, "state_hash": self.state_hash}
 
 
-def system_prompt(sample: Dict[str, Any]) -> str:
+def system_prompt(sample: Dict[str, Any], examples: str = "") -> str:
     ctx = sample["context"]
     now = ctx["current_time"]
     weekday = WEEKDAYS[datetime.fromisoformat(now).weekday()]
@@ -63,6 +67,8 @@ def system_prompt(sample: Dict[str, Any]) -> str:
         "",
         SYSTEM_RULES,
     ]
+    if examples:
+        lines += ["", examples]
     return "\n".join(lines)
 
 
@@ -110,6 +116,7 @@ def run_agent(
     specs: Dict[str, Dict[str, Any]],
     transcripts: Dict[str, str],
     config: Optional[AgentConfig] = None,
+    bank: Optional[ExampleBank] = None,
 ) -> AgentResult:
     """Run the LLM tool loop on one sample. `env` is the sample's single ToolEnv; every executed call ends up in the submission.
 
@@ -122,7 +129,8 @@ def run_agent(
     result = AgentResult(sample["id"], [], "", "final")
     try:
         functions = function_specs(available_tools(sample, specs))
-        system = {"role": "system", "content": system_prompt(sample)}
+        shots = format_examples(bank.top_k(sample, transcripts, config.n_examples)) if bank and config.n_examples else ""
+        system = {"role": "system", "content": system_prompt(sample, shots)}
         request = {"role": "user", "content": transcripts[sample["audio"]]}
         history = history_messages(sample, transcripts)
         while history:
@@ -147,6 +155,8 @@ def run_agent(
                 break
             reply = llm.generate(prompt)
             result.steps = step + 1
+            if reply.raw:
+                result.raw_outputs.append(reply.raw)
             if not reply.tool_calls:
                 result.stop_reason = "final"
                 result.final_text = reply.text
