@@ -24,9 +24,11 @@ def execute_sql_safely(
     conn: duckdb.DuckDBPyConnection,
     sql: str,
     timeout_seconds: float = 10.0,
-    max_rows: int = 1000,
+    max_rows: int = 100_000,
+    params: Optional[List[Any]] = None,
 ) -> ExecutionResult:
-    """Validate and execute a read-only SQL query against the in-memory DuckDB connection with timeout."""
+    """Validate and execute a read-only SQL query (optionally with `?` bound parameters) against the
+    in-memory DuckDB connection with timeout. Callers decide how many rows to show to the LLM."""
     t0 = time.perf_counter()
     is_valid, cleaned_or_err = validate_readonly_sql(sql)
     if not is_valid:
@@ -42,7 +44,7 @@ def execute_sql_safely(
     def _run_query() -> Tuple[List[str], List[Tuple[Any, ...]]]:
         cursor = conn.cursor()
         try:
-            rel = cursor.execute(cleaned_sql)
+            rel = cursor.execute(cleaned_sql, params) if params else cursor.execute(cleaned_sql)
             desc = rel.description or []
             cols = [d[0] for d in desc]
             fetched = rel.fetchmany(max_rows)

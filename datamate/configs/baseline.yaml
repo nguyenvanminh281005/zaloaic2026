@@ -11,3 +11,5 @@ seed: 42
 sql_timeout_seconds: 10.0
 # Optional override: "local_16gb" | "server_64gb" | null (auto-detect via torch.cuda)
 hardware_profile: null
+# Max error-feedback retries per question when a tool call fails (execution error / empty / invalid)
+max_retries: 3

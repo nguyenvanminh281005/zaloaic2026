@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Literal, Optional, Sequence
 
 from pydantic import BaseModel, Field
 
+from src.query_tool import Step
 from src.schema import BusinessSchemaProfile, match_question_entities
 from src.temporal import SolarLunarCalendar, build_temporal_cheat_sheet
 from src.tools import TOOL_SPECS
@@ -20,7 +21,7 @@ TemplateId = Literal[
     "T5_NHAP_HANG_TON_KHO_GIA_VON",
     "T6_GIA_BAN_LICH_SU_GIA",
     "T7_UNANSWERABLE",
-    "T8_CUSTOM_SQL",
+    "T8_CUSTOM",
 ]
 
 AnswerType = Literal[
@@ -37,168 +38,88 @@ AnswerType = Literal[
 
 ToolName = Literal["resolve_entity", "resolve_time", "distinct_values", "join_path", "describe_table"]
 
-MAX_TOOL_CALLS = 8
+MAX_LOOKUPS = 8
+MAX_STEPS = 8
 
 
 class ToolCall(BaseModel):
     tool: ToolName
-    arg: str = Field(description="Đối số duy nhất của tool (xem mô tả tool trong Mục IV).")
+    arg: str = Field(description="Đối số duy nhất của tool tra cứu (xem Mục IV).")
 
 
-class ToolPlan(BaseModel):
-    """Bước 1 (machine plan): chọn mẫu + liệt kê các tool call cần chạy trước khi viết SQL."""
+class AgentTurn(BaseModel):
+    """Một lượt của agent (machine plan). Field order = decoding order: type -> lookups -> steps -> source.
+    The agent never writes SQL: `steps` are tool calls whose arguments are compiled to SQL by the system.
+    """
 
-    sql_template_id: TemplateId = Field(default="T8_CUSTOM_SQL")
+    template_id: TemplateId = Field(default="T8_CUSTOM")
     answer_type: AnswerType
-    tables_needed: List[str] = Field(default_factory=list, description="Tên bảng DuckDB chính xác trong Mục II.")
-    tool_calls: List[ToolCall] = Field(
+    lookups: List[ToolCall] = Field(
         default_factory=list,
-        description="Tối đa 8 tool call: mỗi thực thể -> resolve_entity, mỗi mốc thời gian -> resolve_time, "
-        "mỗi cặp bảng cần JOIN -> join_path, cột trạng thái cần lọc -> distinct_values.",
+        description="Tool tra cứu cần chạy (thực thể, thời gian, join, giá trị cột). Kết quả trả về ở lượt sau.",
     )
+    steps: List[Step] = Field(
+        default_factory=list,
+        description="Các tool call `query`/`compute` để tính đáp án. Để trống nếu cần chờ kết quả lookups.",
+    )
+    answer_source: List[str] = Field(
+        default_factory=list,
+        description="Nguồn đáp án: ['q1'] (cả bảng kết quả), ['q1.cot'] (1 cột), ['c1'] (kết quả compute), "
+        "hoặc nhiều tham chiếu vô hướng cho list nhiều số. Trống = step cuối.",
+    )
+    month_only_date: bool = Field(default=False, description="True nếu answer_type='date' và câu hỏi hỏi về một tháng.")
+    unanswerable_reason: Optional[str] = Field(default=None, description="Lý do ngắn nếu answer_type='unanswerable'.")
 
 
-class JoinSpec(BaseModel):
-    on: str = Field(description="Điều kiện JOIN dạng 'bang_a.cot = bang_b.cot' lấy từ kết quả join_path.")
-
-
-class FilterSpec(BaseModel):
-    column: str = Field(description="Cột dạng 'bang.cot' (tên bảng đầy đủ, không dùng alias).")
-    op: Literal["=", "!=", "IN", "NOT IN", "LIKE", "NOT LIKE", "BETWEEN", ">", ">=", "<", "<="]
-    value: str = Field(description="Giá trị chính xác lấy từ observation; BETWEEN viết 'start..end'; IN viết 'a|b|c'.")
-    source: Literal["resolve_entity", "resolve_time", "distinct_values", "rulebook", "question"]
-
-
-class QueryPlan(BaseModel):
-    """Bước 2 (machine plan): đặc tả truy vấn có cấu trúc + SQL. Mọi slot được kiểm tra tự động với schema."""
-    # Field order = decoding order: plan slots and SQL first, decision/confidence last.
-    tables_needed: List[str] = Field(default_factory=list)
-    sql_template_id: TemplateId = Field(default="T8_CUSTOM_SQL")
-    answer_type: AnswerType = Field(description="Kiểu dữ liệu trả về đúng theo quy định của cuộc thi.")
-    joins: List[JoinSpec] = Field(default_factory=list)
-    filters: List[FilterSpec] = Field(default_factory=list)
-    measure: Optional[str] = Field(
-        default=None,
-        description="Biểu thức SQL của đại lượng cần tính, vd 'SUM(ct.so_luong * ct.don_gia) / NULLIF(SUM(ct.so_luong), 0)'.",
-    )
-    group_by: List[str] = Field(default_factory=list, description="Các cột 'bang.cot' để GROUP BY.")
-    order_by: List[str] = Field(default_factory=list, description="vd ['SUM(so_luong) DESC', 'bang.ma_hang ASC'].")
-    limit: Optional[int] = None
-    sql_query: Optional[str] = Field(
-        default=None,
-        description="Câu lệnh SELECT DuckDB duy nhất hiện thực đúng joins/filters/measure ở trên. Với xếp hạng luôn kèm ORDER BY tie-breaker theo mã tăng dần.",
-    )
-    verification_sql: Optional[str] = Field(
-        default=None,
-        description="Câu lệnh SELECT DuckDB kiểm tra chéo (tuỳ chọn).",
-    )
-    round_money_to_int: bool = Field(
-        default=False,
-        description="Đặt True nếu kết quả là số tiền VND hoặc trung bình một khoản tiền VND (cần làm tròn về đồng).",
-    )
-    month_only_date: bool = Field(
-        default=False,
-        description="Đặt True nếu answer_type='date' và câu hỏi hỏi về một tháng ('YYYY-MM').",
-    )
-    # Optional with default "answer": a *required* trailing enum makes guided decoding force a value
-    # the model never intended to write (observed: it always picked "unanswerable").
-    decision: Literal["answer", "unanswerable", "abstain"] = Field(
-        default="answer",
-        description="Chọn 'unanswerable' CHỈ KHI dữ liệu shop hoàn toàn không có thông tin câu hỏi cần hoặc kỳ hỏi nằm hoàn toàn ngoài khoảng ngày có dữ liệu của shop. Chọn 'abstain' nếu mơ hồ."
-    )
-    unanswerable_reason: Optional[str] = Field(
-        default=None,
-        description="Lý do ngắn gọn bằng tiếng Việt nếu decision='unanswerable'.",
-    )
-    confidence: Literal["high", "medium", "low"] = Field(
-        default="high",
-        description="Độ tự tin vào câu lệnh SQL và kết quả.",
-    )
-
-
-SQL_COOKBOOK_TEMPLATES = r"""
+TOOL_RECIPES = r"""
 ====================================================================
-III. BỘ MẪU CÚ PHÁP DUCKDB SQL CHUẨN (SQL COOKBOOK — BÁM SÁT RULEBOOK)
+III. CÔNG THỨC GỌI TOOL `query` / `compute` (BÁM SÁT RULEBOOK)
 ====================================================================
-Khi lập kế hoạch (`QueryPlan`), hãy chọn 1 `sql_template_id` dưới đây và điền đúng tên bảng, tên cột của shop:
+Bạn KHÔNG viết SQL. Bạn gọi tool bằng tham số JSON, hệ thống tự sinh SQL, kiểm tra và chạy.
 
-1. `[T1_DOANH_THU_SO_DON]` — **Tính Doanh Thu / Số Đơn Hợp Lệ (§1):**
-   - **Luật:** Bỏ đơn `huỷ` và đơn `trả hàng` (kể cả trả 1 phần thì bỏ cả đơn!). Đơn `đang giao` vẫn tính. Doanh thu = tổng thành tiền các dòng hàng (đã trừ giảm giá dòng; KHÔNG trừ giảm giá cả đơn/voucher, KHÔNG cộng VAT, KHÔNG gồm phí giao hàng). Không dùng `COALESCE(..., 0)` bọc ngoài `SUM` để phát hiện trường hợp lọc 0 dòng (`NULL`).
-   - **Lưu ý đếm số đơn có doanh thu $\ge X$ trên bảng chi tiết nhiều dòng/đơn:** Phải `GROUP BY "<ma_don>" HAVING SUM("<thanh_tien>") >= X` rồi đếm số đơn (không được lọc `WHERE "<thanh_tien>" >= X` trên từng dòng lẻ!).
-   - **Mẫu SQL (1 bảng phẳng):**
-     ```sql
-     SELECT SUM("thanh_tien") AS doanh_thu
-     FROM "<bang_ban_hang>"
-     WHERE "<cot_ngay>" BETWEEN '<start_date>' AND '<end_date>'
-       AND LOWER("<cot_trang_thai>") NOT LIKE '%huỷ%'
-       AND LOWER("<cot_trang_thai>") NOT LIKE '%hủy%'
-       AND LOWER("<cot_trang_thai>") NOT LIKE '%trả%'
-     ```
-   - **Mẫu SQL (2 bảng `don_hang` + `chi_tiet_don`):**
-     ```sql
-     SELECT SUM(ct."thanh_tien") AS doanh_thu
-     FROM "<bang_chi_tiet_don>" ct
-     JOIN "<bang_don_hang>" d ON ct."<ma_don>" = d."<ma_don>"
-      WHERE SUBSTR(CAST(d."<ngay_dat>" AS VARCHAR), 1, 10) BETWEEN '<start_date>' AND '<end_date>'
-        AND LOWER(d."<trang_thai>") NOT LIKE '%huỷ%'
-        AND LOWER(d."<trang_thai>") NOT LIKE '%hủy%'
-        AND LOWER(d."<trang_thai>") NOT LIKE '%trả%'
-      ```
+**Tool `query`** (mỗi step: `{"id": "q1", "tool": "query", ...}`):
+- `source`: bảng gốc (hoặc id step query trước để truy vấn tiếp trên kết quả của nó).
+- KHÔNG cần viết `joins`: chỉ cần ghi đúng `bang.cot` của bảng chứa cột đó (vd ngày đặt ở bảng đơn, thành tiền ở bảng chi tiết,
+  nhóm hàng ở bảng danh mục), hệ thống tự nối theo khoá đã kiểm chứng (chiều nhiều-1) và chặn phép tính bị nhân dòng.
+  Nên đặt `source` = bảng chi tiết nhất chứa cột cần cộng (vd bảng chi tiết đơn khi tính doanh thu).
+- `filters`: `{"column": "bang.cot", "op": ..., "value"/"values"/"step": ...}`. op:
+  `=` `!=` `>` `>=` `<` `<=` (value) · `between` (values=[start,end], gồm 2 đầu) · `in` `not_in` (values) ·
+  `contains_any` `not_contains_any` (values, không phân biệt hoa thường, tự khớp `hủy`/`huỷ`) ·
+  `is_null` `not_null` · `in_step` `not_in_step` (step = id step query, so với cột đầu của step đó).
+  Cột có thể bọc hàm `date(...)`, `month(...)` (YYYY-MM), `year(...)`, `hour(...)` (0-23), `weekday(...)` (1=Thứ Hai..7=CN).
+- `group_by`: danh sách cột (cùng cú pháp). Cột kết quả mang tên cột gốc (vd `ma_hang`, `month_thoi_gian`).
+- `metrics`: `{"name": "ten_ket_qua", "agg": ..., "column": "bang.cot", "op": "*", "column2": "bang.cot2", "where": [filters]}`.
+  agg: `sum` `count` (không column = đếm dòng) `count_distinct` `avg` `min` `max` · `weighted_avg` (column = giá trị, column2 = trọng số) ·
+  `value` (lấy giá trị cột, vd tên hàng theo mã). `op`+`column2` tính `column op column2` trước khi tổng hợp (vd so_luong * don_gia).
+  `where` = tổng hợp có điều kiện riêng cho metric đó.
+- `having`: filters trên tên metric (vd `{"column": "doanh_thu", "op": ">=", "value": "1000000"}`).
+- `order_by`: `[{"key": "ten_metric", "desc": true}]`; hệ thống tự thêm tie-break theo mã tăng dần. `limit`: K.
 
-1B. `[T1B_TONG_SO_LUONG_BAN]` — **Tính Tổng Số Lượng Bán Của Mặt Hàng (§3):**
-   - **CẢNH BÁO QUAN TRỌNG:** Khi câu hỏi hỏi **"bán được mấy ly / mấy đĩa / mấy kg / mấy hộp / mấy viên / bao nhiêu cái / tổng số lượng bán"**, TUYỆT ĐỐI KHÔNG dùng `SUM("thanh_tien")` (đó là doanh thu tiền!). Bắt buộc dùng `SUM("<so_luong>")` (hoặc `SUM("<so_luong_quy_doi>")` nếu bán nhiều đơn vị tính) và **BẮT BUỘC có điều kiện lọc mặt hàng** trong `WHERE` (theo `ma_sp` hoặc `ten_sp` khớp trong mục FUZZY ENTITY LINKING), bỏ đơn huỷ và đơn trả hàng:
-     ```sql
-     SELECT SUM("<so_luong>") AS tong_so_luong
-     FROM "<bang_ban_hang>"
-     WHERE SUBSTR(CAST("<cot_ngay>" AS VARCHAR), 1, 10) BETWEEN '<start_date>' AND '<end_date>'
-       AND LOWER("<cot_trang_thai>") NOT LIKE '%huỷ%'
-       AND LOWER("<cot_trang_thai>") NOT LIKE '%hủy%'
-       AND LOWER("<cot_trang_thai>") NOT LIKE '%trả%'
-       AND "<ten_sp>" = '<ten_mat_hang_khop_fuzzy>'
-     ```
+**Tool `compute`** (`{"id": "c1", "tool": "compute", "op": ..., "a": ..., "b": ...}`), a/b = `"q1.ten_metric"`, `"c1"` hoặc số:
+`add` `sub` `mul` `div` · `pct` = a*100/b · `pct_change` = (a-b)*100/b · `floordiv` `mod` (vd quy đổi thùng + lẻ).
 
-2. `[T2_XEP_HANG_BAN_CHAY_TOP_K]` — **Xếp Hạng Mặt Hàng Bán Chạy Nhất & Mặt Hàng Bị Ế (§3 & §9):**
-   - **Luật Bán chạy:** Xếp theo **tổng số lượng quy về đơn vị cơ bản** giảm dần (`DESC`), bỏ đơn huỷ/trả, bỏ dòng `'Phí phục vụ'`. Khi bằng nhau, bắt buộc xếp theo **mã tăng dần (`ASC`)** (không có mã thì theo tên `ASC`).
-   - **Mẫu SQL (khi có sẵn cột số lượng quy đổi hoặc bảng quy đổi):**
-     ```sql
-     SELECT "<ten_sp>"
-     FROM "<bang_ban_hang>"
-     WHERE SUBSTR(CAST("<cot_ngay>" AS VARCHAR), 1, 10) BETWEEN '<start_date>' AND '<end_date>'
-       AND LOWER("<cot_trang_thai>") NOT LIKE '%huỷ%'
-       AND LOWER("<cot_trang_thai>") NOT LIKE '%hủy%'
-       AND LOWER("<cot_trang_thai>") NOT LIKE '%trả%'
-       AND LOWER("<ten_sp>") NOT LIKE '%phí phục vụ%'
-     GROUP BY "<ma_sp>", "<ten_sp>"
-     ORDER BY SUM("<so_luong_quy_doi>") DESC, "<ma_sp>" ASC
-     LIMIT <K>
-     ```
-   - **Luật Mặt hàng bị ế ("không bán được / bị ế trong kỳ"):** Phải lấy từ bảng danh mục mặt hàng (`san_pham` / `mat_hang` / `dm_hang`, chỉ lấy hàng đang kinh doanh nếu có cột trạng thái và bỏ `'Phí phục vụ'`) trừ đi (`NOT IN`) các mặt hàng có phát sinh bán hợp lệ (không huỷ, không trả) trong kỳ đó!
+**Thời gian:** luôn lấy start/end từ OBSERVATIONS `resolve_time` (không tự tính ngày). Ca sáng/ca chiều: filter
+`{"column": "hour(<bang_don>.<cot_gio_tao>)", "op": "between", "values": ["14", "21"]}` (sáng 6-13, chiều 14-21) cùng với filter kỳ.
+"Ngày/tháng nào ... nhất": group_by `date(...)`/`month(...)`, order_by metric desc, limit 1, `answer_source: ["q1.date_<cot>"]`.
+Chuỗi nhiều tháng "từ cũ đến mới": group_by `month(...)`, order_by `{"key": "month_<cot>", "desc": false}`, answer_type list, `answer_source: ["q1.<metric>"]`.
+**Lọc đơn hợp lệ (§1):** `{"column": "<bang_don>.<trang_thai>", "op": "not_contains_any", "values": ["hủy", "trả"]}`
+(xem `distinct_values` để chắc giá trị trạng thái). Lọc kỳ: `{"column": "<bang>.<cot_ngay>", "op": "between", "values": [start, end]}` lấy từ `resolve_time`.
 
-3. `[T3_TI_LE_PHAN_TRAM_TANG_TRUONG]` — **Tỉ Lệ Đơn Huỷ / Tỉ Trọng / Tăng Trưởng Phần Trăm (§1 & §9):**
-   - **Phân biệt rõ SỐ ĐƠN HUỶ vs TỈ LỆ ĐƠN HUỶ:**
-     + Nếu câu hỏi hỏi **"có mấy đơn huỷ / bao nhiêu đơn ở trạng thái huỷ"** (KHÔNG có chữ `tỉ lệ` hay `%`): dùng `COUNT(DISTINCT "<ma_don>")` với `WHERE LOWER("<trang_thai>") LIKE '%hủy%' OR LOWER("<trang_thai>") LIKE '%huỷ%'` và đặt `answer_type="number"`.
-     + Nếu câu hỏi hỏi **"tỉ lệ đơn huỷ (%)"**: Mẫu số là **MỌI ĐƠN ĐẶT TRONG KỲ** (mọi trạng thái: hoàn thành, huỷ, trả hàng, đang giao). Kết quả ở thang `0..100`, làm tròn 2 chữ số thập phân, `answer_type="percent"`:
-     ```sql
-     SELECT ROUND(
-       COUNT(DISTINCT CASE WHEN LOWER("<trang_thai>") LIKE '%huỷ%' OR LOWER("<trang_thai>") LIKE '%hủy%' THEN "<ma_don>" END) * 100.0
-       / NULLIF(COUNT(DISTINCT "<ma_don>"), 0),
-       2
-     ) AS ti_le_huy
-     FROM "<bang_don_hang>"
-     WHERE SUBSTR(CAST("<ngay_dat>" AS VARCHAR), 1, 10) BETWEEN '<start_date>' AND '<end_date>'
-     ```
-   - **Luật Phần trăm tăng trưởng:** `ROUND((ky_nay - ky_truoc) * 100.0 / NULLIF(ky_truoc, 0), 2)`.
-
-4. `[T4_CONG_NO_KHACH_HANG]` — **Công Nợ Tính Đến Hết Ngày X (§4):**
-   - **Luật:** Đơn tính vào nợ = đơn **không huỷ** (`đơn trả hàng vẫn tính` nếu còn nợ). Bỏ đơn COD và đơn sàn TMĐT. Tính mọi đơn đặt từ đầu dữ liệu đến hết ngày X, trừ các khoản thanh toán có ngày thu $\le$ ngày X. Chỉ cộng các đơn có `con_no > 0`.
-   - **Lưu ý tính số ngày quá hạn trong DuckDB:** TUYỆT ĐỐI KHÔNG dùng hàm `julianday(...)` của SQLite! Trong DuckDB, dùng `DATEDIFF('day', CAST(SUBSTR(CAST("<cot_ngay>" AS VARCHAR), 1, 10) AS DATE), CAST('<as_of_date>' AS DATE))`.
-
-5. `[T5_NHAP_HANG_TON_KHO_GIA_VON]` — **Nhập Hàng, Giá Nhập Bình Quân, Lãi Gộp (§5):**
-   - **Giá nhập bình quân tháng:** `SUM(so_luong_nhap * don_gia_nhap) / NULLIF(SUM(so_luong_nhap), 0)` của các phiếu nhập trong tháng (bỏ phiếu huỷ), làm tròn về đồng (`ROUND(..., 0)`).
-   - **Lãi gộp:** Doanh thu (§1) trừ `SUM(so_luong_ban * gia_von_ghi_tren_dong_ban)`.
-
-6. `[T6_GIA_BAN_LICH_SU_GIA]` — **Giá Bán Mặt Hàng X Ngày D (§5):**
-   - Đơn giá ghi trên dòng bán X của các đơn đặt ngày D cho 1 đơn vị cơ bản (trước chiết khấu dòng, tính cả đơn huỷ/trả), hoặc tra bảng lịch sử giá tại ngày D.
+0. Giá trị trung bình một đơn: q1 group_by mã đơn + metric doanh thu; q2 `source: "q1"` metric `avg` của doanh thu.
+   Tỉ trọng / phần trăm của một phần: q1 phần, q2 toàn bộ, c1 `pct` a=q1.x b=q2.x (answer_type percent).
+1. `[T1_DOANH_THU_SO_DON]` Doanh thu / số đơn hợp lệ: metric `{"name": "doanh_thu", "agg": "sum", "column": "<chi_tiet>.thanh_tien"}`
+   hoặc `{"name": "so_don", "agg": "count_distinct", "column": "<don>.ma_don"}` + filter đơn hợp lệ + filter kỳ.
+   Đếm số đơn có doanh thu ≥ X: q1 group_by mã đơn, metric doanh thu, having ≥ X; q2 `source: "q1"`, metric `count`.
+1B. `[T1B_TONG_SO_LUONG_BAN]` "bán được mấy ly/kg/hộp": `sum` cột số lượng (quy đổi nếu có), BẮT BUỘC filter mặt hàng (mã từ resolve_entity), KHÔNG dùng thành tiền.
+2. `[T2_XEP_HANG_BAN_CHAY_TOP_K]` Bán chạy: group_by mã hàng, metrics `[{"name": "ten", "agg": "value", "column": "<ct>.ten_hang"}, {"name": "sl", "agg": "sum", "column": "<ct>.so_luong_quy_doi"}]`,
+   order_by sl desc, limit K, filter bỏ `Phí phục vụ`; `answer_source: ["q1.ten"]`. Mặt hàng ế: q1 = mã hàng có bán hợp lệ trong kỳ; q2 = mã hàng đã bán trước kỳ với filter `not_in_step` q1.
+3. `[T3_TI_LE_PHAN_TRAM_TANG_TRUONG]` Tỉ lệ huỷ: q1 CHỈ filter kỳ (KHÔNG filter trạng thái), metrics `huy` = count_distinct mã đơn với where `contains_any ["hủy"]`,
+   `tong` = count_distinct mã đơn; c1 `pct` a=q1.huy b=q1.tong.
+   Tăng trưởng: q1 kỳ này, q2 kỳ trước, c1 `pct_change` a=q1.x b=q2.x. Chênh lệch số: `sub`. "Có mấy đơn huỷ" (không hỏi %) = count_distinct, answer_type number.
+4. `[T4_CONG_NO_KHACH_HANG]` Công nợ đến hết ngày X: đơn không huỷ, bỏ COD và sàn TMĐT; tổng phải trả trừ các khoản trả có ngày ≤ X; chỉ cộng đơn còn nợ > 0 (group_by mã đơn + having, rồi sum trên step đó).
+5. `[T5_NHAP_HANG_TON_KHO_GIA_VON]` Giá nhập bình quân tháng: `weighted_avg` column=đơn giá nhập, column2=số lượng nhập, bỏ phiếu huỷ, filter mã hàng.
+   Lãi gộp: doanh thu − sum(so_luong op `*` gia_von trên dòng bán).
+6. `[T6_GIA_BAN_LICH_SU_GIA]` Giá bán X ngày D: đơn giá trên dòng bán X của đơn đặt ngày D (tính cả đơn huỷ/trả) — metric `max`/`value` cột đơn giá.
 """
 
 
@@ -206,11 +127,11 @@ def build_business_system_prompt(
     rulebook_text: str,
     schema_profile: BusinessSchemaProfile,
 ) -> str:
-    """Build the shared System + Business Schema + SQL Cookbook Prefix prompt.
+    """Build the shared System + Business Schema + Tool recipes prefix prompt.
     Cached once per business_id via vLLM Automatic Prefix Caching (APC).
     """
     tool_specs = "\n".join(f"- `{name}(arg)`: {desc}" for name, desc in TOOL_SPECS.items())
-    return f"""Bạn là chuyên gia phân tích dữ liệu và lập kế hoạch truy vấn DuckDB SQL (ReAct SQL Planner) cho cuộc thi DataMate (Zalo AI Challenge).
+    return f"""Bạn là agent phân tích dữ liệu (ReAct tool-calling) cho cuộc thi DataMate (Zalo AI Challenge).
 Mục tiêu tối thượng: Tối đa hoá điểm **Penalized Accuracy (PA)**, trong đó Trả lời Đúng = +1, Bỏ trống (`abstain`) = 0, Trả lời Sai = -1.
 
 ====================================================================
@@ -222,43 +143,39 @@ I. BỘ LUẬT MẶC ĐỊNH CỦA BỘ DỮ LIỆU (`rulebook.md`)
 II. THÔNG TIN CỬA HÀNG & SCHEMA DUCKDB (`{schema_profile.business_id}`)
 ====================================================================
 {schema_profile.schema_prompt_block}
-{SQL_COOKBOOK_TEMPLATES}
+{TOOL_RECIPES}
 ====================================================================
-IV. QUY TRÌNH TOOL-CALLING (PLAN -> TOOLS -> SQL -> VALIDATE)
+IV. QUY TRÌNH (MỖI LƯỢT TRẢ VỀ 1 JSON `AgentTurn`)
 ====================================================================
-Bạn KHÔNG viết kế hoạch bằng văn xuôi. Kế hoạch là JSON để máy thực thi và kiểm tra.
-
-**Tool có sẵn (chạy tất định trên DuckDB của shop, mỗi tool nhận đúng 1 chuỗi `arg`):**
+**Tool tra cứu (`lookups`, mỗi tool nhận 1 chuỗi `arg`):**
 {tool_specs}
 
-1. **Bước 1 — `ToolPlan`:** chọn `sql_template_id`, `answer_type`, `tables_needed` và liệt kê `tool_calls`:
-   - Mỗi thực thể nêu trong câu hỏi (mặt hàng, khách, NCC, nhóm hàng, đơn vị tính...) -> 1 `resolve_entity`.
-   - Mỗi mốc/kỳ thời gian -> 1 `resolve_time` (KHÔNG tự tính ngày).
-   - Mỗi cặp bảng cần JOIN -> 1 `join_path`; cột trạng thái/kênh cần lọc -> `distinct_values`.
-2. **Bước 2 — `QueryPlan`:** sau khi nhận OBSERVATIONS, điền các slot `joins`, `filters`, `measure`, `group_by`, `order_by`, `limit` rồi viết `sql_query` hiện thực ĐÚNG các slot đó:
+1. Hệ thống đã tự chạy sẵn `resolve_time` (mọi cụm thời gian), `resolve_entity` (thực thể nêu trong câu hỏi) và
+   `distinct_values` (cột trạng thái) — kết quả ở OBSERVATIONS. Chỉ gọi thêm `lookups` khi còn thiếu thông tin.
+2. Gọi `steps` (query/compute) ngay và chọn `answer_source`.
    - Chỉ dùng tên bảng/cột có trong Mục II và giá trị lọc xuất hiện trong OBSERVATIONS.
-   - Nếu bảng cần lọc KHÔNG có cột tên (vd bảng chi tiết chỉ có `ma_hang`), phải lọc bằng `code` trong `keys` của `resolve_entity` (cột có trong `also_in`), KHÔNG so tên với cột mã.
-   - Với `number` / `percent` / `string` / `date` / `boolean`: `sql_query` chỉ trả về **1 dòng, 1 cột**.
-   - Với `list` (Top K): trả về **1 cột** có `ORDER BY <tiêu_chí> DESC, <mã_hoặc_tên> ASC LIMIT K`.
-   - Với `table`: cột đầu là tên đối tượng, các cột sau là số đo theo đúng thứ tự câu hỏi nêu.
-   - `decision="unanswerable"` chỉ khi kỳ hỏi nằm hoàn toàn ngoài khoảng ngày dữ liệu của shop hoặc thiếu hoàn toàn cột thông tin.
-3. **Bước 3 — Validate:** hệ thống kiểm tra slot + SQL (bảng/cột tồn tại, giá trị lọc có trong DB) và chạy SQL; nếu có lỗi bạn sẽ nhận OBSERVATION để sửa `QueryPlan`.
-Mỗi bước chỉ trả về duy nhất 1 JSON object đúng schema được yêu cầu."""
+   - Bảng cần lọc KHÔNG có cột tên (vd chỉ có `ma_hang`) thì lọc bằng `code` trong `keys` của `resolve_entity`.
+   - number/percent/string/date/boolean: nguồn đáp án phải ra đúng 1 dòng 1 giá trị. list: 1 cột theo đúng thứ tự. table: cột đầu là tên đối tượng.
+   - `answer_type="unanswerable"` chỉ khi kỳ hỏi nằm hoàn toàn ngoài khoảng ngày dữ liệu của shop hoặc shop không ghi loại thông tin cần.
+3. Hệ thống chạy tool và trả kết quả (tối đa 10 dòng đầu mỗi bảng; các step sau vẫn dùng toàn bộ kết quả).
+   Nếu có lỗi bạn nhận LOG LỖI và phải gọi lại `steps` đã sửa."""
 
 
 def build_question_user_prompt(
     question_record: Dict[str, Any],
     schema_profile: BusinessSchemaProfile,
     cal: Optional[SolarLunarCalendar] = None,
+    observations: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
-    """Build the per-question user prompt containing resolved dates and fuzzy-matched DB entities."""
+    """Build the per-question user prompt: question, resolved dates, fuzzy-matched entities and the
+    accumulated lookup observations (scratchpad), so the context stays bounded across turns."""
     question_text = question_record.get("question", "")
     as_of_date = question_record.get("as_of_date", "")
 
     temporal_block = build_temporal_cheat_sheet(question_text, as_of_date, cal)
     entity_block = match_question_entities(question_text, schema_profile)
 
-    return f"""### CÂU HỎI CẦN TRẢ LỜI
+    prompt = f"""### CÂU HỎI CẦN TRẢ LỜI
 - **ID câu hỏi:** `{question_record.get("id", "")}`
 - **Ngày hỏi (`as_of_date`):** `{as_of_date}`
 - **Nội dung câu hỏi:** "{question_text}"
@@ -268,83 +185,53 @@ def build_question_user_prompt(
 
 ### CÁC GIÁ TRỊ TRONG DB KHỚP VỚI TỪ KHOÁ TRONG CÂU HỎI (FUZZY ENTITY LINKING)
 {entity_block}
+"""
+    prompt += "\n" + render_observations(observations or [])
+    prompt += "\n\nTrả về JSON `AgentTurn`: gọi `steps` (query/compute) và chọn `answer_source` (chỉ thêm `lookups` nếu còn thiếu thông tin)."
+    return prompt
 
-Bước 1: trả về JSON `ToolPlan` (sql_template_id, answer_type, tables_needed, tool_calls). Chưa viết SQL."""
 
-
-def build_observation_user_prompt(observations: Sequence[Dict[str, Any]], max_chars_per_obs: int = 1800) -> str:
-    """Render tool results (ReAct Observations) for Step 2."""
+def render_observations(observations: Sequence[Dict[str, Any]], max_chars_per_obs: int = 1500) -> str:
     lines: List[str] = []
     for i, ob in enumerate(observations, 1):
-        body = json.dumps(ob["result"], ensure_ascii=False)
+        body = json.dumps(ob["result"], ensure_ascii=False, default=str)
         if len(body) > max_chars_per_obs:
             body = body[:max_chars_per_obs] + "...(cắt bớt)"
         lines.append(f"[{i}] {ob['tool']}({json.dumps(ob['arg'], ensure_ascii=False)}) -> {body}")
-    obs_block = "\n".join(lines) if lines else "(không có tool call nào)"
-    return f"""### OBSERVATIONS (kết quả tool, tất định từ DuckDB)
-{obs_block}
-
-Bước 2: trả về JSON `QueryPlan`. Điền `joins`/`filters`/`measure`/`group_by`/`order_by`/`limit` từ OBSERVATIONS rồi viết `sql_query` hiện thực đúng các slot đó."""
+    return "### OBSERVATIONS (kết quả tool tra cứu)\n" + ("\n".join(lines) if lines else "(chưa có)")
 
 
-def build_repair_user_prompt(
-    original_plan: QueryPlan,
-    sql_error: Optional[str] = None,
-    empty_or_null_observation: Optional[str] = None,
-    plan_issues: Optional[Sequence[str]] = None,
-    extra_observations: Optional[Sequence[Dict[str, Any]]] = None,
+_ERROR_HINTS = [
+    ("Các cột:", "Cột nằm ở bảng khác: ghi đúng 'bang_chua_cot.cot' (xem Mục II), hệ thống tự nối bảng."),
+    ("cần ghi rõ", "Luôn ghi cột dạng 'bang.cot' với tên bảng đầy đủ trong Mục II."),
+    ("Kết quả = 0", "Đối chiếu giá trị lọc với OBSERVATIONS (distinct_values/resolve_entity) và kỳ resolve_time; tỉ lệ thì không lọc trạng thái ở filters."),
+    ("cần đúng 1 dòng", "Đáp án 1 số thì nguồn phải ra 1 dòng: bỏ group_by, hoặc thêm step query source=<step> để count/sum."),
+    ("Nguồn đáp án", "answer_type phải khớp hình dạng kết quả: nhiều giá trị theo thứ tự -> 'list'; 1 giá trị -> bỏ group_by/limit 1."),
+    ("bị nhân", "Đặt source = bảng chứa cột cần cộng; bảng còn lại chỉ dùng để lọc."),
+]
+
+
+def build_feedback_user_prompt(
+    error_log: Sequence[str],
+    step_previews: Sequence[Dict[str, Any]],
+    attempt: int,
+    max_retries: int,
 ) -> str:
-    """Build a ReAct Observation / Repair prompt when:
-    (a) the deterministic plan checker found issues (unknown column, filter value not in DB, ...), OR
-    (b) DuckDB raises a SQL execution error, OR
-    (c) the executed SQL returned 0 rows / NULL / unexpected shape.
-    """
-    if plan_issues:
-        issue_lines = "\n".join(f"- {it}" for it in plan_issues)
-        feedback = f"""**Quan sát (Observation) — Bộ kiểm tra plan phát hiện lỗi (SQL CHƯA được chạy):**
-{issue_lines}
-Hãy sửa `filters`/`joins` và `sql_query` cho khớp đúng schema và giá trị thực tế, rồi trả về JSON `QueryPlan`."""
-    elif sql_error:
-        feedback = f"""**Quan sát (Observation) — Lỗi thực thi DuckDB:**
-```text
-{sql_error}
-```
-Hãy kiểm tra lại đúng tên bảng, tên cột và kiểu dữ liệu trong Mục II (Schema DuckDB), sửa lại `sql_query` và trả về JSON `QueryPlan`."""
-    else:
-        feedback = f"""**Quan sát (Observation) — Kết quả chạy SQL trả về Rỗng / NULL / 0 dòng khớp:**
-```text
-{empty_or_null_observation}
-```
-Hãy kiểm tra kỹ:
-1. Điều kiện lọc tên mặt hàng / hoạt chất / khách hàng / trạng thái trong `WHERE` có khớp với giá trị trong OBSERVATIONS không? Bảng chỉ có cột mã thì phải lọc bằng `code`.
-2. Tên bảng và cột ngày có đúng định dạng `YYYY-MM-DD` (nằm trong `Khoảng: min .. max` của bảng) không?
-3. Nếu bạn tìm được cách sửa điều kiện `WHERE` / `JOIN`, hãy viết lại `sql_query` (không dùng `COALESCE(..., 0)`). Nếu vẫn không chắc chắn hoặc không tìm thấy dữ liệu khớp, hãy đặt `decision="abstain"`, `answer_type="abstain"` để bảo toàn điểm PA (0 điểm thay vì bị trừ -1 điểm)."""
+    """Retry prompt: the execution error log + targeted fix hints + preview of whatever steps did run."""
+    errs = "\n".join(f"- {e}" for e in error_log)
+    hints = [h for key, h in _ERROR_HINTS if any(key in e for e in error_log)]
+    if hints:
+        errs += "\n\n### GỢI Ý SỬA\n" + "\n".join(f"- {h}" for h in dict.fromkeys(hints))
+    preview = json.dumps(list(step_previews), ensure_ascii=False, default=str)
+    if len(preview) > 4000:
+        preview = preview[:4000] + "...(cắt bớt)"
+    return f"""### LOG LỖI THỰC THI TOOL (lần thử lại {attempt}/{max_retries})
+{errs}
 
-    extra = ""
-    if extra_observations:
-        extra = "\n\n" + build_observation_user_prompt(extra_observations).split("\n\nBước 2")[0].replace(
-            "### OBSERVATIONS", "### OBSERVATIONS BỔ SUNG"
-        )
+### KẾT QUẢ CÁC STEP (tối đa 10 dòng đầu mỗi step)
+{preview}
 
-    return f"""Câu lệnh SQL ở bước trước của bạn:
-
-```sql
-{original_plan.sql_query}
-```
-
-{feedback}{extra}"""
-
-
-def parse_tool_plan_json(raw_text: Optional[str]) -> Optional[ToolPlan]:
-    data = _extract_json_object(raw_text)
-    if data is None:
-        return None
-    try:
-        plan = ToolPlan.model_validate(data)
-    except Exception:
-        return None
-    plan.tool_calls = plan.tool_calls[:MAX_TOOL_CALLS]
-    return plan
+Hãy sửa đúng chỗ lỗi trong tham số các tool call và trả về JSON `AgentTurn` mới với đầy đủ `steps` (không viết SQL)."""
 
 
 def _extract_json_object(raw_text: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -366,12 +253,14 @@ def _extract_json_object(raw_text: Optional[str]) -> Optional[Dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
-def parse_query_plan_json(raw_text: Optional[str]) -> Optional[QueryPlan]:
-    """Robustly parse a QueryPlan JSON response from the LLM."""
+def parse_agent_turn(raw_text: Optional[str]) -> Optional[AgentTurn]:
     data = _extract_json_object(raw_text)
     if data is None:
         return None
     try:
-        return QueryPlan.model_validate(data)
+        turn = AgentTurn.model_validate(data)
     except Exception:
         return None
+    turn.lookups = turn.lookups[:MAX_LOOKUPS]
+    turn.steps = turn.steps[:MAX_STEPS]
+    return turn

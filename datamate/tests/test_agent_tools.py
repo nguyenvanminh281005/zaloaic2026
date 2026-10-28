@@ -1,0 +1,229 @@
+from __future__ import annotations
+
+import json
+import time
+
+import pytest
+
+from src.ingest import ingest_business
+from src.logging_utils import to_submission_record
+from src.main import _advance, _QuestionState
+from src.planner import parse_agent_turn
+from src.query_tool import Step, run_steps
+from src.schema import build_schema_profile
+from src.tools import ToolBox
+
+
+@pytest.fixture(scope="module")
+def toolbox(tmp_path_factory: pytest.TempPathFactory) -> ToolBox:
+    biz = tmp_path_factory.mktemp("biz_test")
+    (biz / "san_pham.csv").write_text(
+        "Mã hàng,Tên hàng,ĐVT\nSP01,Mì Omachi sườn hầm,gói\nSP02,Trà sữa trân châu,ly\nSP03,Bánh mì,cái\n",
+        encoding="utf-8",
+    )
+    (biz / "phieu_nhap.csv").write_text(
+        "Mã nhập hàng,Thời gian,Trạng thái\nPN1,05/01/2025,Đã nhập hàng\nPN2,20/01/2025,Đã nhập hàng\nPN3,25/01/2025,Đã huỷ\n",
+        encoding="utf-8",
+    )
+    (biz / "chi_tiet_nhap.csv").write_text(
+        "Mã nhập hàng,Mã hàng,Số lượng,Đơn giá\nPN1,SP01,6,207000\nPN1,SP02,2,15000\nPN2,SP01,5,201000\n"
+        "PN3,SP01,100,1\nPN2,SP03,2,5000\n",
+        encoding="utf-8",
+    )
+    db = ingest_business(biz)
+    return ToolBox(db, build_schema_profile(db))
+
+
+NH, CT = "phieu_nhap", "chi_tiet_nhap"
+AVG_STEP = {
+    "id": "q1",
+    "tool": "query",
+    "source": NH,
+    "joins": [f"{NH}.ma_nhap_hang = {CT}.ma_nhap_hang"],
+    "filters": [
+        {"column": f"{NH}.thoi_gian", "op": "between", "values": ["2025-01-01", "2025-01-31"]},
+        {"column": f"{NH}.trang_thai", "op": "not_contains_any", "values": ["hủy"]},
+        {"column": f"{CT}.ma_hang", "op": "=", "value": "SP01"},
+    ],
+    "metrics": [{"name": "gia_bq", "agg": "weighted_avg", "column": f"{CT}.don_gia", "column2": f"{CT}.so_luong"}],
+}
+
+
+def test_resolve_entity_expands_to_key_code(toolbox: ToolBox) -> None:
+    obs = toolbox.call("resolve_entity", "mi omachi suon ham")
+    top = obs["matches"][0]
+    assert top["value"] == "Mì Omachi sườn hầm"
+    assert top["keys"][0]["code"] == "SP01"
+    assert "chi_tiet_nhap.ma_hang" in top["keys"][0]["also_in"]
+
+
+def test_resolve_time_and_join_path(toolbox: ToolBox) -> None:
+    t = toolbox.call("resolve_time", "tháng 1/2025", "2026-08-05")
+    assert (t["start"], t["end"]) == ("2025-01-01", "2025-01-31")
+    j = toolbox.call("join_path", f"{NH},{CT}")
+    assert j["ok"] and j["path"][0]["on"] == f"{NH}.ma_nhap_hang = {CT}.ma_nhap_hang"
+    assert not toolbox.call("no_such_tool", "x")["ok"]
+
+
+def test_query_tool_compiles_parameterized_sql(toolbox: ToolBox) -> None:
+    out = run_steps(toolbox.db, [Step(**AVG_STEP)], [])
+    assert out.errors == []
+    # cancelled PN3 (huỷ written with the other tone placement) is excluded
+    assert round(out.rows[0][0]) == round((6 * 207000 + 5 * 201000) / 11)
+    sql = out.results["q1"].sql
+    assert "?" in sql and "SP01" not in sql  # literals are bound, never spliced into SQL
+
+
+def test_query_tool_rejects_bad_column_and_name_vs_code(toolbox: ToolBox) -> None:
+    bad_val = dict(AVG_STEP, filters=[{"column": f"{CT}.ma_hang", "op": "=", "value": "Mì Omachi sườn hầm"}])
+    out = run_steps(toolbox.db, [Step(**bad_val)], [])
+    assert out.errors and "KHÔNG có trong cột" in out.errors[0]
+    bad_col = dict(AVG_STEP, filters=[{"column": f"{CT}.ten_hang", "op": "=", "value": "x"}])
+    out = run_steps(toolbox.db, [Step(**bad_col)], [])
+    assert "không có trong" in out.errors[0] and "ma_hang" in out.errors[0]
+
+
+def test_query_tool_step_chaining_and_tiebreak(toolbox: ToolBox) -> None:
+    steps = [
+        # SP01 and SP03 tie on so_luong? no: build a ranking where ties fall back to code ASC
+        {
+            "id": "q1",
+            "tool": "query",
+            "source": CT,
+            "filters": [{"column": f"{CT}.ma_hang", "op": "in", "values": ["SP02", "SP03"]}],
+            "group_by": [f"{CT}.ma_hang"],
+            "metrics": [{"name": "sl", "agg": "sum", "column": f"{CT}.so_luong"}],
+            "order_by": [{"key": "sl", "desc": True}],
+        },
+        {"id": "q2", "tool": "query", "source": "q1", "metrics": [{"name": "n", "agg": "count"}]},
+        {"id": "c1", "tool": "compute", "op": "pct", "a": "q2.n", "b": "4"},
+    ]
+    out = run_steps(toolbox.db, [Step(**s) for s in steps], ["q1.ma_hang"])
+    assert out.errors == []
+    assert [r[0] for r in out.rows] == ["SP02", "SP03"]  # tie (2 vs 2) broken by code ascending
+    assert out.results["c1"].value == 50.0
+
+
+def _state(qtext: str = "Tháng 1/2025 giá nhập bình quân Mì Omachi sườn hầm?") -> _QuestionState:
+    return _QuestionState(
+        q_rec={"id": "q_test", "question": qtext, "as_of_date": "2026-08-05"},
+        t0=time.perf_counter(),
+        log={"turns": []},
+    )
+
+
+def test_agent_retry_then_success(toolbox: ToolBox) -> None:
+    st = _state()
+    bad = {"answer_type": "number", "steps": [dict(AVG_STEP, filters=[{"column": f"{CT}.ma_hang", "op": "=", "value": "Mì Omachi sườn hầm"}])]}
+    log1: dict = {}
+    _advance(st, json.dumps(bad, ensure_ascii=False), log1, toolbox.db, toolbox, 10.0, 3)
+    assert st.final_pred is None and st.retries == 1
+    assert "LOG LỖI" in st.feedback and "KHÔNG có trong cột" in st.feedback
+    assert log1["auto_lookups"][0]["tool"] == "resolve_entity"  # bad literal re-resolved for the retry
+
+    good = {"answer_type": "number", "steps": [AVG_STEP]}
+    _advance(st, json.dumps(good, ensure_ascii=False), {}, toolbox.db, toolbox, 10.0, 3)
+    assert st.final_pred == {"id": "q_test", "type": "number", "answer": round((6 * 207000 + 5 * 201000) / 11)}
+
+
+def test_agent_abstains_after_max_retries(toolbox: ToolBox) -> None:
+    st = _state()
+    for _ in range(4):
+        _advance(st, "not json", {}, toolbox.db, toolbox, 10.0, 3)
+    assert st.final_pred == {"id": "q_test", "type": "abstain"}
+    assert st.log["status"] == "abstain_after_retries"
+
+
+def test_parse_agent_turn_and_submission_record() -> None:
+    turn = parse_agent_turn('{"answer_type": "list", "lookups": [' + ",".join(['{"tool": "resolve_time", "arg": "hôm qua"}'] * 12) + "]}")
+    assert turn is not None and len(turn.lookups) == 8
+    assert to_submission_record({"id": "a", "type": "unanswerable", "reason": 3}) == {"id": "a", "type": "unanswerable"}
+    assert to_submission_record({"id": "a", "type": "number", "answer": float("nan")}) == {"id": "a", "type": "abstain"}
+
+
+# ---------------------------------------------------------------- auto-join / guards / lookups
+
+
+@pytest.fixture(scope="module")
+def sales_box(tmp_path_factory: pytest.TempPathFactory) -> ToolBox:
+    biz = tmp_path_factory.mktemp("biz_sales")
+    (biz / "don_hang.csv").write_text(
+        "Mã chứng từ,Ngày,Tình trạng,Tổng tiền\nHD1,02/03/2025,completed,300\nHD2,05/03/2025,cancelled,50\n"
+        "HD3,07/03/2025,Hoàn thành,70\nHD4,09/04/2025,Hoàn thành,10\n",
+        encoding="utf-8",
+    )
+    (biz / "chi_tiet_don.csv").write_text(
+        "Mã đơn hàng,Mã hàng,Thành tiền\nHD1,SP01,100\nHD1,SP02,200\nHD2,SP01,50\nHD3,SP02,70\nHD4,SP01,10\n",
+        encoding="utf-8",
+    )
+    db = ingest_business(biz)
+    return ToolBox(db, build_schema_profile(db))
+
+
+def test_auto_join_by_column_reference(sales_box: ToolBox) -> None:
+    step = {
+        "id": "q1",
+        "tool": "query",
+        "source": "chi_tiet_don",
+        "filters": [
+            {"column": "don_hang.ngay", "op": "between", "values": ["2025-03-01", "2025-03-31"]},
+            {"column": "don_hang.tinh_trang", "op": "not_contains_any", "values": ["hủy", "trả"]},
+        ],
+        "metrics": [{"name": "dt", "agg": "sum", "column": "chi_tiet_don.thanh_tien"}],
+    }
+    out = run_steps(sales_box.db, [Step(**step)], [])
+    assert out.errors == []
+    assert out.rows == [[370]]  # 'cancelled' excluded via the hủy -> cancel synonym; keys named differently
+    assert "JOIN" in out.results["q1"].sql
+
+
+def test_fanout_guard_and_cancel_rate_contradiction(sales_box: ToolBox) -> None:
+    fan = {
+        "id": "q1",
+        "tool": "query",
+        "source": "don_hang",
+        "joins": ["don_hang.ma_chung_tu = chi_tiet_don.ma_don_hang"],
+        "metrics": [{"name": "x", "agg": "sum", "column": "don_hang.tong_tien"}],
+    }
+    assert "bị nhân" in run_steps(sales_box.db, [Step(**fan)], []).errors[0]
+    contra = {
+        "id": "q1",
+        "tool": "query",
+        "source": "don_hang",
+        "filters": [{"column": "don_hang.tinh_trang", "op": "not_contains_any", "values": ["hủy", "trả"]}],
+        "metrics": [
+            {"name": "huy", "agg": "count_distinct", "column": "don_hang.ma_chung_tu",
+             "where": [{"column": "don_hang.tinh_trang", "op": "contains_any", "values": ["hủy"]}]},
+        ],
+    }
+    assert "Mâu thuẫn" in run_steps(sales_box.db, [Step(**contra)], []).errors[0]
+
+
+def test_order_by_and_answer_source_accept_function_form(sales_box: ToolBox) -> None:
+    step = {
+        "id": "q1",
+        "tool": "query",
+        "source": "chi_tiet_don",
+        "group_by": ["month(don_hang.ngay)"],
+        "metrics": [{"name": "dt", "agg": "sum", "column": "chi_tiet_don.thanh_tien"}],
+        "order_by": [{"key": "month(don_hang.ngay)", "desc": False}],
+    }
+    out = run_steps(sales_box.db, [Step(**step)], ["q1.month(don_hang.ngay)"])
+    assert out.errors == [] and out.rows == [["2025-03"], ["2025-04"]]
+
+
+def test_auto_lookup_helpers(toolbox: ToolBox) -> None:
+    from src.tools import extract_time_phrases
+
+    assert extract_time_phrases("thang 7/2026 co bao nhiu don, so voi tuan truoc") == ["thang 7/2026", "tuan truoc"]
+    t = toolbox.call("resolve_time", "7 ngay ke tu ngay 16/03/2025", "2026-08-05")
+    assert (t["start"], t["end"], t["prev_start"], t["prev_end"]) == ("2025-03-16", "2025-03-22", "2025-03-09", "2025-03-15")
+    assert toolbox.auto_entity_mentions("thang 1/2025 gia nhap binh quan mi omachi suon ham") == ["Mì Omachi sườn hầm"]
+
+
+def test_percent_question_detection_ignores_percent_in_product_name() -> None:
+    from src.main import _PCT_QUESTION_RE
+
+    assert not _PCT_QUESTION_RE.search("Tháng 7/2025 mặt hàng Otrivin 0,1% xịt mũi chai 10ml bán được bao nhiêu chai?")
+    assert _PCT_QUESTION_RE.search("trong thang 10/2025, ti le don huy la bnhiu %")
+    assert _PCT_QUESTION_RE.search("nhóm hải sản chiếm bao nhiêu % doanh thu?")
