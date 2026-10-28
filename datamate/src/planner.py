@@ -36,7 +36,7 @@ AnswerType = Literal[
     "abstain",
 ]
 
-ToolName = Literal["resolve_entity", "resolve_time", "distinct_values", "join_path", "describe_table"]
+ToolName = Literal["resolve_entity", "resolve_time", "distinct_values", "join_path", "describe_table", "rulebook"]
 
 MAX_LOOKUPS = 8
 MAX_STEPS = 8
@@ -116,9 +116,12 @@ Chuỗi nhiều tháng "từ cũ đến mới": group_by `month(...)`, order_by 
 3. `[T3_TI_LE_PHAN_TRAM_TANG_TRUONG]` Tỉ lệ huỷ: q1 CHỈ filter kỳ (KHÔNG filter trạng thái), metrics `huy` = count_distinct mã đơn với where `contains_any ["hủy"]`,
    `tong` = count_distinct mã đơn; c1 `pct` a=q1.huy b=q1.tong.
    Tăng trưởng: q1 kỳ này, q2 kỳ trước, c1 `pct_change` a=q1.x b=q2.x. Chênh lệch số: `sub`. "Có mấy đơn huỷ" (không hỏi %) = count_distinct, answer_type number.
-4. `[T4_CONG_NO_KHACH_HANG]` Công nợ đến hết ngày X: đơn không huỷ, bỏ COD và sàn TMĐT; tổng phải trả trừ các khoản trả có ngày ≤ X; chỉ cộng đơn còn nợ > 0 (group_by mã đơn + having, rồi sum trên step đó).
+4. `[T4_CONG_NO_KHACH_HANG]` Công nợ đến hết ngày X: mọi đơn TỪ ĐẦU DỮ LIỆU (filter ngày `<=` X, không lọc từ đầu tháng); chỉ bỏ đơn huỷ
+   (đơn trả hàng VẪN tính); bỏ đơn COD và sàn TMĐT (`not_in` giá trị COD); KHÔNG loại đơn ghi nợ. Tổng phải trả trừ các khoản trả có ngày ≤ X;
+   chỉ cộng đơn còn nợ > 0 (group_by mã đơn + having, rồi sum trên step đó). Số khách còn nợ: group_by mã khách + having > 0, q2 count.
 5. `[T5_NHAP_HANG_TON_KHO_GIA_VON]` Giá nhập bình quân tháng: `weighted_avg` column=đơn giá nhập, column2=số lượng nhập, bỏ phiếu huỷ, filter mã hàng.
    Lãi gộp: doanh thu − sum(so_luong op `*` gia_von trên dòng bán).
+5B. Số ĐỢT giao trong kỳ: q1 source bảng giao hàng, filter ngày giao, group_by [mã đơn, cột lần/lượt giao]; q2 `source: "q1"` metric `count`.
 6. `[T6_GIA_BAN_LICH_SU_GIA]` Giá bán X ngày D: đơn giá trên dòng bán X của đơn đặt ngày D (tính cả đơn huỷ/trả) — metric `max`/`value` cột đơn giá.
 """
 
@@ -166,6 +169,7 @@ def build_question_user_prompt(
     schema_profile: BusinessSchemaProfile,
     cal: Optional[SolarLunarCalendar] = None,
     observations: Optional[Sequence[Dict[str, Any]]] = None,
+    rules_text: str = "",
 ) -> str:
     """Build the per-question user prompt: question, resolved dates, fuzzy-matched entities and the
     accumulated lookup observations (scratchpad), so the context stays bounded across turns."""
@@ -186,6 +190,11 @@ def build_question_user_prompt(
 ### CÁC GIÁ TRỊ TRONG DB KHỚP VỚI TỪ KHOÁ TRONG CÂU HỎI (FUZZY ENTITY LINKING)
 {entity_block}
 """
+    if rules_text:
+        prompt += (
+            "\n### LUẬT RULEBOOK ÁP DỤNG CHO CÂU HỎI NÀY (tra từ `rulebook.md`; BẮT BUỘC theo đúng định nghĩa, "
+            "tiêu chí xếp hạng, thứ tự và làm tròn dưới đây)\n" + rules_text + "\n"
+        )
     prompt += "\n" + render_observations(observations or [])
     prompt += "\n\nTrả về JSON `AgentTurn`: gọi `steps` (query/compute) và chọn `answer_source` (chỉ thêm `lookups` nếu còn thiếu thông tin)."
     return prompt

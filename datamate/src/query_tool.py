@@ -259,7 +259,9 @@ class QueryCompiler:
                 )
             cols = scope.relations[rel]
             if col not in cols:
-                raise CompileError(f"'{ref}': cột `{col}` không có trong `{rel}`. Các cột: {list(cols)}.")
+                owners = sorted(t for t, m in self.db.tables.items() if col in m.column_types)
+                hint = f" Cột `{col}` có ở bảng {owners}: ghi '{owners[0]}.{col}', hệ thống tự nối." if owners else ""
+                raise CompileError(f"'{ref}': cột `{col}` không có trong `{rel}`. Các cột: {list(cols)}.{hint}")
         else:
             col = s
             owners = [r for r, cols in scope.relations.items() if col in cols]
@@ -698,6 +700,59 @@ class RunOutcome:
     rows: List[List[Any]] = field(default_factory=list)
 
 
+_THRESHOLD_OPS = (">", ">=", "<", "<=")
+_MONEY_COL_RE = re.compile(r"thanh_tien|tien|doanh_thu|tong|amount")
+
+
+def _drop_line_thresholds(step: Step) -> None:
+    """"Đơn có doanh thu ≥ X": the threshold belongs in `having` on the per-order sum. A copy of it left in
+    `filters` drops the order's cheaper lines before summing (a 3-line order of 20k each would vanish)."""
+    if step.tool != "query" or not step.group_by or not step.having:
+        return
+    having = {(h.op, str(h.value).strip()) for h in step.having if h.op in _THRESHOLD_OPS}
+    step.filters = [
+        f
+        for f in step.filters
+        if not (
+            f.op in _THRESHOLD_OPS
+            and (f.op, str(f.value).strip()) in having
+            and _MONEY_COL_RE.search(f.column.rsplit(".", 1)[-1])
+        )
+    ]
+
+
+def _step_deps(step: Step) -> List[str]:
+    refs: List[str] = []
+    if step.tool == "query":
+        if step.source:
+            refs.append(step.source)
+        for f in list(step.filters) + [w for m in step.metrics for w in m.where]:
+            if f.step:
+                refs.append(f.step)
+    else:
+        refs += [str(x).split(".", 1)[0] for x in (step.a, step.b) if x]
+    return refs
+
+
+def _order_steps(steps: Sequence[Step]) -> List[Step]:
+    """Run steps after the steps they read (the model sometimes lists q1 before the q2 its in_step uses).
+    Stable: an already valid order is kept; a cycle or unknown id leaves the original order."""
+    ids = {st.id for st in steps}
+    done: List[Step] = []
+    placed: set = set()
+    pending = list(steps)
+    while pending:
+        for i, st in enumerate(pending):
+            if all(d in placed or d not in ids or d == st.id for d in _step_deps(st)):
+                done.append(st)
+                placed.add(st.id)
+                del pending[i]
+                break
+        else:
+            return list(steps)
+    return done
+
+
 def run_steps(
     db: BusinessDatabase,
     steps: Sequence[Step],
@@ -708,6 +763,9 @@ def run_steps(
     compiler = QueryCompiler(db)
     results: Dict[str, StepResult] = {}
     errors: List[str] = []
+    steps = _order_steps(steps)
+    for step in steps:
+        _drop_line_thresholds(step)
     for step in steps:
         if step.id in results:
             errors.append(f"step id '{step.id}' bị trùng.")

@@ -682,6 +682,14 @@ _STATUS_COL_NAMES = {
 }
 
 
+# Order-id columns: a table with one is "ghi theo đơn" (§8), so fully identical rows are export duplicates.
+# Tables without one (hand-written ledgers) keep identical rows: each is a separate sale.
+_ORDER_ID_COL_RE = re.compile(
+    r"^(ma_hoa_don|ma_don_hang|ma_don|ma_dh|so_hoa_don|ma_hd|so_hd|ma_phieu|ma_bill|mahoadon|"
+    r"ma_giao_dich|ma_gd|order_id|ma_chung_tu|so_don)$"
+)
+
+
 def _normalize_status_value(val: Any) -> Any:
     if not isinstance(val, str):
         return val
@@ -691,6 +699,11 @@ def _normalize_status_value(val: Any) -> Any:
     if s_norm in _RETURNED_STATUSES:
         return "Đã trả hàng"
     return val
+
+
+def _is_text_series(s: pd.Series) -> bool:
+    """Object or pandas >= 3 `str` dtype (a plain `dtype == object` check misses the latter)."""
+    return pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s)
 
 
 def clean_dataframe(df: pd.DataFrame, fallback_year: Optional[int] = None) -> Tuple[pd.DataFrame, Dict[str, str]]:
@@ -707,7 +720,7 @@ def clean_dataframe(df: pd.DataFrame, fallback_year: Optional[int] = None) -> Tu
     df = df.copy()
     # Replace empty strings with None
     for col in df.columns:
-        if df[col].dtype == object:
+        if _is_text_series(df[col]):
             df[col] = df[col].apply(
                 lambda x: None
                 if (x is None or (isinstance(x, str) and x.strip() == ""))
@@ -735,13 +748,11 @@ def clean_dataframe(df: pd.DataFrame, fallback_year: Optional[int] = None) -> Tu
 
     # Normalize order status columns first
     for col in df.columns:
-        if col in _STATUS_COL_NAMES and df[col].dtype == object:
+        if col in _STATUS_COL_NAMES and _is_text_series(df[col]):
             df[col] = df[col].apply(_normalize_status_value)
 
     # Rulebook §8: Forward-fill order-level fields if grouped by order, and deduplicate identical lines of same order
-    order_id_cols = [
-        c for c in df.columns if c in ("ma_hoa_don", "ma_don_hang", "ma_don", "so_hoa_don", "ma_hd", "ma_phieu", "ma_bill", "mahoadon")
-    ]
+    order_id_cols = [c for c in df.columns if _ORDER_ID_COL_RE.match(c)]
     if order_id_cols:
         oid_col = order_id_cols[0]
         if df[oid_col].isna().any() and df[oid_col].notna().any():
@@ -1005,6 +1016,9 @@ def ingest_business(business_dir: Union[str, Path]) -> BusinessDatabase:
                 final_df = pd.concat([p[1] for p in parts], ignore_index=True)
                 cmap = parts[0][2]
                 sources = [p[0] for p in parts]
+                # §8 duplicates can straddle the split files (_1/_2, monthly sheets)
+                if any(_ORDER_ID_COL_RE.match(c) for c in final_df.columns):
+                    final_df = final_df.drop_duplicates(keep="first").reset_index(drop=True)
             else:
                 # Register first as tname, others with suffix
                 for idx, (src_label, p_df, p_cmap) in enumerate(parts):
@@ -1015,7 +1029,128 @@ def ingest_business(business_dir: Union[str, Path]) -> BusinessDatabase:
         _register_df_table(db, tname, final_df, cmap, sources)
 
     _propagate_partial_returns(db)
+    _split_return_lines(db)
+    _canonicalize_spellings(db)
     return db
+
+
+_QTY_COL_NAMES = ("so_luong", "so_luong_hang", "so_luong_san_pham", "sl", "sl_ban", "slg", "sluong")
+
+
+def _split_return_lines(db: BusinessDatabase) -> None:
+    """Hand-written sales books record a return as a negative-quantity line of the same order, dated on the
+    return day. The order already carries 'Đã trả hàng' (see _propagate_partial_returns); leaving the line in
+    the sales table would put the order into the return day's period too (§1: an order belongs to the
+    period of its order date) and inflate order counts. Move such lines to `<table>_dong_tra_hang`."""
+    conn = db.conn
+    for tname in list(db.tables):
+        tmeta = db.tables[tname]
+        cols = list(tmeta.column_types)
+        if not any(_ORDER_ID_COL_RE.match(c) for c in cols) or not any(c in _STATUS_COL_NAMES for c in cols):
+            continue
+        for qc in cols:
+            if qc not in _QTY_COL_NAMES or not any(t in tmeta.column_types[qc].upper() for t in ("INT", "DOUBLE", "DECIMAL", "FLOAT")):
+                continue
+            n_neg = conn.execute(f'SELECT COUNT(*) FROM "{tname}" WHERE "{qc}" < 0').fetchone()[0]
+            if not n_neg:
+                continue
+            rname = f"{tname}_dong_tra_hang"
+            conn.execute(f'CREATE TABLE "{rname}" AS SELECT * FROM "{tname}" WHERE "{qc}" < 0')
+            conn.execute(f'DELETE FROM "{tname}" WHERE "{qc}" < 0')
+            samples = conn.execute(f'SELECT * FROM "{rname}" LIMIT 3').df().to_dict(orient="records")
+            db.tables[rname] = TableMetadata(
+                table_name=rname,
+                source_files=[f"{s} (dòng trả hàng: số lượng âm, ngày = ngày trả)" for s in tmeta.source_files],
+                row_count=n_neg,
+                column_mapping=dict(tmeta.column_mapping),
+                column_types=dict(tmeta.column_types),
+                sample_rows=samples,
+            )
+            tmeta.row_count -= n_neg
+            break
+
+
+# Old vs new Vietnamese tone placement (hóa / hoá): the same spelling for §8 purposes
+_TONE_PAIRS = [
+    ("uỷ", "ủy"), ("uý", "úy"), ("uỳ", "ùy"), ("uỹ", "ũy"), ("uỵ", "ụy"),
+    ("oá", "óa"), ("oà", "òa"), ("oả", "ỏa"), ("oã", "õa"), ("oạ", "ọa"),
+    ("oé", "óe"), ("oè", "òe"), ("oẻ", "ỏe"), ("oẽ", "õe"), ("oẹ", "ọe"),
+]
+_SKIP_CANON_COL_RE = re.compile(r"ngay|thoi_gian|date|han_|gio")
+
+
+def _ascii_fold(s: str) -> str:
+    s = unicodedata.normalize("NFC", s).replace("đ", "d").replace("Đ", "D")
+    return "".join(ch for ch in unicodedata.normalize("NFD", s) if unicodedata.category(ch) != "Mn")
+
+
+def _tight_key(s: str) -> str:
+    """Case, spacing and tone placement only: 'PANADOL  500MG hoá' == 'Panadol 500mg hóa'."""
+    t = re.sub(r"\s+", " ", unicodedata.normalize("NFC", s)).strip().lower()
+    for new, old in _TONE_PAIRS:
+        t = t.replace(new, old)
+    return t
+
+
+def _canonicalize_spellings(db: BusinessDatabase) -> None:
+    """§8: names that differ only in how they are written (case, spacing, tone placement, typed without
+    diacritics) are the same item / customer, in the files and in the question. Rewrite every variant to one
+    spelling, preferring the one in the smallest table (the catalog), so filters, group-bys and name joins
+    (sales lines without product codes -> catalog) see a single value. Spellings with *different*
+    diacritics ('Lan' vs 'Lân') are different names and are left alone."""
+    conn = db.conn
+    # loose key -> {value: (count, smallest row_count of a table holding it)}
+    groups: Dict[str, Dict[str, List[int]]] = {}
+    text_cols: List[Tuple[str, str]] = []
+    for tname, tmeta in db.tables.items():
+        for col, ctype in tmeta.column_types.items():
+            if "VARCHAR" not in ctype.upper() or _SKIP_CANON_COL_RE.search(col):
+                continue
+            rows = conn.execute(
+                f'SELECT "{col}", COUNT(*) FROM "{tname}" WHERE "{col}" IS NOT NULL GROUP BY 1 LIMIT 50001'
+            ).fetchall()
+            if not rows or len(rows) > 50000:
+                continue
+            text_cols.append((tname, col))
+            for val, n in rows:
+                if not isinstance(val, str) or not val.strip():
+                    continue
+                loose = re.sub(r"\s+", " ", _ascii_fold(val)).strip().lower()
+                stat = groups.setdefault(loose, {}).setdefault(val, [0, tmeta.row_count])
+                stat[0] += n
+                stat[1] = min(stat[1], tmeta.row_count)
+
+    mapping: Dict[str, str] = {}
+    for variants in groups.values():
+        if len(variants) < 2:
+            continue
+
+        def rank(v: str) -> Tuple[int, int, int, str]:
+            has_marks = int(_ascii_fold(v) != v)
+            return (-has_marks, variants[v][1], -variants[v][0], v)
+
+        ordered = sorted(variants, key=rank)
+        canon = ordered[0]
+        # an unaccented spelling is ambiguous when two differently-accented names share it
+        marked = {_tight_key(v) for v in variants if _ascii_fold(v) != v}
+        for v in ordered[1:]:
+            no_marks = _ascii_fold(v) == v and len(marked) <= 1
+            if _tight_key(v) == _tight_key(canon) or no_marks:
+                if v != canon:
+                    mapping[v] = canon
+    if not mapping:
+        return
+
+    conn.execute("CREATE TEMP TABLE _canon_map (src VARCHAR, dst VARCHAR)")
+    conn.executemany("INSERT INTO _canon_map VALUES (?, ?)", list(mapping.items()))
+    for tname, col in text_cols:
+        try:
+            conn.execute(
+                f'UPDATE "{tname}" SET "{col}" = m.dst FROM _canon_map m WHERE "{tname}"."{col}" = m.src'
+            )
+        except Exception:
+            pass
+    conn.execute("DROP TABLE _canon_map")
 
 
 def _propagate_partial_returns(db: BusinessDatabase) -> None:

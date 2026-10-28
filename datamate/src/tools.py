@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from rapidfuzz import fuzz
 
 from src.ingest import BusinessDatabase
+from src.rulebook_index import RulebookIndex
 from src.schema import BusinessSchemaProfile, strip_accents
 from src.temporal import (
     SolarLunarCalendar,
@@ -29,6 +30,8 @@ TOOL_SPECS: Dict[str, str] = {
     "distinct_values": "arg = 'bang.cot'. Trả về 10 giá trị phổ biến nhất kèm số dòng — dùng cho cột trạng thái/kênh/phương thức.",
     "join_path": "arg = 'bang_a,bang_b'. Trả về điều kiện JOIN đã kiểm chứng giữa 2 bảng (trực tiếp hoặc qua 1 bảng trung gian).",
     "describe_table": "arg = 'bang'. Trả về danh sách cột, kiểu và 3 dòng mẫu.",
+    "rulebook": "arg = cụm từ khái niệm trong câu hỏi (vd 'khách sộp nhất', 'tuổi nợ', 'giờ cao điểm', 'đợt giao'). "
+    "Trả về các dòng luật khớp nhất trong rulebook (định nghĩa, cách xếp hạng, cách làm tròn).",
 }
 
 _MAX_ENTITY_MATCHES = 5
@@ -48,6 +51,8 @@ def _is_key_col(col: str) -> bool:
 
 
 _JOIN_KEY_RE = re.compile(r"^(ma|so_|id|sku|code)|(_id|_code|_ma|_sku|_ct|_phieu)$")
+# Item-name columns: some shops' sales lines only carry the item name; spellings are unified at ingest (§8)
+_NAME_KEY_RE = re.compile(r"^(ten_?(san_pham|sp|hang|hang_hoa|mat_hang|mon|thuoc)|san_pham|mat_hang|product|tenhang|hang_hoa)$")
 
 
 def join_key_columns(db: BusinessDatabase, table: str) -> List[str]:
@@ -55,7 +60,7 @@ def join_key_columns(db: BusinessDatabase, table: str) -> List[str]:
     return [
         c
         for c, t in db.tables[table].column_types.items()
-        if _is_text(t) and _JOIN_KEY_RE.search(c)
+        if _is_text(t) and (_JOIN_KEY_RE.search(c) or _NAME_KEY_RE.match(c))
     ]
 
 
@@ -107,6 +112,7 @@ _TIME_PHRASE_RE = re.compile(
         [
             r"tu\s*(?:ngay\s*)?\d{1,2}[/-]\d{1,2}[/-]\d{4}\s*(?:den|toi)\s*(?:het\s*)?(?:ngay\s*)?\d{1,2}[/-]\d{1,2}[/-]\d{4}",
             r"\d+\s*ngay\s*ke\s*tu\s*(?:ngay\s*)?\d{1,2}[/-]\d{1,2}[/-]\d{4}",
+            r"(?:tinh\s*)?(?:den|toi)\s*(?:het\s*)?(?:ngay\s*)?(?:\d{1,2}[/-]\d{1,2}[/-]\d{4}|(?:hom|bua)\s*nay)",
             r"\d{4}-\d{1,2}-\d{1,2}",
             r"\b\d{1,2}[/-]\d{1,2}[/-]\d{4}\b",
             r"thang\s*\d{1,2}\s*(?:[/-]|nam)\s*\d{4}",
@@ -160,16 +166,19 @@ class ToolBox:
         db: BusinessDatabase,
         profile: BusinessSchemaProfile,
         cal: Optional[SolarLunarCalendar] = None,
+        rules: Optional[RulebookIndex] = None,
     ) -> None:
         self.db = db
         self.profile = profile
         self.cal = cal
+        self.rules = rules
         self._tools: Dict[str, Callable[[str, str], Dict[str, Any]]] = {
             "resolve_entity": self.resolve_entity,
             "resolve_time": self.resolve_time,
             "distinct_values": self.distinct_values,
             "join_path": self.join_path,
             "describe_table": self.describe_table,
+            "rulebook": self.rulebook,
         }
         self._join_cache: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
 
@@ -320,6 +329,11 @@ class ToolBox:
             return {"ok": False, "mention": arg, "error": "Không tìm thấy giá trị nào trong DB khớp với cụm từ này."}
         return {"ok": True, "mention": arg, "matches": matches}
 
+    def rulebook(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
+        if self.rules is None:
+            return {"ok": False, "error": "Rulebook đã có đầy đủ ở Mục I của system prompt."}
+        return self.rules.lookup(arg)
+
     def resolve_time(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
         if not as_of_date:
             return {"ok": False, "error": "Thiếu as_of_date"}
@@ -361,6 +375,15 @@ class ToolBox:
                 f"{n} ngày kể từ D (tính cả D)",
                 prev_start=(d - datetime.timedelta(days=n)).isoformat(),
                 prev_end=(d - datetime.timedelta(days=1)).isoformat(),
+            )
+        # Balance "as of" a day (còn nợ / còn tồn đến hết ngày X): everything from the start of the data (§2)
+        m = re.search(r"(?:den|toi)\s*(?:het\s*)?(?:ngay\s*)?(?:(\d{1,2})[/-](\d{1,2})[/-](\d{4})|(?:hom|bua)\s*nay)", s)
+        if m and not re.search(r"\btu\b", s[: m.start()]):
+            d = dmy(*m.group(1, 2, 3)) if m.group(1) else as_of
+            return out(
+                "2000-01-01",
+                d,
+                "tình trạng đến hết ngày X: mọi phát sinh TỪ ĐẦU DỮ LIỆU đến hết X (filter `<=` X), không lọc từ đầu tháng",
             )
         # Explicit day: 2025-01-15, 15/1/2025
         m = re.search(r"(\d{4})-(\d{1,2})-(\d{1,2})", s)

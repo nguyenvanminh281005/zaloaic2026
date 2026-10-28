@@ -13,3 +13,7 @@ sql_timeout_seconds: 10.0
 hardware_profile: null
 # Max error-feedback retries per question when a tool call fails (execution error / empty / invalid)
 max_retries: 3
+# Rulebook in the prompt: "full" (whole rulebook in system prompt, the SFT format) |
+# "full_retrieve" (full + the rules retrieved for each question in its user prompt) |
+# "retrieve" (system prompt = core + shop-industry rules only; question rules in the user prompt)
+rulebook_mode: "full_retrieve"

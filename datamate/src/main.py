@@ -28,6 +28,7 @@ from src.planner import (
     parse_agent_turn,
 )
 from src.query_tool import RunOutcome, run_steps
+from src.rulebook_index import RulebookIndex, business_profile_text
 from src.rules import load_rulebook_text
 from src.schema import BusinessSchemaProfile, build_schema_profile, strip_accents
 from src.temporal import SolarLunarCalendar
@@ -69,7 +70,11 @@ def _align_answer_type(turn: AgentTurn, q_text: str) -> None:
 
 _STATUS_REF_RE = re.compile(r"trang_thai|tinh_trang|status|xu_ly")
 _HEADER_TOTAL_RE = re.compile(r"(^|\.)(tong|tongtien)|tong_bill|sau_giam|khach_tra|can_tra|phai_tra")
-_LINE_AMOUNT_RE = re.compile(r"thanh_tien|tien_ban|amount")
+_LINE_AMOUNT_RE = re.compile(r"thanh_tien|tien_ban|amount|(^|_)t_tien$")
+_ITEM_COL_RE = re.compile(r"^(ma_hang|ma_sp|ma_san_pham|ma_hh|sku|ma_sku|id_sp|ma_mon|ten_hang|ten_sp|ten_san_pham|san_pham|mat_hang|product)$")
+_PAY_COL_RE = re.compile(r"phuong_thuc|hinh_thuc|pttt|thanh_toan")
+_DEBT_Q_RE = re.compile(r"\b(con|dang|cong|tong|khach) no\b|\bno (cua hang|shop|tiem|bao nhieu)\b")
+_DEBT_FLOW_RE = re.compile(r"\b(tra|thu) no\b|\bno them\b")
 _MONEY_REF_RE = re.compile(r"thanh_tien|tien_ban|amount|tong|doanh_thu|tien_hang")
 
 
@@ -138,10 +143,38 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
                 "q2 source='q1' metric count."
             )
 
-    if re.search(r"ban chay|ban nhieu nhat|hot nhat|ban duoc nhieu nhat", qa):
+    if re.search(r"ban chay|chay nhat|chay hang|ban nhieu nhat|hot nhat|ban (duoc|dc) nhieu nhat", qa):
         money_metrics = {m.name for m in metrics if m.column and _MONEY_REF_RE.search(m.column)}
         if any(o.key in money_metrics for st in queries for o in st.order_by):
             issues.append("Bán chạy (§3) xếp theo SỐ LƯỢNG quy về đơn vị cơ bản, không theo tiền.")
+
+    issues += _debt_issues(turn, qa, db)
+
+    # An item picked only through in_step on the order/receipt header aggregates EVERY line of those orders
+    by_id = {st.id: st for st in turn.steps}
+    for st in queries:
+        metric_tables = {m.column.split(".")[0] for m in st.metrics if m.column and "." in m.column and m.agg != "value"}
+        for f in st.filters:
+            ref = by_id.get(f.step or "")
+            if f.op != "in_step" or ref is None or ref.tool != "query" or "." not in f.column:
+                continue
+            item_filters = [g.column for g in ref.filters if _ITEM_COL_RE.search(g.column.split(".")[-1])]
+            if item_filters and f.column.split(".")[0] not in metric_tables and metric_tables:
+                issues.append(
+                    f"Step {st.id} lọc mặt hàng gián tiếp qua mã phiếu/đơn ({f.column} in_step {ref.id}) nên cộng MỌI dòng của các "
+                    f"phiếu đó. Đặt filter mặt hàng ({item_filters[0]}) thẳng trong {st.id}, cùng bảng với cột đang tính."
+                )
+
+    # §6 VLXD: each delivery round (lần/lượt giao) of each order is one "đợt"
+    if re.search(r"\b(dot|chuyen|luot|lan) (giao|cho|hang)\b|\bbao nhieu (dot|chuyen)\b", qa):
+        round_cols = [f"{t}.{c}" for t, m in db.tables.items() for c in m.column_types if re.match(r"(lan|luot|dot)_giao$", c)]
+        counts_orders = any(m.agg in ("count_distinct", "count") for m in metrics)
+        uses_round = any(any(r.split(".")[-1] in g for g in st.group_by) for st in queries for r in round_cols)
+        if round_cols and counts_orders and not uses_round:
+            issues.append(
+                f"Số ĐỢT giao (§6) = số cặp (mã đơn, {round_cols[0]}) khác nhau, không phải số đơn: q1 group_by "
+                f"[mã đơn, {round_cols[0]}] + filter ngày giao trong kỳ (không lọc trạng thái); q2 source='q1' metric count."
+            )
 
     sells = re.search(r"doanh thu|dthu|tien hang|\bban (duoc|dc|ra)\b|bao nhieu don|may don|so don", qa)
     exempt = re.search(r"gia ban|\bhuy\b|tra hang|nhap|ton kho|no\b", qa)
@@ -155,6 +188,44 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
     return issues
 
 
+def _debt_issues(turn: AgentTurn, qa: str, db: BusinessDatabase) -> List[str]:
+    """§4 balance questions ("còn nợ", "công nợ" up to a day): orders from the start of the data, not cancelled
+    (returned orders still count), drop COD / marketplace orders, keep 'ghi nợ' (those ARE the debts)."""
+    if not _DEBT_Q_RE.search(qa) or _DEBT_FLOW_RE.search(qa):
+        return []
+    issues: List[str] = []
+    filters = [f for st in turn.steps if st.tool == "query" for f in st.filters]
+    for f in filters:
+        col = f.column.split(".")[-1]
+        vals = [strip_accents(v) for v in (f.values or [f.value or ""])]
+        if _PAY_COL_RE.search(col) and f.op in ("not_in", "!=") and any(re.search(r"debt|ghi no|\bno\b", v) for v in vals):
+            issues.append("Đơn GHI NỢ chính là đơn khách nợ: không được loại. Chỉ bỏ đơn COD và đơn bán qua sàn TMĐT (§4).")
+        if _STATUS_REF_RE.search(col) and f.op in ("not_contains_any", "not_in", "!=") and any("tra" in v for v in vals):
+            issues.append("Công nợ (§4): đơn TRẢ HÀNG vẫn tính nếu còn nợ — chỉ loại đơn huỷ (`not_contains_any` ['hủy']).")
+        if f.op == "between" and len(f.values) == 2 and re.search(r"ngay|thoi_gian|date", col) and f.values[0] > "2000-01-01":
+            issues.append(
+                "Còn nợ đến hết ngày X (§2): tính mọi đơn TỪ ĐẦU DỮ LIỆU đến hết X (filter ngày `<=` X), không lọc từ đầu tháng/kỳ."
+            )
+    # COD orders are not customer debt: require a filter that removes them when the shop records COD
+    cod_cols: List[str] = []
+    for t, m in db.tables.items():
+        for c in m.column_types:
+            if not _PAY_COL_RE.search(c):
+                continue
+            try:
+                vals = [r[0] for r in db.conn.execute(f'SELECT DISTINCT "{c}" FROM "{t}" LIMIT 20').fetchall()]
+            except Exception:
+                continue
+            cod = [v for v in vals if isinstance(v, str) and re.search(r"\bcod\b|thu ho", strip_accents(v))]
+            if cod:
+                cod_cols.append(f"{t}.{c} {cod}")
+    if cod_cols and not any(
+        _PAY_COL_RE.search(f.column) and f.op in ("not_in", "!=", "not_contains_any") for f in filters
+    ):
+        issues.append(f"Công nợ (§4): đơn COD không phải khách nợ — thêm filter `not_in` giá trị COD: {cod_cols[:2]}.")
+    return list(dict.fromkeys(issues))
+
+
 @dataclass
 class _QuestionState:
     q_rec: Dict[str, Any]
@@ -166,6 +237,7 @@ class _QuestionState:
     feedback: Optional[str] = None
     zero_seen: bool = False
     final_pred: Optional[Dict[str, Any]] = None
+    rules_text: str = ""
 
     @property
     def qid(self) -> str:
@@ -185,7 +257,10 @@ def _build_messages(
     """Bounded context: system + (question + all lookup observations) [+ last failed turn + error log]."""
     msgs = [
         {"role": "system", "content": system_prompt},
-        {"role": "user", "content": build_question_user_prompt(st.q_rec, schema_profile, cal, st.observations)},
+        {
+            "role": "user",
+            "content": build_question_user_prompt(st.q_rec, schema_profile, cal, st.observations, st.rules_text),
+        },
     ]
     if st.feedback:
         msgs += [
@@ -304,12 +379,32 @@ def process_business_questions(
     logs_dir: Path,
     sql_timeout: float = 10.0,
     max_retries: int = 3,
+    rule_index: Optional[RulebookIndex] = None,
+    rulebook_mode: str = "full_retrieve",
 ) -> None:
     """ReAct tool-calling agent over one business: every turn of every active question in the
     mini-batch is generated in one vLLM batch (shared prefix cache). The LLM only emits tool
-    arguments; SQL is compiled and executed by `src.query_tool`."""
-    system_prompt = build_business_system_prompt(rulebook_text, schema_profile)
-    toolbox = ToolBox(db, schema_profile, cal)
+    arguments; SQL is compiled and executed by `src.query_tool`.
+
+    rulebook_mode: 'full' = whole rulebook in the system prompt (the SFT prompt format);
+    'full_retrieve' = same system prompt + the rules retrieved for each question in its user prompt;
+    'retrieve' = system prompt keeps only core + this shop's industry rules (~1.5k tokens instead of ~6k),
+    the question's rules go in the user prompt."""
+    in_system: set = set()
+    other_industries: set = set()
+    sys_rules = rulebook_text
+    if rule_index is not None:
+        headers = [h for m in db.tables.values() for h in m.column_mapping.values()] + list(db.tables)
+        items = [e.raw_value for e in schema_profile.value_entries[:5000]]
+        industry = rule_index.industry_ids(business_profile_text(db.readme_text, headers + items))
+        if industry:  # another industry's rows only mislead ("Bảo hành" of phone shops in a garage)
+            other_industries = {u.uid for u in rule_index.units if u.subsection} - industry
+        in_system = rule_index.core_ids()
+        if rulebook_mode == "retrieve":
+            in_system |= industry
+            sys_rules = rule_index.render(in_system)
+    system_prompt = build_business_system_prompt(sys_rules, schema_profile)
+    toolbox = ToolBox(db, schema_profile, cal, rules=rule_index)
     batch_size = max(1, llm_engine.hw.max_num_seqs)
     # lookup turn + first answer + retries, plus one spare lookup-only turn
     max_turns = max_retries + 3
@@ -342,6 +437,11 @@ def process_business_questions(
             calls += [("resolve_entity", v) for v in toolbox.auto_entity_mentions(q_text)]
             calls += [("distinct_values", c) for c in toolbox.status_columns()]
             st.log["auto_lookups"] = _run_lookups(st, toolbox, calls)
+            if rule_index is not None and rulebook_mode != "full":
+                skip = (in_system - rule_index.output_rule_ids(q_text)) | other_industries
+                ids = rule_index.question_rule_ids(q_text, exclude=skip)
+                st.rules_text = rule_index.render(ids)
+                st.log["rulebook_rules"] = st.rules_text
 
         for turn_idx in range(1, max_turns + 1):
             active = [s for s in states if s.final_pred is None]
@@ -408,6 +508,7 @@ def run_pipeline(
     seed = int(cfg.get("seed", 42))
     sql_timeout = float(cfg.get("sql_timeout_seconds", 10.0))
     max_retries = int(cfg.get("max_retries", 3))
+    rulebook_mode = str(os.environ.get("DATAMATE_RULEBOOK_MODE") or cfg.get("rulebook_mode", "full_retrieve"))
 
     result_dir.mkdir(parents=True, exist_ok=True)
     logs_dir = result_dir / "logs"
@@ -415,6 +516,7 @@ def run_pipeline(
     submission_path = result_dir / "submission.jsonl"
 
     rulebook_text = load_rulebook_text(data_dir / "rulebook.md")
+    rule_index = RulebookIndex(rulebook_text) if rulebook_text else None
     cal_path = data_dir / "calendar.csv"
     cal = SolarLunarCalendar(cal_path) if cal_path.exists() else None
 
@@ -484,6 +586,8 @@ def run_pipeline(
                     logs_dir=logs_dir,
                     sql_timeout=sql_timeout,
                     max_retries=max_retries,
+                    rule_index=rule_index,
+                    rulebook_mode=rulebook_mode,
                 )
             except Exception as e:
                 # One broken business must not stop the run: abstain on its unanswered questions and go on.
