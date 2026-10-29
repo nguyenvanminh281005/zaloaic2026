@@ -27,12 +27,10 @@ from src.planner import (
     build_question_user_prompt,
     parse_agent_turn,
 )
-from src.query_tool import RunOutcome, run_steps
 from src.rulebook_index import RulebookIndex, business_profile_text
 from src.rules import load_rulebook_text
 from src.schema import BusinessSchemaProfile, build_schema_profile, strip_accents
-from src.temporal import SolarLunarCalendar
-from src.tools import ToolBox, extract_time_phrases
+from src.tools import ToolBox
 
 class _PctQuestion:
     """Does the question ask for a percentage? Matched accent-insensitively; a bare '%' inside a product
@@ -53,12 +51,6 @@ _QTY_QUESTION_RE = re.compile(
 )
 _MONEY_WORD_RE = re.compile(r"\b(doanh\s+thu|thành\s+tiền|tổng\s+tiền|tiền\s+hàng|đồng|vnd|giá)\b", re.IGNORECASE)
 _MONEY_COL_RE = re.compile(r"(thanh_tien|doanh_thu|tong_tien|tien_hang|tong_cong)")
-_MISSING_VALUE_RE = re.compile(r"giá trị '([^']+)' KHÔNG có")
-
-# Rows of each tool result shown to the LLM; later steps still read the full result (as a CTE).
-OBS_PREVIEW_ROWS = 10
-
-
 def _align_answer_type(turn: AgentTurn, q_text: str) -> None:
     """Align number vs percent answer_type deterministically from question text."""
     has_pct = bool(_PCT_QUESTION_RE.search(q_text or ""))
@@ -87,16 +79,17 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
     to the agent; if it cannot fix it within the retry budget the question is abstained (0, not -1)."""
     issues: List[str] = []
     qa = _q_ascii(q_text)
-    queries = [st for st in turn.steps if st.tool == "query"]
+    steps = getattr(turn, "steps", [])
+    queries = [st for st in steps if st.tool == "query"]
     metrics = [m for st in queries for m in st.metrics]
     filter_cols = [f.column for st in queries for f in st.filters]
 
     if turn.answer_type == "number" and not _PCT_QUESTION_RE.search(q_text):
-        if any(st.tool == "compute" and st.op in ("pct", "pct_change") for st in turn.steps):
+        if any(st.tool == "compute" and st.op in ("pct", "pct_change") for st in steps):
             issues.append(
                 "Câu hỏi hỏi SỐ LƯỢNG / SỐ ĐƠN (không hỏi tỉ lệ %), nhưng có compute pct/pct_change. Hãy tính con số thực tế."
             )
-    if turn.answer_type == "percent" and not any(st.tool == "compute" for st in turn.steps):
+    if turn.answer_type == "percent" and not any(st.tool == "compute" for st in steps):
         issues.append("answer_type='percent' cần step compute (pct = a*100/b hoặc pct_change) để ra số phần trăm.")
     if _QTY_QUESTION_RE.search(q_text) and not _MONEY_WORD_RE.search(q_text):
         if any(m.agg == "sum" and m.column and _MONEY_COL_RE.search(m.column) for m in metrics):
@@ -151,7 +144,7 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
     issues += _debt_issues(turn, qa, db)
 
     # An item picked only through in_step on the order/receipt header aggregates EVERY line of those orders
-    by_id = {st.id: st for st in turn.steps}
+    by_id = {st.id: st for st in steps}
     for st in queries:
         metric_tables = {m.column.split(".")[0] for m in st.metrics if m.column and "." in m.column and m.agg != "value"}
         for f in st.filters:
@@ -194,7 +187,8 @@ def _debt_issues(turn: AgentTurn, qa: str, db: BusinessDatabase) -> List[str]:
     if not _DEBT_Q_RE.search(qa) or _DEBT_FLOW_RE.search(qa):
         return []
     issues: List[str] = []
-    filters = [f for st in turn.steps if st.tool == "query" for f in st.filters]
+    steps = getattr(turn, "steps", [])
+    filters = [f for st in steps if st.tool == "query" for f in st.filters]
     for f in filters:
         col = f.column.split(".")[-1]
         vals = [strip_accents(v) for v in (f.values or [f.value or ""])]
@@ -252,14 +246,18 @@ def _build_messages(
     st: _QuestionState,
     system_prompt: str,
     schema_profile: BusinessSchemaProfile,
-    cal: Optional[SolarLunarCalendar],
 ) -> List[Dict[str, str]]:
-    """Bounded context: system + (question + all lookup observations) [+ last failed turn + error log]."""
+    """Bounded context: system + question/tool observations [+ last failed turn + error log]."""
     msgs = [
         {"role": "system", "content": system_prompt},
         {
             "role": "user",
-            "content": build_question_user_prompt(st.q_rec, schema_profile, cal, st.observations, st.rules_text),
+            "content": build_question_user_prompt(
+                st.q_rec,
+                schema_profile,
+                observations=st.observations,
+                rules_text=st.rules_text,
+            ),
         },
     ]
     if st.feedback:
@@ -270,29 +268,37 @@ def _build_messages(
     return msgs
 
 
-def _run_lookups(st: _QuestionState, toolbox: ToolBox, calls: List[tuple]) -> List[Dict[str, Any]]:
-    seen = {(o["tool"], o["arg"]) for o in st.observations}
+def _run_tool_calls(
+    st: _QuestionState,
+    toolbox: ToolBox,
+    calls: List[tuple[str, Dict[str, Any]]],
+) -> List[Dict[str, Any]]:
     new: List[Dict[str, Any]] = []
-    for tool, arg in calls:
-        arg = (arg or "").strip()
-        if (tool, arg) in seen:
-            continue
-        seen.add((tool, arg))
-        ob = {"tool": tool, "arg": arg, "result": toolbox.call(tool, arg, st.q_rec.get("as_of_date") or "")}
+    for tool, arguments in calls:
+        ob = {
+            "tool": tool,
+            "arguments": arguments,
+            "result": toolbox.call(tool, arguments, scope=st.qid),
+        }
         st.observations.append(ob)
         new.append(ob)
     return new
 
 
-def _fail(st: _QuestionState, errors: List[str], raw: Optional[str], outcome: Optional[RunOutcome], max_retries: int) -> bool:
+def _fail(
+    st: _QuestionState,
+    errors: List[str],
+    raw: Optional[str],
+    tool_observations: List[Dict[str, Any]],
+    max_retries: int,
+) -> bool:
     """Register a failed attempt. Returns True if the question is finished (retries exhausted)."""
     st.retries += 1
     if st.retries > max_retries:
         st.finish(make_abstain(st.qid), "abstain_after_retries")
         return True
-    previews = [r.to_log(OBS_PREVIEW_ROWS) for r in outcome.results.values()] if outcome else []
     st.last_raw = raw
-    st.feedback = build_feedback_user_prompt(errors, previews, st.retries, max_retries)
+    st.feedback = build_feedback_user_prompt(errors, tool_observations, st.retries, max_retries)
     return False
 
 
@@ -300,91 +306,81 @@ def _advance(
     st: _QuestionState,
     raw: Optional[str],
     turn_log: Dict[str, Any],
-    db: BusinessDatabase,
     toolbox: ToolBox,
-    sql_timeout: float,
     max_retries: int,
 ) -> None:
-    """Execute one agent turn: lookups -> query/compute steps -> answer gates, or schedule a retry."""
-    q_text = st.q_rec.get("question") or ""
+    """Run one structured turn of tool calls or format an answer from a result reference."""
     turn = parse_agent_turn(raw)
     if turn is None:
         turn_log["errors"] = ["Output không phải JSON AgentTurn hợp lệ."]
-        _fail(st, turn_log["errors"], raw, None, max_retries)
+        _fail(st, turn_log["errors"], raw, [], max_retries)
         return
-    _align_answer_type(turn, q_text)
     turn_log["parsed"] = turn.model_dump()
 
-    new_obs = _run_lookups(st, toolbox, [(c.tool, c.arg) for c in turn.lookups])
-    turn_log["lookup_observations"] = new_obs
+    _align_answer_type(turn, st.q_rec.get("question") or "")
+    new_obs = _run_tool_calls(st, toolbox, [(c.tool, c.arguments) for c in turn.tool_calls])
+    turn_log["tool_observations"] = new_obs
 
     if turn.answer_type == "abstain":
         st.finish(make_abstain(st.qid), "abstain_by_agent")
         return
-    if turn.answer_type == "unanswerable" and not turn.steps:
+    if turn.answer_type == "unanswerable" and not turn.tool_calls:
         st.finish(make_unanswerable(st.qid, turn.unanswerable_reason), "unanswerable_by_agent")
         return
-    if not turn.steps:
+    if not turn.answer_source:
         if new_obs:
-            # Lookup-only turn: answer again with the observations in the prompt (not a retry)
             st.feedback, st.last_raw = None, None
             return
-        turn_log["errors"] = ["Không có `steps` nào để tính đáp án và không có lookup mới."]
-        _fail(st, turn_log["errors"], raw, None, max_retries)
+        turn_log["errors"] = ["Cần gọi tool hoặc chọn answer_source từ kết quả đã có."]
+        _fail(st, turn_log["errors"], raw, new_obs, max_retries)
         return
 
-    outcome = run_steps(db, turn.steps, turn.answer_source, timeout_seconds=sql_timeout)
-    turn_log["steps"] = [r.to_log(20) for r in outcome.results.values()]
-    errors = list(outcome.errors) + _semantic_issues(turn, q_text, db)
+    try:
+        columns, rows = toolbox.read_result(turn.answer_source, st.qid)
+    except (ValueError, KeyError) as exc:
+        turn_log["errors"] = [str(exc)]
+        _fail(st, turn_log["errors"], raw, new_obs, max_retries)
+        return
 
-    if not errors:
-        pred = format_sql_result(
-            question_id=st.qid,
-            answer_type=turn.answer_type,
-            columns=outcome.columns,
-            rows=outcome.rows,
-            month_only_date=turn.month_only_date,
-        )
-        turn_log["formatted"] = pred
-        if pred.get("type") == "abstain":
-            errors.append(
-                f"Nguồn đáp án {turn.answer_source or 'step cuối'} ra {len(outcome.rows)} dòng / NULL, "
-                f"không khớp answer_type='{turn.answer_type}' (vô hướng cần đúng 1 dòng 1 giá trị khác NULL)."
-            )
-        elif pred.get("type") in ("number", "percent") and pred.get("answer") == 0:
-            if st.zero_seen:
-                st.finish(make_abstain(st.qid), "abstain_zero_after_retry")
-                return
-            st.zero_seen = True
-            errors.append("Kết quả = 0: có thể không có dòng nào khớp filter. Kiểm tra lại giá trị lọc, kỳ và join.")
-        else:
-            st.finish(pred, "answered")
+    pred = format_sql_result(
+        question_id=st.qid,
+        answer_type=turn.answer_type,
+        columns=columns,
+        rows=rows,
+        month_only_date=turn.month_only_date,
+    )
+    turn_log["formatted"] = pred
+    if pred.get("type") == "abstain":
+        turn_log["errors"] = [
+            f"answer_source '{turn.answer_source}' không tạo được đáp án hợp lệ cho answer_type='{turn.answer_type}'."
+        ]
+        _fail(st, turn_log["errors"], raw, new_obs, max_retries)
+        return
+    if pred.get("type") in ("number", "percent") and pred.get("answer") == 0:
+        if st.zero_seen:
+            st.finish(make_abstain(st.qid), "abstain_zero_after_retry")
             return
-
-    turn_log["errors"] = errors
-    # Re-resolve literal values the checker rejected so the retry sees the right codes
-    missing = [m.group(1) for e in errors for m in _MISSING_VALUE_RE.finditer(e)]
-    turn_log["auto_lookups"] = _run_lookups(st, toolbox, [("resolve_entity", v) for v in missing[:3]])
-    _fail(st, errors, raw, outcome, max_retries)
+        st.zero_seen = True
+        turn_log["errors"] = ["Kết quả = 0: kiểm tra lại filter, kỳ và phép tính trước khi trả lời."]
+        _fail(st, turn_log["errors"], raw, new_obs, max_retries)
+        return
+    st.finish(pred, "answered")
 
 
 def process_business_questions(
     db: BusinessDatabase,
     schema_profile: BusinessSchemaProfile,
     rulebook_text: str,
-    cal: Optional[SolarLunarCalendar],
     questions: List[Dict[str, Any]],
     llm_engine: LocalLLMEngine,
     submission_fh: Any,
     logs_dir: Path,
-    sql_timeout: float = 10.0,
     max_retries: int = 3,
     rule_index: Optional[RulebookIndex] = None,
     rulebook_mode: str = "full_retrieve",
 ) -> None:
-    """ReAct tool-calling agent over one business: every turn of every active question in the
-    mini-batch is generated in one vLLM batch (shared prefix cache). The LLM only emits tool
-    arguments; SQL is compiled and executed by `src.query_tool`.
+    """ReAct data-tool agent over one business with batched generation and shared prefix caching.
+    Tool calls operate on validated DuckDB tables and question-scoped intermediate references.
 
     rulebook_mode: 'full' = whole rulebook in the system prompt (the SFT prompt format);
     'full_retrieve' = same system prompt + the rules retrieved for each question in its user prompt;
@@ -404,9 +400,9 @@ def process_business_questions(
             in_system |= industry
             sys_rules = rule_index.render(in_system)
     system_prompt = build_business_system_prompt(sys_rules, schema_profile)
-    toolbox = ToolBox(db, schema_profile, cal, rules=rule_index)
+    toolbox = ToolBox(db, schema_profile, rules=rule_index)
     batch_size = max(1, llm_engine.hw.max_num_seqs)
-    # lookup turn + first answer + retries, plus one spare lookup-only turn
+    # Allow multiple tool turns, a final answer turn, and retries.
     max_turns = max_retries + 3
 
     for start_idx in range(0, len(questions), batch_size):
@@ -430,13 +426,8 @@ def process_business_questions(
             for q in batch_qs
         ]
 
-        # Deterministic lookups before the first LLM turn: time windows, entity codes, status values
         for st in states:
             q_text = st.q_rec.get("question") or ""
-            calls = [("resolve_time", ph) for ph in extract_time_phrases(q_text)]
-            calls += [("resolve_entity", v) for v in toolbox.auto_entity_mentions(q_text)]
-            calls += [("distinct_values", c) for c in toolbox.status_columns()]
-            st.log["auto_lookups"] = _run_lookups(st, toolbox, calls)
             if rule_index is not None and rulebook_mode != "full":
                 skip = (in_system - rule_index.output_rule_ids(q_text)) | other_industries
                 ids = rule_index.question_rule_ids(q_text, exclude=skip)
@@ -447,7 +438,7 @@ def process_business_questions(
             active = [s for s in states if s.final_pred is None]
             if not active:
                 break
-            msgs_batch = [_build_messages(s, system_prompt, schema_profile, cal) for s in active]
+            msgs_batch = [_build_messages(s, system_prompt, schema_profile) for s in active]
             raws = llm_engine.generate_structured_batch(msgs_batch, AgentTurn, max_tokens=1024)
             for st, msgs, raw in zip(active, msgs_batch, raws):
                 turn_log: Dict[str, Any] = {
@@ -461,7 +452,7 @@ def process_business_questions(
                 if raw is None and llm_engine.backend == "dry_run":
                     st.finish(make_abstain(st.qid), "abstain_dry_run")
                     continue
-                _advance(st, raw, turn_log, db, toolbox, sql_timeout, max_retries)
+                _advance(st, raw, turn_log, toolbox, max_retries)
 
         for st in states:
             if st.final_pred is None:
@@ -469,6 +460,7 @@ def process_business_questions(
             st.log["observations"] = st.observations
             st.log["final_answer"] = st.final_pred
             st.log["elapsed_sec"] = round(time.perf_counter() - st.t0, 4)
+            toolbox.release_refs(st.qid)
             append_submission_line(submission_fh, st.final_pred)
             write_question_log(logs_dir, st.qid, st.log)
 
@@ -491,7 +483,7 @@ def run_pipeline(
     limit_questions: Optional[int] = None,
 ) -> Path:
     """Main end-to-end offline inference pipeline:
-    1. Load config, rulebook.md, calendar.csv, and questions.jsonl from data_dir.
+    1. Load config, rulebook.md, and questions.jsonl from data_dir.
     2. Group questions by business_id (preserving deterministic sorted order).
     3. For each business_id: ingest once into in-memory DuckDB, profile schema once, run questions, close DB.
     4. Flush every prediction line to result_dir/submission.jsonl and write per-question logs to result_dir/logs/.
@@ -506,7 +498,6 @@ def run_pipeline(
     declared_params = int(cfg.get("declared_params", 14_770_000_000))
     override_profile = os.environ.get("DATAMATE_HW_PROFILE") or cfg.get("hardware_profile")
     seed = int(cfg.get("seed", 42))
-    sql_timeout = float(cfg.get("sql_timeout_seconds", 10.0))
     max_retries = int(cfg.get("max_retries", 3))
     rulebook_mode = str(os.environ.get("DATAMATE_RULEBOOK_MODE") or cfg.get("rulebook_mode", "full_retrieve"))
 
@@ -517,8 +508,6 @@ def run_pipeline(
 
     rulebook_text = load_rulebook_text(data_dir / "rulebook.md")
     rule_index = RulebookIndex(rulebook_text) if rulebook_text else None
-    cal_path = data_dir / "calendar.csv"
-    cal = SolarLunarCalendar(cal_path) if cal_path.exists() else None
 
     questions_path = data_dir / "questions.jsonl"
     all_questions: List[Dict[str, Any]] = []
@@ -579,12 +568,10 @@ def run_pipeline(
                     db=db,
                     schema_profile=schema_profile,
                     rulebook_text=rulebook_text,
-                    cal=cal,
                     questions=biz_qs,
                     llm_engine=llm_engine,
                     submission_fh=sub_fh,
                     logs_dir=logs_dir,
-                    sql_timeout=sql_timeout,
                     max_retries=max_retries,
                     rule_index=rule_index,
                     rulebook_mode=rulebook_mode,

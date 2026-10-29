@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import datetime
+import ast
 import re
 import unicodedata
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -10,28 +10,27 @@ from rapidfuzz import fuzz
 from src.ingest import BusinessDatabase
 from src.rulebook_index import RulebookIndex
 from src.schema import BusinessSchemaProfile, strip_accents
-from src.temporal import (
-    SolarLunarCalendar,
-    compute_temporal_windows,
-    get_month_bounds,
-    get_quarter_bounds,
-    resolve_unqualified_month,
-    resolve_unqualified_quarter,
-)
 
-# Deterministic tools the LLM planner can call. Each tool takes a single string `arg`
-# and returns a JSON-serializable observation dict ({"ok": bool, ...}).
+# Deterministic data tools exposed to the planner. Intermediate transformations return
+# question-scoped references so later calls can reuse their complete result.
 
 TOOL_SPECS: Dict[str, str] = {
-    "resolve_entity": "arg = cụm từ thực thể trong câu hỏi (tên hàng/khách/NCC/nhóm/hoạt chất/đơn vị...). "
-    "Trả về giá trị CHÍNH XÁC trong DB (bảng.cột = giá trị) + MÃ khoá (ma_*) + các bảng chứa mã đó.",
-    "resolve_time": "arg = cụm từ thời gian trong câu hỏi (vd 'tháng 1/2025', 'tuần rồi', 'Tết năm ngoái', 'hôm qua'). "
-    "Trả về start/end dạng YYYY-MM-DD theo rulebook.",
-    "distinct_values": "arg = 'bang.cot'. Trả về 10 giá trị phổ biến nhất kèm số dòng — dùng cho cột trạng thái/kênh/phương thức.",
-    "join_path": "arg = 'bang_a,bang_b'. Trả về điều kiện JOIN đã kiểm chứng giữa 2 bảng (trực tiếp hoặc qua 1 bảng trung gian).",
-    "describe_table": "arg = 'bang'. Trả về danh sách cột, kiểu và 3 dòng mẫu.",
-    "rulebook": "arg = cụm từ khái niệm trong câu hỏi (vd 'khách sộp nhất', 'tuổi nợ', 'giờ cao điểm', 'đợt giao'). "
-    "Trả về các dòng luật khớp nhất trong rulebook (định nghĩa, cách xếp hạng, cách làm tròn).",
+    "read_document": "read_document(document_id): Đọc README hoặc một mục trong rulebook. "
+    "document_id nhận 'readme', 'rulebook', hoặc mã mục rulebook như 'rulebook:1'.",
+    "describe_table": "describe_table(table_id): Trả về cột, kiểu dữ liệu, số dòng và các khóa duy nhất đã biết.",
+    "preview_rows": "preview_rows(ref_id, offset, limit): Xem một đoạn dữ liệu để kiểm tra.",
+    "search_values": "search_values(ref_id, column, text, limit): Tìm giá trị khớp trong một cột; trả về giá trị gốc và tần suất.",
+    "filter_rows": "filter_rows(ref_id, column, operator, value): Lọc theo một phép so sánh.",
+    "filter_range": "filter_range(ref_id, column, start, end): Lọc khoảng đóng start <= x <= end.",
+    "select_columns": "select_columns(ref_id, columns): Chỉ giữ các cột được chọn.",
+    "distinct_rows": "distinct_rows(ref_id, columns): Lấy các tổ hợp giá trị phân biệt trên các cột đã chọn.",
+    "filter_in": "filter_in(ref_id, columns, keys_ref_id): Giữ dòng có khóa khớp với bảng khóa.",
+    "filter_not_in": "filter_not_in(ref_id, columns, keys_ref_id): Giữ dòng có khóa không khớp với bảng khóa.",
+    "aggregate": "aggregate(ref_id, group_columns, value_column, function): Tính một đại lượng cho mỗi nhóm.",
+    "count_rows": "count_rows(ref_id, group_columns): Đếm số dòng theo nhóm.",
+    "derive_column": "derive_column(ref_id, new_column, expression): Tạo cột tính toán từ cột hiện có và phép toán số học.",
+    "sort_rows": "sort_rows(ref_id, sort_keys): Sắp xếp theo danh sách khóa; tiền tố '-' nghĩa là giảm dần.",
+    "slice_rows": "slice_rows(ref_id, offset, limit): Tạo tham chiếu mới chứa một đoạn kết quả.",
 }
 
 _MAX_ENTITY_MATCHES = 5
@@ -107,47 +106,6 @@ def find_direct_joins(
     return joins
 
 
-_TIME_PHRASE_RE = re.compile(
-    "|".join(
-        [
-            r"tu\s*(?:ngay\s*)?\d{1,2}[/-]\d{1,2}[/-]\d{4}\s*(?:den|toi)\s*(?:het\s*)?(?:ngay\s*)?\d{1,2}[/-]\d{1,2}[/-]\d{4}",
-            r"\d+\s*ngay\s*ke\s*tu\s*(?:ngay\s*)?\d{1,2}[/-]\d{1,2}[/-]\d{4}",
-            r"(?:tinh\s*)?(?:den|toi)\s*(?:het\s*)?(?:ngay\s*)?(?:\d{1,2}[/-]\d{1,2}[/-]\d{4}|(?:hom|bua)\s*nay)",
-            r"\d{4}-\d{1,2}-\d{1,2}",
-            r"\b\d{1,2}[/-]\d{1,2}[/-]\d{4}\b",
-            r"thang\s*\d{1,2}\s*(?:[/-]|nam)\s*\d{4}",
-            r"quy\s*\d\s*(?:[/-]|nam)\s*\d{4}",
-            r"(?:truoc\s*)?\btet\b(?:\s*nam\s*(?:nay|ngoai|truoc|\d{4}))?",
-            r"\d+\s*ngay\s*(?:gan\s*(?:nhat|day)|qua|vua\s*qua)",
-            r"\b(?:hom|bua)\s*(?:kia|qua|nay)\b",
-            r"\btuan\s*(?:nay|truoc|roi|vua\s*roi)\b",
-            r"\bthang\s*(?:nay|truoc|roi|vua\s*roi)\b",
-            r"\bquy\s*(?:nay|truoc|roi)\b",
-            r"\bnam\s*(?:nay|ngoai|truoc|roi)\b|\btu\s*dau\s*nam\b",
-            r"\bthang\s*\d{1,2}\b",
-            r"\bquy\s*\d\b",
-            r"\bnam\s*\d{4}\b",
-            r"\b\d{1,2}[/-]\d{1,2}\b",
-        ]
-    )
-)
-
-
-def _ascii_time_text(text: str) -> str:
-    s = re.sub(r"\s+", " ", strip_accents(text)).strip()
-    return re.sub(r"\bthangs\b", "thang", s)  # common typo "thangs 5/2026"
-
-
-def extract_time_phrases(question: str, limit: int = 4) -> List[str]:
-    """Time expressions in the question (accent-insensitive), in order of appearance."""
-    out: List[str] = []
-    for m in _TIME_PHRASE_RE.finditer(_ascii_time_text(question)):
-        ph = re.sub(r"\s+", " ", m.group(0)).strip()
-        if ph not in out:
-            out.append(ph)
-    return out[:limit]
-
-
 _SKIP_ENTITY_COL_RE = re.compile(r"trang_thai|tinh_trang|status|xu_ly|dvt|don_vi|ghi_chu|thoi_gian|ngay")
 _STATUS_COL_RE = re.compile(r"trang_thai|tinh_trang|status|xu_ly|loai_ban|kenh|hinh_thuc|phuong_thuc|thanh_toan")
 
@@ -165,22 +123,34 @@ class ToolBox:
         self,
         db: BusinessDatabase,
         profile: BusinessSchemaProfile,
-        cal: Optional[SolarLunarCalendar] = None,
         rules: Optional[RulebookIndex] = None,
     ) -> None:
         self.db = db
         self.profile = profile
-        self.cal = cal
         self.rules = rules
-        self._tools: Dict[str, Callable[[str, str], Dict[str, Any]]] = {
-            "resolve_entity": self.resolve_entity,
-            "resolve_time": self.resolve_time,
-            "distinct_values": self.distinct_values,
-            "join_path": self.join_path,
+        self._tools: Dict[str, Callable[..., Dict[str, Any]]] = {
+            "read_document": self.read_document,
             "describe_table": self.describe_table,
-            "rulebook": self.rulebook,
+            "preview_rows": self.preview_rows,
+            "search_values": self.search_values,
+            "filter_rows": self.filter_rows,
+            "filter_range": self.filter_range,
+            "select_columns": self.select_columns,
+            "distinct_rows": self.distinct_rows,
+            "filter_in": self.filter_in,
+            "filter_not_in": self.filter_not_in,
+            "aggregate": self.aggregate,
+            "count_rows": self.count_rows,
+            "derive_column": self.derive_column,
+            "sort_rows": self.sort_rows,
+            "slice_rows": self.slice_rows,
         }
         self._join_cache: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+        self._unique_key_cache: Dict[Tuple[str, str], bool] = {}
+        self._data_refs: Dict[str, Dict[str, str]] = {}
+        self._ref_counts: Dict[str, int] = {}
+        self._internal_ref_count = 0
+        self._active_scope = "default"
 
     # ------------------------------------------------------------------ auto lookups
     def auto_entity_mentions(self, question: str, k: int = 3) -> List[str]:
@@ -222,14 +192,44 @@ class ToolBox:
         return cols[:limit]
 
     # ------------------------------------------------------------------ dispatch
-    def call(self, tool: str, arg: str, as_of_date: str = "") -> Dict[str, Any]:
+    def call(
+        self,
+        tool: str,
+        arguments: Dict[str, Any],
+        scope: str = "default",
+    ) -> Dict[str, Any]:
         fn = self._tools.get(tool)
         if fn is None:
             return {"ok": False, "error": f"Tool không tồn tại: {tool}. Tool hợp lệ: {sorted(self._tools)}"}
+        if not isinstance(arguments, dict):
+            return {"ok": False, "error": "arguments phải là một object JSON"}
+        previous_scope = self._active_scope
+        self._active_scope = scope
         try:
-            return fn((arg or "").strip(), as_of_date)
+            return fn(**arguments)
         except Exception as e:  # tools must never crash the pipeline
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        finally:
+            self._active_scope = previous_scope
+
+    def release_refs(self, scope: str) -> None:
+        """Drop temporary relations after a question is complete."""
+        for relation in self._data_refs.pop(scope, {}).values():
+            self.db.conn.execute(f"DROP TABLE IF EXISTS {_q(relation)}")
+        self._ref_counts.pop(scope, None)
+
+    def read_result(self, ref_id: str, scope: str) -> Tuple[List[str], List[Tuple[Any, ...]]]:
+        previous_scope = self._active_scope
+        self._active_scope = scope
+        try:
+            if ref_id not in self._data_refs.get(scope, {}):
+                raise ValueError(f"answer_source phải là ref kết quả do tool tạo: {ref_id}")
+            relation = self._resolve_relation(ref_id)
+            cursor = self.db.conn.execute(f"SELECT * FROM {relation}")
+            columns = [col[0] for col in cursor.description]
+            return columns, cursor.fetchall()
+        finally:
+            self._active_scope = previous_scope
 
     # ------------------------------------------------------------------ helpers
     def _split_table_col(self, arg: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
@@ -334,146 +334,6 @@ class ToolBox:
             return {"ok": False, "error": "Rulebook đã có đầy đủ ở Mục I của system prompt."}
         return self.rules.lookup(arg)
 
-    def resolve_time(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
-        if not as_of_date:
-            return {"ok": False, "error": "Thiếu as_of_date"}
-        as_of = datetime.date.fromisoformat(as_of_date.strip())
-        # Accent-insensitive: questions are often typed without diacritics ("thang 7/2026", "hom nay")
-        s = _ascii_time_text(arg)
-        w = compute_temporal_windows(as_of_date, self.cal)
-
-        def out(start: datetime.date | str, end: datetime.date | str, rule: str, **extra: Any) -> Dict[str, Any]:
-            st = start.isoformat() if isinstance(start, datetime.date) else start
-            en = end.isoformat() if isinstance(end, datetime.date) else end
-            res: Dict[str, Any] = {"ok": True, "mention": arg, "start": st, "end": en, "rule": rule}
-            # Data after as_of_date never counts (rulebook §2)
-            if en > as_of.isoformat():
-                res["end"] = as_of.isoformat()
-                res["note"] = f"cắt tại as_of_date {as_of.isoformat()}"
-            if st > as_of.isoformat():
-                res["note"] = "kỳ hỏi nằm hoàn toàn sau as_of_date"
-            res.update(extra)
-            return res
-
-        def dmy(d: str, m: str, y: str) -> datetime.date:
-            return datetime.date(int(y), int(m), int(d))
-
-        # Range: từ 20/10/2025 đến hết 26/10/2025
-        m = re.search(
-            r"tu\s*(?:ngay\s*)?(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*(?:den|toi)\s*(?:het\s*)?(?:ngay\s*)?(\d{1,2})[/-](\d{1,2})[/-](\d{4})",
-            s,
-        )
-        if m:
-            return out(dmy(*m.group(1, 2, 3)), dmy(*m.group(4, 5, 6)), "từ X đến Y, gồm cả 2 đầu")
-        # N ngày kể từ ngày D (+ N ngày ngay trước D, for price-change effect questions)
-        m = re.search(r"(\d+)\s*ngay\s*ke\s*tu\s*(?:ngay\s*)?(\d{1,2})[/-](\d{1,2})[/-](\d{4})", s)
-        if m:
-            n, d = int(m.group(1)), dmy(*m.group(2, 3, 4))
-            return out(
-                d,
-                d + datetime.timedelta(days=n - 1),
-                f"{n} ngày kể từ D (tính cả D)",
-                prev_start=(d - datetime.timedelta(days=n)).isoformat(),
-                prev_end=(d - datetime.timedelta(days=1)).isoformat(),
-            )
-        # Balance "as of" a day (còn nợ / còn tồn đến hết ngày X): everything from the start of the data (§2)
-        m = re.search(r"(?:den|toi)\s*(?:het\s*)?(?:ngay\s*)?(?:(\d{1,2})[/-](\d{1,2})[/-](\d{4})|(?:hom|bua)\s*nay)", s)
-        if m and not re.search(r"\btu\b", s[: m.start()]):
-            d = dmy(*m.group(1, 2, 3)) if m.group(1) else as_of
-            return out(
-                "2000-01-01",
-                d,
-                "tình trạng đến hết ngày X: mọi phát sinh TỪ ĐẦU DỮ LIỆU đến hết X (filter `<=` X), không lọc từ đầu tháng",
-            )
-        # Explicit day: 2025-01-15, 15/1/2025
-        m = re.search(r"(\d{4})-(\d{1,2})-(\d{1,2})", s)
-        if m:
-            d = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-            return out(d, d, "ngày cụ thể")
-        m = re.search(r"(?<!thang )(?<!quy )\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", s)
-        if m:
-            d = dmy(*m.group(1, 2, 3))
-            return out(d, d, "ngày cụ thể")
-
-        # Month / quarter with year: tháng 1/2025, tháng 1 năm 2025, quý 4/2025
-        m = re.search(r"thang\s*(\d{1,2})\s*(?:[/-]|nam)\s*(\d{4})", s)
-        if m:
-            st, en = get_month_bounds(int(m.group(2)), int(m.group(1)))
-            return out(st, en, "cả tháng có ghi năm")
-        m = re.search(r"quy\s*(\d)\s*(?:[/-]|nam)\s*(\d{4})", s)
-        if m:
-            st, en = get_quarter_bounds(int(m.group(2)), int(m.group(1)))
-            return out(st, en, "cả quý có ghi năm")
-
-        # Tết windows (calendar.csv, 23 tháng Chạp -> mùng 10)
-        if re.search(r"\btet\b", s):
-            year = as_of.year
-            m_y = re.search(r"(\d{4})", s)
-            if m_y:
-                year = int(m_y.group(1))
-            elif re.search(r"nam\s*(?:ngoai|truoc|roi)", s):
-                year = as_of.year - 1
-            prefix = "truoc_tet_" if re.search(r"truoc\s*tet", s) else "tet_"
-            key = f"{prefix}{year}"
-            if key in w:
-                return out(w[key][0], w[key][1], f"{key} theo calendar.csv")
-            return {"ok": False, "mention": arg, "error": f"Không có cửa sổ {key} trong calendar.csv"}
-
-        # Relative windows (rulebook §2)
-        m = re.search(r"(\d+)\s*ngay\s*(?:gan\s*(?:nhat|day)|qua|vua\s*qua)", s)
-        if m:
-            n = int(m.group(1))
-            return out(as_of - datetime.timedelta(days=n - 1), as_of, f"{n} ngày gần nhất kể cả hôm nay")
-        relative: List[Tuple[str, str]] = [
-            (r"\b(?:hom|bua)\s*kia\b", "hom_kia"),
-            (r"\b(?:hom|bua)\s*qua\b", "hom_qua"),
-            (r"\b(?:hom|bua)\s*nay\b", "hom_nay"),
-            (r"\btuan\s*nay\b", "tuan_nay"),
-            (r"\btuan\s*(?:truoc|roi|vua\s*roi)\b", "tuan_truoc"),
-            (r"\bthang\s*nay\b", "thang_nay"),
-            (r"\bthang\s*(?:truoc|roi|vua\s*roi)\b", "thang_truoc_ca_thang"),
-            (r"\bquy\s*nay\b", "quy_nay"),
-            (r"\bquy\s*(?:truoc|roi)\b", "quy_truoc"),
-            (r"\bnam\s*nay\b|\btu\s*dau\s*nam\b", "tu_dau_nam"),
-            (r"\bnam\s*(?:ngoai|truoc|roi)\b", "nam_ngoai"),
-        ]
-        for pat, key in relative:
-            if re.search(pat, s):
-                if key == "hom_kia":
-                    d = as_of - datetime.timedelta(days=2)
-                    return out(d, d, "hôm kia")
-                return out(w[key][0], w[key][1], key)
-
-        # Unqualified month / quarter / year / day
-        m = re.search(r"\bthang\s*(\d{1,2})\b", s)
-        if m and 1 <= int(m.group(1)) <= 12:
-            month = int(m.group(1))
-            year = resolve_unqualified_month(as_of, month)
-            st, en = get_month_bounds(year, month)
-            return out(st, en, "tháng không ghi năm -> năm nay nếu không sau hôm nay, ngược lại năm trước")
-        m = re.search(r"\bquy\s*(\d)\b", s)
-        if m and 1 <= int(m.group(1)) <= 4:
-            quarter = int(m.group(1))
-            year = resolve_unqualified_quarter(as_of, quarter)
-            st, en = get_quarter_bounds(year, quarter)
-            return out(st, en, "quý không ghi năm")
-        m = re.search(r"\bnam\s*(\d{4})\b", s)
-        if m:
-            y = int(m.group(1))
-            return out(datetime.date(y, 1, 1), datetime.date(y, 12, 31), "cả năm")
-        m = re.search(r"\b(\d{1,2})[/-](\d{1,2})\b", s)
-        if m:
-            day, month = int(m.group(1)), int(m.group(2))
-            year = as_of.year if (month, day) <= (as_of.month, as_of.day) else as_of.year - 1
-            d = datetime.date(year, month, day)
-            return out(d, d, "ngày không ghi năm")
-
-        return {
-            "ok": False,
-            "mention": arg,
-            "error": "Không phân tích được cụm thời gian; xem BẢNG QUY ĐỔI THỜI GIAN trong prompt.",
-        }
-
     def distinct_values(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
         tname, col, err = self._split_table_col(arg)
         if err:
@@ -509,8 +369,8 @@ class ToolBox:
                 return {"ok": True, "tables": [a, mid, b], "path": [left[0], right[0]]}
         return {"ok": False, "tables": [a, b], "error": "Không tìm thấy cột khoá chung để JOIN 2 bảng này."}
 
-    def describe_table(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
-        tname = arg.replace('"', "").replace("`", "").strip()
+    def describe_table(self, table_id: str) -> Dict[str, Any]:
+        tname = table_id.replace('"', "").replace("`", "").strip()
         tmeta = self.db.tables.get(tname)
         if tmeta is None:
             return {"ok": False, "error": f"Bảng không tồn tại: {tname}. Bảng hợp lệ: {sorted(self.db.tables)}"}
@@ -522,4 +382,321 @@ class ToolBox:
         rel = self.db.conn.execute(f"SELECT * FROM {_q(tname)} LIMIT 3")
         names = [d[0] for d in rel.description]
         samples = [{k: _jsonable(v) for k, v in zip(names, r)} for r in rel.fetchall()]
-        return {"ok": True, "table": tname, "row_count": tmeta.row_count, "columns": cols, "samples": samples}
+        known_keys = [
+            c for c in self._key_cols(tname)
+            if is_unique_key(self.db, tname, c, self._unique_key_cache)
+        ]
+        return {
+            "ok": True,
+            "table": tname,
+            "row_count": tmeta.row_count,
+            "columns": cols,
+            "known_keys": known_keys,
+            "samples": samples,
+        }
+
+    def _resolve_relation(self, ref_id: str) -> str:
+        if not isinstance(ref_id, str) or not ref_id.strip():
+            raise ValueError("ref_id không được để trống")
+        ref_id = ref_id.strip()
+        scoped_refs = self._data_refs.setdefault(self._active_scope, {})
+        if ref_id in scoped_refs:
+            return _q(scoped_refs[ref_id])
+        if ref_id in self.db.tables:
+            return _q(ref_id)
+        raise ValueError(f"ref_id không tồn tại: {ref_id}")
+
+    def _relation_columns(self, relation: str) -> List[str]:
+        cursor = self.db.conn.execute(f"SELECT * FROM {relation} LIMIT 0")
+        return [col[0] for col in cursor.description]
+
+    def _require_columns(self, ref_id: str, columns: List[str]) -> Tuple[str, List[str]]:
+        relation = self._resolve_relation(ref_id)
+        available = self._relation_columns(relation)
+        if not isinstance(columns, list) or not columns:
+            raise ValueError("columns phải là danh sách không rỗng")
+        missing = [c for c in columns if not isinstance(c, str) or c not in available]
+        if missing:
+            raise ValueError(f"Cột không tồn tại trong {ref_id}: {missing}; hợp lệ: {available}")
+        return relation, available
+
+    def _materialize(self, query: str, params: List[Any]) -> Dict[str, Any]:
+        self._internal_ref_count += 1
+        relation_name = f"_tool_ref_{self._internal_ref_count}"
+        self.db.conn.execute(f"CREATE TEMP TABLE {_q(relation_name)} AS {query}", params)
+        refs = self._data_refs.setdefault(self._active_scope, {})
+        count = self._ref_counts.get(self._active_scope, 0) + 1
+        ref_id = f"r{count}"
+        refs[ref_id] = relation_name
+        self._ref_counts[self._active_scope] = count
+        return self._ref_summary(ref_id, relation_name)
+
+    def _ref_summary(self, ref_id: str, relation_name: str) -> Dict[str, Any]:
+        relation = _q(relation_name)
+        cursor = self.db.conn.execute(f"SELECT * FROM {relation} LIMIT {_PREVIEW}")
+        columns = [col[0] for col in cursor.description]
+        rows = [[_jsonable(v) for v in row] for row in cursor.fetchall()]
+        row_count = self.db.conn.execute(f"SELECT COUNT(*) FROM {relation}").fetchone()[0]
+        return {
+            "ok": True,
+            "ref_id": ref_id,
+            "row_count": int(row_count),
+            "columns": columns,
+            "preview": rows,
+        }
+
+    @staticmethod
+    def _nonnegative_int(value: Any, name: str) -> int:
+        if isinstance(value, bool):
+            raise ValueError(f"{name} phải là số nguyên không âm")
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{name} phải là số nguyên không âm") from exc
+        if parsed < 0 or str(value).strip() != str(parsed):
+            raise ValueError(f"{name} phải là số nguyên không âm")
+        return parsed
+
+    def read_document(self, document_id: str) -> Dict[str, Any]:
+        doc_id = document_id.strip()
+        if doc_id.lower() in ("readme", "readme.md"):
+            text = self.db.readme_text
+            if not text:
+                return {"ok": False, "error": "README của cửa hàng không có nội dung"}
+            return {"ok": True, "document_id": "readme", "content": text}
+        if self.rules is None:
+            return {"ok": False, "error": "Rulebook không khả dụng"}
+        if doc_id.lower() in ("rulebook", "rulebook.md"):
+            ids = range(len(self.rules.units))
+        else:
+            section = doc_id.split(":", 1)[-1].split("#", 1)[-1].strip().lower()
+            if not section:
+                return {"ok": False, "error": f"document_id không hợp lệ: {doc_id}"}
+            units = [
+                unit for unit in self.rules.units
+                if (
+                    unit.section.lstrip("# ").split(".", 1)[0].strip() == section
+                    or section in (unit.section + " " + unit.subsection).lower()
+                )
+            ]
+            if not units:
+                return {"ok": False, "error": f"Không tìm thấy mục rulebook: {section}"}
+            ids = [unit.uid for unit in units]
+        return {"ok": True, "document_id": doc_id, "content": self.rules.render(ids)}
+
+    def preview_rows(self, ref_id: str, offset: int, limit: int) -> Dict[str, Any]:
+        offset = self._nonnegative_int(offset, "offset")
+        limit = self._nonnegative_int(limit, "limit")
+        relation = self._resolve_relation(ref_id)
+        cursor = self.db.conn.execute(
+            f"SELECT * FROM {relation} LIMIT ? OFFSET ?",
+            [limit, offset],
+        )
+        columns = [col[0] for col in cursor.description]
+        rows = [[_jsonable(v) for v in row] for row in cursor.fetchall()]
+        return {"ok": True, "ref_id": ref_id, "columns": columns, "rows": rows, "offset": offset}
+
+    def search_values(self, ref_id: str, column: str, text: str, limit: int) -> Dict[str, Any]:
+        relation, available = self._require_columns(ref_id, [column])
+        limit = self._nonnegative_int(limit, "limit")
+        if not isinstance(text, str):
+            raise ValueError("text phải là chuỗi")
+        rows = self.db.conn.execute(
+            f"SELECT {_q(column)}, COUNT(*) AS frequency FROM {relation} "
+            f"WHERE contains(lower(CAST({_q(column)} AS VARCHAR)), lower(?)) "
+            f"GROUP BY 1 ORDER BY frequency DESC, 1 LIMIT ?",
+            [text, limit],
+        ).fetchall()
+        return {
+            "ok": True,
+            "ref_id": ref_id,
+            "column": column,
+            "matches": [{"value": _jsonable(value), "frequency": int(n)} for value, n in rows],
+            "available_columns": available,
+        }
+
+    def filter_rows(self, ref_id: str, column: str, operator: str, value: Any) -> Dict[str, Any]:
+        relation, _ = self._require_columns(ref_id, [column])
+        operators = {
+            "=": "=",
+            "==": "=",
+            "!=": "!=",
+            ">": ">",
+            ">=": ">=",
+            "<": "<",
+            "<=": "<=",
+        }
+        sql_operator = operators.get(operator)
+        if sql_operator is None:
+            raise ValueError(f"operator không hỗ trợ: {operator}; hợp lệ: {sorted(operators)}")
+        return self._materialize(
+            f"SELECT * FROM {relation} WHERE {_q(column)} {sql_operator} ?",
+            [value],
+        )
+
+    def filter_range(self, ref_id: str, column: str, start: Any, end: Any) -> Dict[str, Any]:
+        relation, _ = self._require_columns(ref_id, [column])
+        return self._materialize(
+            f"SELECT * FROM {relation} WHERE {_q(column)} >= ? AND {_q(column)} <= ?",
+            [start, end],
+        )
+
+    def select_columns(self, ref_id: str, columns: List[str]) -> Dict[str, Any]:
+        relation, _ = self._require_columns(ref_id, columns)
+        selected = ", ".join(_q(column) for column in columns)
+        return self._materialize(f"SELECT {selected} FROM {relation}", [])
+
+    def distinct_rows(self, ref_id: str, columns: List[str]) -> Dict[str, Any]:
+        relation, _ = self._require_columns(ref_id, columns)
+        selected = ", ".join(_q(column) for column in columns)
+        return self._materialize(f"SELECT DISTINCT {selected} FROM {relation}", [])
+
+    def _filter_by_keys(
+        self,
+        ref_id: str,
+        columns: List[str],
+        keys_ref_id: str,
+        negate: bool,
+    ) -> Dict[str, Any]:
+        relation, _ = self._require_columns(ref_id, columns)
+        keys_relation, _ = self._require_columns(keys_ref_id, columns)
+        comparisons = " AND ".join(
+            f"k.{_q(column)} = source.{_q(column)}" for column in columns
+        )
+        predicate = "NOT EXISTS" if negate else "EXISTS"
+        return self._materialize(
+            f"SELECT source.* FROM {relation} AS source WHERE {predicate} "
+            f"(SELECT 1 FROM {keys_relation} AS k WHERE {comparisons})",
+            [],
+        )
+
+    def filter_in(self, ref_id: str, columns: List[str], keys_ref_id: str) -> Dict[str, Any]:
+        return self._filter_by_keys(ref_id, columns, keys_ref_id, negate=False)
+
+    def filter_not_in(self, ref_id: str, columns: List[str], keys_ref_id: str) -> Dict[str, Any]:
+        return self._filter_by_keys(ref_id, columns, keys_ref_id, negate=True)
+
+    def aggregate(
+        self,
+        ref_id: str,
+        group_columns: List[str],
+        value_column: str,
+        function: str,
+    ) -> Dict[str, Any]:
+        relation, available = self._require_columns(ref_id, [value_column])
+        if not isinstance(group_columns, list):
+            raise ValueError("group_columns phải là danh sách")
+        missing = [c for c in group_columns if c not in available]
+        if missing:
+            raise ValueError(f"Cột nhóm không tồn tại trong {ref_id}: {missing}; hợp lệ: {available}")
+        functions = {
+            "sum": "SUM",
+            "avg": "AVG",
+            "min": "MIN",
+            "max": "MAX",
+            "count": "COUNT",
+        }
+        agg = functions.get(function)
+        if agg is None and function != "count_distinct":
+            raise ValueError(f"function không hỗ trợ: {function}; hợp lệ: {sorted(functions)}")
+        group_sql = ", ".join(_q(c) for c in group_columns)
+        select_parts = [_q(c) for c in group_columns]
+        if function == "count_distinct":
+            value_expr = f"COUNT(DISTINCT {_q(value_column)})"
+        else:
+            value_expr = f"{agg}({_q(value_column)})"
+        output_column = f"{function}_{value_column}"
+        select_parts.append(f"{value_expr} AS {_q(output_column)}")
+        query = f"SELECT {', '.join(select_parts)} FROM {relation}"
+        if group_sql:
+            query += f" GROUP BY {group_sql}"
+        return self._materialize(query, [])
+
+    def count_rows(self, ref_id: str, group_columns: List[str]) -> Dict[str, Any]:
+        relation = self._resolve_relation(ref_id)
+        available = self._relation_columns(relation)
+        if not isinstance(group_columns, list):
+            raise ValueError("group_columns phải là danh sách")
+        missing = [c for c in group_columns if c not in available]
+        if missing:
+            raise ValueError(f"Cột nhóm không tồn tại trong {ref_id}: {missing}; hợp lệ: {available}")
+        group_sql = ", ".join(_q(c) for c in group_columns)
+        select_parts = [*(_q(c) for c in group_columns), 'COUNT(*) AS "count"']
+        query = f"SELECT {', '.join(select_parts)} FROM {relation}"
+        if group_sql:
+            query += f" GROUP BY {group_sql}"
+        return self._materialize(query, [])
+
+    def _compile_expression(self, expression: str, available: List[str]) -> str:
+        try:
+            tree = ast.parse(expression, mode="eval")
+        except SyntaxError as exc:
+            raise ValueError(f"expression không hợp lệ: {exc.msg}") from exc
+
+        binary_ops = {
+            ast.Add: "+",
+            ast.Sub: "-",
+            ast.Mult: "*",
+            ast.Div: "/",
+            ast.FloorDiv: "//",
+            ast.Mod: "%",
+        }
+
+        def render(node: ast.AST) -> str:
+            if isinstance(node, ast.Name):
+                if node.id not in available:
+                    raise ValueError(f"Cột trong expression không tồn tại: {node.id}")
+                return _q(node.id)
+            if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+                return str(node.value)
+            if isinstance(node, ast.BinOp) and type(node.op) in binary_ops:
+                return f"({render(node.left)} {binary_ops[type(node.op)]} {render(node.right)})"
+            if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+                op = "+" if isinstance(node.op, ast.UAdd) else "-"
+                return f"({op}{render(node.operand)})"
+            raise ValueError("expression chỉ hỗ trợ tên cột, số và phép toán + - * / // %")
+
+        return render(tree.body)
+
+    def derive_column(self, ref_id: str, new_column: str, expression: str) -> Dict[str, Any]:
+        relation = self._resolve_relation(ref_id)
+        available = self._relation_columns(relation)
+        if not isinstance(new_column, str) or not new_column.strip():
+            raise ValueError("new_column không được để trống")
+        if new_column in available:
+            raise ValueError(f"Cột đã tồn tại: {new_column}")
+        if not isinstance(expression, str):
+            raise ValueError("expression phải là chuỗi")
+        expr_sql = self._compile_expression(expression, available)
+        return self._materialize(
+            f"SELECT *, {expr_sql} AS {_q(new_column)} FROM {relation}",
+            [],
+        )
+
+    def sort_rows(self, ref_id: str, sort_keys: List[str]) -> Dict[str, Any]:
+        relation = self._resolve_relation(ref_id)
+        available = self._relation_columns(relation)
+        if not isinstance(sort_keys, list) or not sort_keys:
+            raise ValueError("sort_keys phải là danh sách không rỗng")
+        order_parts = []
+        for key in sort_keys:
+            if not isinstance(key, str):
+                raise ValueError("sort_keys chỉ nhận chuỗi dạng 'column' hoặc '-column'")
+            descending = key.startswith("-")
+            column = key[1:] if descending else key
+            if column not in available:
+                raise ValueError(f"Cột sắp xếp không tồn tại: {column}; hợp lệ: {available}")
+            order_parts.append(f"{_q(column)} {'DESC' if descending else 'ASC'} NULLS LAST")
+        return self._materialize(
+            f"SELECT * FROM {relation} ORDER BY {', '.join(order_parts)}",
+            [],
+        )
+
+    def slice_rows(self, ref_id: str, offset: int, limit: int) -> Dict[str, Any]:
+        offset = self._nonnegative_int(offset, "offset")
+        limit = self._nonnegative_int(limit, "limit")
+        relation = self._resolve_relation(ref_id)
+        return self._materialize(
+            f"SELECT * FROM {relation} ORDER BY rowid LIMIT ? OFFSET ?",
+            [limit, offset],
+        )
