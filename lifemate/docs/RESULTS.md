@@ -84,7 +84,7 @@ v3 vẫn có **282 trên 634 mẫu (45%) gọi 34 tool mới**. Hai mẫu gọi 
 **Kết luận:** model đọc schema là chọn đúng tool và tham số, ví dụ cho tool mới không phải nút thắt trên 5 app này. Giới hạn: 5 app đơn giản (khóa, danh sách, đặt chỗ), còn 34 tool public thuộc app khác (công thức nấu ăn, tủ đồ, cổ phiếu, vé sự kiện, dịch...) có thể nhiều tham số văn bản tự do hơn; sai số ±3 điểm với 144 mẫu; đo bằng transcript chuẩn nên không phản ánh ASR. Điểm này cao hơn bench 300 mẫu (51) vì mẫu `unseen_apps` ngắn và rõ hơn.
 
 Phần chênh giữa bench (51) và public (40) chưa giải thích được bằng tool mới. Hai nguồn còn lại: ASR trên âm thanh public (so train, từ ngoài kho từ của train chiếm 2,71% đầu ra ASR public so với 1,23% trên clip train chưa nghe; phần lớn là từ vựng app mới như "bãi", "bột", "salad", nên chưa chứng tỏ ASR hỏng nặng) và độ khó riêng của 34 tool.
-Độ nhạy ASR đo được: mỗi điểm WER ≈ 0,66 điểm đầu-cuối (WER 28,7% → 8,6% giúp +13,3).
+Độ nhạy ASR đo trên 64 mẫu **train** mà ASR fine-tune chưa nghe (nhãn là `audio_text` của train, không dùng nhãn public): mỗi điểm WER ≈ 0,66 điểm đầu-cuối (WER 28,7% → 8,6% giúp +13,3). **WER thật trên public chưa biết** vì public không có chữ đúng; áp độ nhạy này cho public là giả định (public có độ khó ASR giống clip train chưa nghe), chưa kiểm chứng được. Tỉ lệ từ ngoài kho từ chỉ là chỉ báo về từ vựng lạ, không phải WER.
 
 ## Phân tích lỗi của cấu hình tốt nhất (bench, Qwen3.5-4B, trước bộ lọc)
 
