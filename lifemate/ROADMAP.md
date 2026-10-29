@@ -158,7 +158,7 @@ Mỗi thay đổi: giả thuyết → chạy dev + app ẩn → chấm → đọ
 - [x] **[Claude]** Bộ lọc tham số tùy chọn (`src/optfilter.py`, `--opt-filter 0.2`): bỏ tham số mà đáp án hiếm khi truyền, +4,9 điểm trên 300 mẫu train (đo ở pipeline Kaggle)
 - [x] **[Claude]** Prompt tiếng Anh + bảng ngày 23 dòng có nhãn tuần + gợi ý ngày (`src/prompts.py`, `src/dates.py`); `ask_missing_info` không còn kết thúc mẫu; guard chống lặp (`--guards`)
 - [ ] **[Claude]** Đo lại cấu hình mới trên vLLM với `dev` và `unseen_apps` (chưa có số liệu trên pipeline này)
-- [ ] **[Claude]** Ví dụ cho 34 tool mới của public (xem [docs/RESULTS.md](docs/RESULTS.md), mục "Việc nên làm tiếp")
+- [ ] **[Claude]** Ví dụ cho 34 tool mới của public: hạ ưu tiên, đo trên `unseen_apps` cho thấy tool mới chỉ mất 0,83 điểm (xem [docs/RESULTS.md](docs/RESULTS.md))
 - [ ] **[Claude]** Dữ liệu fine-tune từ train (sinh `tool_results` thật bằng `ToolEnv`)
 - [ ] **[Claude]** Dữ liệu tổng hợp cho app chưa có trong train (dịch vụ ngoài chỉ dùng lúc phát triển)
 - [ ] **[Claude]** Fine-tune LoRA cho LLM (thuê card lớn hơn nếu cần)

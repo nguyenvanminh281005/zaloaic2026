@@ -63,6 +63,29 @@ Bài nộp không có đáp án nên chỉ có số liệu hành vi (đếm trê
 
 v3 vẫn có **282 trên 634 mẫu (45%) gọi 34 tool mới**. Hai mẫu gọi tool không cài (`public_0087`, `public_0424`) giờ dừng sau 2 bước thay vì bị từ chối 8 lần; `public_0221`, `public_0213` và `public_0665` thoát vòng lặp. Điểm thật là 40.36 (+0,63): hành vi sửa nhiều (22% mẫu đổi) nhưng điểm gần như không đổi, tức phần lớn thay đổi hoặc trung tính, hoặc đúng và sai bù nhau. Số "dùng đúng ngày gợi ý" chỉ là chỉ báo (gợi ý đúng 8/9 và 22/26 trên nhãn train).
 
+## Tool mới có đắt không? (đo trên `unseen_apps`, 29/10)
+
+144 mẫu `unseen_apps` (5 app: door_lock, medication, bike_rental, library, podcast_radio; 15 tool, 233 call đáp án), transcript chuẩn, cấu hình v4. Hai kho ví dụ và thống kê bộ lọc:
+
+- **A, tool mới:** bỏ 144 mẫu này và 51 mẫu khác chỉ dùng 5 app đó trong history (kiểm tra: 0 mẫu trong kho chạm 5 app, 0 ví dụ lấy ra chạm 5 app, bộ lọc không có thống kê cho tool nào), giống 34 tool mới trên public.
+- **B, tool đã thấy:** mọi mẫu train khác, trừ chính mẫu đang chạy (bộ lọc tính cả call của chính mẫu: lệch rất nhỏ).
+
+| | Điểm | Hash đúng |
+|---|---|---|
+| B, tool đã thấy | 59.67 | 70.1% |
+| A, tool mới | 58.84 | 68.1% |
+| A − B | **−0,83**, khoảng tin cậy [−5,71, +4,17] | |
+
+- 15 mẫu tốt hơn khi có ví dụ, 12 mẫu tốt hơn khi không, 117 mẫu bằng nhau.
+- Mẫu chỉ dùng tool mới (63 mẫu): 75,4 so với 74,4. Mẫu trộn tool mới và cũ (81 mẫu): 47,4 so với 46,7.
+- Chọn đúng tên tool mà không cần ví dụ: 226/233 call đáp án (97%) ở A, 225/233 ở B.
+- Mẫu có 4 call đáp án trở lên lệch nhiều nhất (42,1 so với 48,6, n = 27); các nhóm còn lại gần như bằng nhau.
+
+**Kết luận:** model đọc schema là chọn đúng tool và tham số, ví dụ cho tool mới không phải nút thắt trên 5 app này. Giới hạn: 5 app đơn giản (khóa, danh sách, đặt chỗ), còn 34 tool public thuộc app khác (công thức nấu ăn, tủ đồ, cổ phiếu, vé sự kiện, dịch...) có thể nhiều tham số văn bản tự do hơn; sai số ±3 điểm với 144 mẫu; đo bằng transcript chuẩn nên không phản ánh ASR. Điểm này cao hơn bench 300 mẫu (51) vì mẫu `unseen_apps` ngắn và rõ hơn.
+
+Phần chênh giữa bench (51) và public (40) chưa giải thích được bằng tool mới. Hai nguồn còn lại: ASR trên âm thanh public (so train, từ ngoài kho từ của train chiếm 2,71% đầu ra ASR public so với 1,23% trên clip train chưa nghe; phần lớn là từ vựng app mới như "bãi", "bột", "salad", nên chưa chứng tỏ ASR hỏng nặng) và độ khó riêng của 34 tool.
+Độ nhạy ASR đo được: mỗi điểm WER ≈ 0,66 điểm đầu-cuối (WER 28,7% → 8,6% giúp +13,3).
+
 ## Phân tích lỗi của cấu hình tốt nhất (bench, Qwen3.5-4B, trước bộ lọc)
 
 160,2 trên 300 điểm bị mất. Tỉ lệ điểm mất theo nhóm:
@@ -89,7 +112,7 @@ Mục 1–3 đã có guard và gợi ý ngày trong `src/agent.py` và `src/date
 
 ## Việc nên làm tiếp
 
-1. **Ví dụ cho 34 tool mới** (45% mẫu public): sinh bằng LLM ngoài từ catalog + mã simulator (được phép lúc phát triển, **không** dùng câu hay trạng thái của public/private), lọc bằng `ToolEnv`, thêm vào kho BM25. Kiểm chứng trước bằng cách giả vờ 5 app train là chưa thấy (`splits/unseen_apps.txt`). Nên hỏi BTC xem việc dùng catalog public để sinh dữ liệu có ổn không.
+1. **Ví dụ cho 34 tool mới** (45% mẫu public): **hạ ưu tiên.** Đã kiểm chứng bằng cách giả vờ 5 app train là chưa thấy: không có ví dụ chỉ mất 0,83 điểm (xem mục trên). Chỉ cân nhắc lại nếu có bằng chứng 34 tool public khó hơn, vì sinh dữ liệu từ catalog public còn nằm vùng xám cần hỏi BTC.
 2. **Hỏi lại đúng lúc** (nhóm 3 ở phân tích lỗi): hiện kết quả tool trong ví dụ BM25 để model thấy "ra 2 kết quả thì hỏi"; thử K=5; hoặc dữ liệu hỏi lại kiểu AskToAct (xóa tham số khỏi yêu cầu đầy đủ) rồi LoRA.
 3. **Giờ suy ra** ("trước 45 phút", "muộn nửa tiếng"): công cụ cộng trừ giờ nội bộ trong vòng lặp, không ghi vào bài nộp.
 4. **Điều kiện, ngoại lệ:** thử cho model suy nghĩ chỉ ở câu có "nếu", "trừ", "riêng", "còn không".
