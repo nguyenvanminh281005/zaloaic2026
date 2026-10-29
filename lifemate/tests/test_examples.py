@@ -4,6 +4,7 @@ import pytest
 
 from src.data import DEFAULT_ROOT, gold_transcripts, load_samples, read_ids
 from src.examples import ExampleBank, format_call, format_examples
+from src.prompts import format_shots
 from src.tools import installed_tool_names
 
 HAS_DATA = (DEFAULT_ROOT / "train" / "train.jsonl").is_file()
@@ -30,3 +31,6 @@ def test_retrieval_respects_installed_tools_and_never_returns_the_sample() -> No
     probe = {**target, "id": "probe"}
     assert bank.top_k(probe, gold_transcripts([probe]), 1)[0]["id"] == target["id"]
     assert format_examples([target]).count("→") == 1
+    # the English prompt shows every gold call on its own line plus a closing "→ done."
+    shots = format_shots([target])
+    assert shots.count("→") == len(target["label"]["tool_calls"]) + 1 and f'User: "{target["audio_text"]}"' in shots

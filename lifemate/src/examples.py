@@ -68,7 +68,7 @@ def format_call(call: Dict[str, Any]) -> str:
 
 
 def format_examples(examples: Sequence[Dict[str, Any]]) -> str:
-    """Few-shot block for the system prompt."""
+    """Few-shot block for the Vietnamese system prompt (the English prompt uses src.prompts.format_shots)."""
     if not examples:
         return ""
     lines = ["Ví dụ các yêu cầu tương tự đã xử lý đúng (ID chỉ là minh hoạ, luôn lấy ID thật từ kết quả tool):"]
