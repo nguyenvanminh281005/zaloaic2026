@@ -86,6 +86,37 @@ v3 vẫn có **282 trên 634 mẫu (45%) gọi 34 tool mới**. Hai mẫu gọi 
 Phần chênh giữa bench (51) và public (40) chưa giải thích được bằng tool mới. Hai nguồn còn lại: ASR trên âm thanh public (so train, từ ngoài kho từ của train chiếm 2,71% đầu ra ASR public so với 1,23% trên clip train chưa nghe; phần lớn là từ vựng app mới như "bãi", "bột", "salad", nên chưa chứng tỏ ASR hỏng nặng) và độ khó riêng của 34 tool.
 Độ nhạy ASR đo trên 64 mẫu **train** mà ASR fine-tune chưa nghe (nhãn là `audio_text` của train, không dùng nhãn public): mỗi điểm WER ≈ 0,66 điểm đầu-cuối (WER 28,7% → 8,6% giúp +13,3). **WER thật trên public chưa biết** vì public không có chữ đúng; áp độ nhạy này cho public là giả định (public có độ khó ASR giống clip train chưa nghe), chưa kiểm chứng được. Tỉ lệ từ ngoài kho từ chỉ là chỉ báo về từ vựng lạ, không phải WER.
 
+## Chẩn đoán lại với v4 (29/10)
+
+**Bench 300 mẫu, transcript chuẩn, 51,21 (mất 146,4 trên 300 điểm):**
+
+| Nhóm | Mẫu | % điểm mất | Dạng lỗi chính |
+|---|---|---|---|
+| Đúng tool ghi, sai tham số | 28 | 19% | giờ suy ra ("đón trước nửa tiếng", `reminders.create.time` 5, `calendar.create_event.end` 4, `tasks.add.due` 3), ID chọn sai (`bike_id`) |
+| Đáp án hỏi lại, model làm luôn | 28 | 19% | tự bịa số tiền, chọn bừa một người trong danh bạ |
+| Thừa call ghi | 24 | 16% | ngoại lệ "trừ", "riêng": làm cả phần bị loại |
+| Đúng trạng thái nhưng không call nào khớp (M = 0 nên 0 điểm) | 19 | 13% | một tham số lệch: bỏ `location`, 300 đô thành 300000, chọn sai email, thừa `time`, `contacts.search` có query |
+| Thiếu call ghi | 12 | 8% | điều kiện nhiều bước "nếu vàng trên X thì nhắc, không thì chuyển": dừng sau bước đọc |
+| Đúng trạng thái, lệch call đọc hoặc ghi nhẹ | 49 | 12% | |
+| Sai tool ghi | 7 | 5% | |
+| Đáp án rỗng nhưng model vẫn làm | 7 | 5% | |
+
+Mẫu có đáp án hỏi lại (43) đạt 24,3 so với 55,7 của mẫu còn lại. Mẫu điều kiện (16) đạt 52,5, ngang trung bình. 30 mẫu có cụm dời giờ ("trước", "muộn", "nửa tiếng"...) đạt 44,0 so với 52,0 và mất 16,8 điểm (11% tổng mất). Tham số thừa còn sót: `calendar.list_events.date_from/date_to` (6 lần), `contacts.search.query` (7), `food_delivery.order_history.limit` (4). Quy ước đáp án chưa được mã hoá: trong 9 trên 9 mẫu train có `email.create_draft`, `contacts.search` gọi không kèm query.
+
+**Public v4 (40,36), dò không dùng nhãn bằng cách phát lại các call đã nộp qua `ToolEnv` (`baseline/public_probe.py`):**
+
+| | Bench (chuẩn) | 64 mẫu sạch qua ASR | Public |
+|---|---|---|---|
+| Lời gọi tra cứu rỗng mỗi mẫu | 0,09 | 0,09 | **0,31** |
+| Mẫu có ít nhất một tra cứu rỗng | 8,0% | 7,8% | **16,2%** |
+| `contacts.search` rỗng | 4/60 | | 36/142 (25%) |
+
+- Rỗng ở tool cũ 3,5% → 7,0% số call, ở tool mới 18,9% (117/620; nhiều nhất `public_transit.next_departures`, `grocery.search`, `train_bus_tickets.search`, `event_tickets.search`, `stocks.get_quote`).
+- Nguyên nhân quan sát được: tên riêng nghe sai ("Sử Dũng", "Phincompác", "Mê Chì", "thếp đại Hưng", "hộ sách") rồi model đoán (mã cổ phiếu HDX, HST, VHM; 4 chuyến bay SGN/HAN/Đà Nẵng); model tự thêm họ hoặc vai trò vào query ("Lê Minh", "Bác Mai", "Minh đồng nghiệp") rồi thử lại tên ngắn. Mỗi call rỗng đã chạy đều tính vào U.
+- ID bịa chỉ 7 trên 632 (1,1%), không có call nào bị tool trả lỗi: không phải nút thắt.
+- ASR public không có dấu hiệu hỏng: 0 transcript rỗng, 0 vòng lặp, độ dài giống train (trung vị 23 so với 22 từ). WER thật vẫn chưa biết.
+- 289 trên 634 mẫu (46%) dùng tool mới; 11 mẫu chạm 8 bước, 27 dừng vì kẹt, `ask` 4,9% so với 14% ở train.
+
 ## Phân tích lỗi của cấu hình tốt nhất (bench, Qwen3.5-4B, trước bộ lọc)
 
 160,2 trên 300 điểm bị mất. Tỉ lệ điểm mất theo nhóm:
