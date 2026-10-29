@@ -32,8 +32,8 @@ PYTHONPATH=. .venv/Scripts/python scripts/make_splits.py
 # 3. Score a submission on train, optionally on a subset
 PYTHONPATH=. .venv/Scripts/python scripts/evaluate.py --pred outputs/dev/submission.jsonl --ids splits/dev.txt
 
-# 4. Run the agent (MockLLM replays gold: pipeline check, must score 100) and score it
-PYTHONPATH=. .venv/Scripts/python scripts/predict.py --ids splits/dev.txt --llm mock --out outputs/dev_mock/submission.jsonl
+# 4. Run the agent (MockLLM replays gold: pipeline check, scores 100 with the filter and repeat blocking off) and score it
+PYTHONPATH=. .venv/Scripts/python scripts/predict.py --ids splits/dev.txt --llm mock --opt-filter 0 --no-block-repeats --out outputs/dev_mock/submission.jsonl
 PYTHONPATH=. .venv/Scripts/python scripts/evaluate.py --pred outputs/dev_mock/submission.jsonl --ids splits/dev.txt
 
 # 5. Organisers' schema check of a submission (run from data/lifemate)
@@ -41,6 +41,21 @@ PYTHONUTF8=1 PYTHONPATH=public_test python -m zaic_tools --split public_test --r
 ```
 
 On Windows set `PYTHONUTF8=1` when printing Vietnamese to the console.
+
+## Agent options (v3)
+
+`scripts/predict.py` defaults to the measured setup; each piece can be switched off to compare:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--prompt en\|vi` | `en` | English rules, 23-row date table with week labels, date hints computed from the request (`src/prompts.py`, `src/dates.py`); `vi` is the original Vietnamese prompt |
+| `--opt-filter T` | `0.2` | drop optional arguments that gold passes in fewer than `T` of a tool's calls (`src/optfilter.py`); `0` = off |
+| `--guards` / `--no-guards` | on | send a plain-text question back once (the LLM must call `sys.ask_missing_info`), list the tools when a missing one is called, hint on empty look-ups, stop after two dead steps |
+| `--block-repeats` / `--no-block-repeats` | on | skip any exact repeat of an executed call (off: only reads since the last write) |
+| `--ask-ends-run` | off | `sys.ask_missing_info` ends the sample; by default the LLM goes on with the other parts of the request |
+| `--bank-ids all` | `splits/train_fit.txt` | the examples and the filter statistics come from every train sample; use it for public/private runs, never when scoring on train |
+
+Measurements, failure analysis and next steps: [docs/RESULTS.md](docs/RESULTS.md). The HTML reports in `docs/` explain the algorithm (`report.html`) and the task from scratch (`bai_toan.html`).
 
 ## GPU machine (Vast.ai)
 

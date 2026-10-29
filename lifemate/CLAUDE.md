@@ -27,12 +27,13 @@ Audio tiếng Việt (yêu cầu cuối + các lượt user trong history) + con
 - Repo `nguyenvanminh281005/zaloaic2026`: `datamate/` (track khác), `lifemate/` (track này), `data/` bị git-ignore.
 - Dữ liệu: `../data/lifemate/{train,public_test}` tính từ `lifemate/`. Mỗi split có `zaic_tools` riêng, một process chỉ import được một bản (`src/data.py: import_zaic_tools`).
 - `splits/`: `train_fit` 1.101 · `dev` 300 · `unseen_apps` 144 (door_lock, medication, bike_rental, library, podcast_radio — không đưa vào train).
+- Agent v3 (29/10): `src/prompts.py` (prompt tiếng Anh, ví dụ truy hồi), `src/dates.py` (bảng ngày + gợi ý ngày), `src/optfilter.py` (bỏ tham số tùy chọn hiếm), `src/agent.py` (guard, `ask_missing_info` không kết thúc mẫu). Mỗi phần có cờ trong `predict.py` (xem README); prompt tiếng Việt cũ là `--prompt vi`. Số đo và việc tiếp theo: `docs/RESULTS.md`. Chạy public/private với `--bank-ids all`.
 
 ## Lệnh (chạy trong `lifemate/`)
 
 ```bash
 PYTHONPATH=. .venv/Scripts/python -m pytest -q
-PYTHONPATH=. .venv/Scripts/python scripts/predict.py --ids splits/dev.txt --llm mock --out outputs/dev_mock/submission.jsonl  # tự chạy --validate
+PYTHONPATH=. .venv/Scripts/python scripts/predict.py --ids splits/dev.txt --llm mock --opt-filter 0 --no-block-repeats --out outputs/dev_mock/submission.jsonl  # tự chạy --validate; mock phải ra 100 (bộ lọc và chặn lặp bật mặc định sẽ làm mock xuống ~96)
 PYTHONPATH=. .venv/Scripts/python scripts/evaluate.py --pred <submission.jsonl> --ids splits/dev.txt
 # kiểm tra schema theo BTC, chạy trong ../data/lifemate:
 PYTHONUTF8=1 PYTHONPATH=public_test ../../lifemate/.venv/Scripts/python -m zaic_tools --split public_test --root . --validate <file>

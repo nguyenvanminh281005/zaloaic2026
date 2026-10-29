@@ -5,7 +5,7 @@
 > Kế hoạch trực quan: https://claude.ai/artifact/PsR3c7swuKb4sYhbvJMmJp
 > Ghi chú cho Claude Code: [CLAUDE.md](CLAUDE.md)
 
-**Đang làm:** Bước 4 · Buổi thuê Vast đầu tiên (27/10, RTX 3090 Đài Loan) — v1 nộp public được **23,62** (M1 xong sớm); PhoWhisper fine-tune cho WER 9,3% và dev50 44,55, public v2 **36,98**. Tiếp theo (Bước 5): đo trên `unseen_apps`, LoRA cho LLM, dữ liệu tổng hợp cho app mới.
+**Đang làm:** Bước 5 · Cải tiến có đo lường (29/10). Tân đo thêm trên Kaggle (HF, T4): Qwen3.5-4B + 3 ví dụ BM25 + bộ lọc tham số tùy chọn đạt 51,52 trên 300 mẫu train ngẫu nhiên, public v3 **39,73** (v2: 36,98). Đã port vào `src/` (prompt tiếng Anh, bảng ngày, bộ lọc, guard); **việc đầu tiên: chạy `predict.py` mới trên vLLM để đo lại trên `dev`** và đối chiếu [docs/RESULTS.md](docs/RESULTS.md). Sau đó: ví dụ cho 34 tool mới (45% mẫu public), hỏi lại đúng lúc, Docker.
 
 > Quy ước git: mọi thay đổi chỉ nằm trong `lifemate/` (kể cả `lifemate/.gitignore`), không sửa file ở gốc repo hay `datamate/`, để không xung đột với nhóm DataMate.
 
@@ -154,7 +154,11 @@ Chọn máy: **RTX 4090 hoặc 3090 24 GB**, **Max CUDA ≥ 13.0**, ổ **≥ 80
 
 Mỗi thay đổi: giả thuyết → chạy dev + app ẩn → chấm → đọc 20–30 mẫu sai → giữ nếu điểm dev tăng.
 
-- [ ] **[Claude]** Phân tích lỗi theo nhóm: ASR sai · chọn sai tool · sai tham số · thiếu bước đọc · nhầm 3 nhánh
+- [x] **[Claude]** Phân tích lỗi theo nhóm: ASR sai · chọn sai tool · sai tham số · thiếu bước đọc · nhầm 3 nhánh (29/10, trên 300 mẫu train và trên bài nộp public; kết quả ở [docs/RESULTS.md](docs/RESULTS.md))
+- [x] **[Claude]** Bộ lọc tham số tùy chọn (`src/optfilter.py`, `--opt-filter 0.2`): bỏ tham số mà đáp án hiếm khi truyền, +4,9 điểm trên 300 mẫu train (đo ở pipeline Kaggle)
+- [x] **[Claude]** Prompt tiếng Anh + bảng ngày 23 dòng có nhãn tuần + gợi ý ngày (`src/prompts.py`, `src/dates.py`); `ask_missing_info` không còn kết thúc mẫu; guard chống lặp (`--guards`)
+- [ ] **[Claude]** Đo lại cấu hình mới trên vLLM với `dev` và `unseen_apps` (chưa có số liệu trên pipeline này)
+- [ ] **[Claude]** Ví dụ cho 34 tool mới của public (xem [docs/RESULTS.md](docs/RESULTS.md), mục "Việc nên làm tiếp")
 - [ ] **[Claude]** Dữ liệu fine-tune từ train (sinh `tool_results` thật bằng `ToolEnv`)
 - [ ] **[Claude]** Dữ liệu tổng hợp cho app chưa có trong train (dịch vụ ngoài chỉ dùng lúc phát triển)
 - [ ] **[Claude]** Fine-tune LoRA cho LLM (thuê card lớn hơn nếu cần)
@@ -214,6 +218,8 @@ Mỗi thay đổi: giả thuyết → chạy dev + app ẩn → chấm → đọ
 | 27/10 | v1 public | `outputs/public_v1/submission.jsonl` (sha256 f3b35ad4…), nộp 17:32 | | **23,62** | 4,4 s (p95 8,8 s, max 26,8 s) | **M1 xong**: 634 dòng, 0 lỗi schema, 54 mẫu rỗng |
 | 27/10 | v2 | ASR = PhoWhisper-medium **fine-tune** trên 4.094 clip `train_fit` + `unseen_apps` (3 epoch, lr 1e-5, 33 phút trên 3090; `scripts/finetune_asr.py`), LLM giữ nguyên v1 | **44,55** (dev50) | | 4,8 s (p95 7,5 s) | WER dev **28,1% → 9,3%**; gần trần 46,85 của transcript gốc → nút thắt chuyển sang LLM |
 | 27/10 | v2 public | `outputs/public_v2/submission.jsonl` (sha256 f7a71198…), nộp 19:55 | | **36,98** | 4,5 s (p95 9,1 s, max 18,4 s) | +13,4 so với v1; thấp hơn dev50 (44,55) — public có ~34 tool không có trong train, few-shot không phủ được |
+| 29/10 | v3 (Kaggle) | Qwen3.5-4B + 3 ví dụ BM25 (cả 1.545 mẫu train khi nộp) + bộ lọc tham số tùy chọn 0.2 + bảng ngày 23 dòng có nhãn tuần + ASR fine-tune; prompt tiếng Anh | 51,0 (300 mẫu train ngẫu nhiên, transcript chuẩn, **không phải dev**) | **39,73** | ~30 s trên T4, HF | 45% mẫu public dùng tool mới; 81 mẫu hỏi bằng chữ thay vì `ask_missing_info`, 19 mẫu chạm 8 bước. Chi tiết: [docs/RESULTS.md](docs/RESULTS.md) |
+| 29/10 | v4 (code trong `src/`) | v3 + gợi ý ngày tính bằng mã + guard (nhắc một lần khi hỏi bằng chữ, danh sách tool khi gọi tool không có, gợi ý khi tra cứu rỗng, dừng khi kẹt) | chưa đo trên pipeline này | chưa nộp | | đo trên Kaggle: xem RESULTS.md khi có |
 
 WER trên audio dev (942 clip, chưa chuẩn hoá số ↔ chữ): whisper-large-v3-turbo 34,1% (có ảo giác, lặp) · Qwen3-ASR-0.6B 33,4% · **PhoWhisper-medium 28,1%**.
 
