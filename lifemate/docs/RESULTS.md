@@ -44,7 +44,7 @@ Fine-tune hơn gốc **+13,27** ([+3,0, +23,7]); còn kém trần 6,99 nhưng kh
 | v1 của bạn bạn | 23.62 | |
 | v2 của bạn bạn (ASR fine-tune) | 36.98 | |
 | v3 (29/10): ASR fine-tune + Qwen3.5-4B + BM25 toàn bộ train + bộ lọc 0.2 + bảng ngày 23 dòng, 634 mẫu | **39.73** | thấp hơn bench 11 điểm |
-| v4 (29/10): thêm gợi ý ngày và guard, ASR fine-tune chạy lại, 634 mẫu | chờ điểm | file đã qua `zaic_tools --validate` (0 lỗi), chưa nộp; ghi điểm vào đây khi có |
+| v4 (29/10): thêm gợi ý ngày và guard, ASR fine-tune chạy lại, 634 mẫu | **40.36** | +0,63 so với v3, nộp 29/10 13:03; file đã qua `zaic_tools --validate` (0 lỗi) |
 
 Bài nộp không có đáp án nên chỉ có số liệu hành vi (đếm trên đầu ra của model):
 
@@ -61,7 +61,7 @@ Bài nộp không có đáp án nên chỉ có số liệu hành vi (đếm trê
 | Trong 57 mẫu có từ chỉ ngày, số mẫu có call dùng đúng ngày gợi ý | 28 | **39** |
 | Mẫu giống hệt v3 (call và `state_hash`) | | 495 trên 634 |
 
-v3 vẫn có **282 trên 634 mẫu (45%) gọi 34 tool mới**. Hai mẫu gọi tool không cài (`public_0087`, `public_0424`) giờ dừng sau 2 bước thay vì bị từ chối 8 lần; `public_0221`, `public_0213` và `public_0665` thoát vòng lặp. Điểm thật chỉ có sau khi nộp, vì số "dùng đúng ngày gợi ý" chỉ là chỉ báo (gợi ý đúng 8/9 và 22/26 trên nhãn train).
+v3 vẫn có **282 trên 634 mẫu (45%) gọi 34 tool mới**. Hai mẫu gọi tool không cài (`public_0087`, `public_0424`) giờ dừng sau 2 bước thay vì bị từ chối 8 lần; `public_0221`, `public_0213` và `public_0665` thoát vòng lặp. Điểm thật là 40.36 (+0,63): hành vi sửa nhiều (22% mẫu đổi) nhưng điểm gần như không đổi, tức phần lớn thay đổi hoặc trung tính, hoặc đúng và sai bù nhau. Số "dùng đúng ngày gợi ý" chỉ là chỉ báo (gợi ý đúng 8/9 và 22/26 trên nhãn train).
 
 ## Phân tích lỗi của cấu hình tốt nhất (bench, Qwen3.5-4B, trước bộ lọc)
 
@@ -85,7 +85,7 @@ Thử nghiệm không thành: ép hỏi lại bằng mã khi `contacts.search` r
 3. **Ngày:** 3 trên 10 mẫu có "thứ X tuần sau" vẫn sai dù bảng có nhãn tuần.
 4. **ASR trên từ lạ:** nhiều tên riêng và địa danh nghe sai ("Mê Chì", "con rạp da"); chưa đo được WER thật vì public không có chữ đúng.
 
-Mục 1–3 đã có guard và gợi ý ngày trong `src/agent.py` và `src/dates.py` (v4 ở trên: hành vi đổi đúng hướng, chờ điểm). Mục 4 và 34 tool mới chưa có giải pháp.
+Mục 1–3 đã có guard và gợi ý ngày trong `src/agent.py` và `src/dates.py` (v4 ở trên: hành vi đổi đúng hướng nhưng điểm chỉ +0,63). Mục 4 và 34 tool mới chưa có giải pháp.
 
 ## Việc nên làm tiếp
 
