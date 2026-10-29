@@ -21,7 +21,7 @@ Cập nhật 29/10/2026. Điểm ở đây đo bằng pipeline Kaggle của Tân
 | + 3 ví dụ BM25 | **Qwen3.5-4B**, tắt thinking | 46.61 | 62.7% | **+9,65** so với Qwen3-4B-Instruct |
 | + bộ lọc tham số tùy chọn (0.2) | Qwen3.5-4B | **51.52** | 64.8% | **+4,90** ([+2,76, +7,24]); 66 mẫu bị bỏ ít nhất một tham số |
 | + bảng ngày 23 dòng có nhãn tuần | Qwen3.5-4B | 50.99 | 64.4% | −0,52 ([−2,12, +1,07]): trung bình trên train |
-| + gợi ý ngày, guard, prompt en4 | Qwen3.5-4B | đang chạy | | kernel `lifemate-q35-en4`, kết quả ghi vào đây khi xong |
+| + gợi ý ngày, guard, prompt en4 | Qwen3.5-4B | 51.21 | 64.4% | +0,22 so với bảng 23 dòng ([−1,43, +1,82]), −0,30 so với bộ lọc 0.2: trung tính trên train. Guard nhắm vào lỗi thấy trên public. Nhắc lại (nudge) ở 15 mẫu (5%), dừng vì kẹt 3 mẫu, 10 mẫu có call trùng bị chặn, không mẫu nào chạm 8 bước (bản trước 2) |
 
 Đã loại: Qwen3-4B-Thinking-2507 (sinh ~2.400 token mỗi mẫu, không vừa 30 giây), Qwen3.5-4B bật thinking (468 token mỗi mẫu so với 122, không hơn trên 10 mẫu), Gemma 4 E4B/E2B (8B/5,1B tổng, vượt ngân sách tham số).
 
@@ -44,9 +44,24 @@ Fine-tune hơn gốc **+13,27** ([+3,0, +23,7]); còn kém trần 6,99 nhưng kh
 | v1 của bạn bạn | 23.62 | |
 | v2 của bạn bạn (ASR fine-tune) | 36.98 | |
 | v3 (29/10): ASR fine-tune + Qwen3.5-4B + BM25 toàn bộ train + bộ lọc 0.2 + bảng ngày 23 dòng, 634 mẫu | **39.73** | thấp hơn bench 11 điểm |
-| v4: thêm gợi ý ngày và guard | đang chạy | kernel `lifemate-public-run2` |
+| v4 (29/10): thêm gợi ý ngày và guard, ASR fine-tune chạy lại, 634 mẫu | chờ điểm | file đã qua `zaic_tools --validate` (0 lỗi), chưa nộp; ghi điểm vào đây khi có |
 
-Bài nộp v3, không có đáp án nên chỉ có số liệu hành vi: 31 mẫu rỗng (4,9%), 15 mẫu có `ask_missing_info` (2,4%, train đáp án hỏi ở 14%), 1.660 call, **282 trên 634 mẫu (45%) gọi 34 tool mới**, 19 mẫu chạm giới hạn 8 bước, 81 call trùng bị chặn, 24 call bị từ chối.
+Bài nộp không có đáp án nên chỉ có số liệu hành vi (đếm trên đầu ra của model):
+
+| | v3 | v4 |
+|---|---|---|
+| Mẫu nộp rỗng | 31 (4,9%) | 26 (4,1%) |
+| Mẫu có `ask_missing_info` (đáp án train hỏi ở 14%) | 15 (2,4%) | 31 (4,9%) |
+| Tổng số call | 1.660 | 1.781 |
+| Mẫu kết thúc bằng một câu hỏi chữ | 79 (67 không có lệnh hỏi) | **24** (7 không có lệnh hỏi) |
+| Mẫu chạm giới hạn 8 bước | 19 | 11 |
+| Call bị từ chối | 24 | 12 |
+| Call trùng bị chặn | 81 | 64 |
+| Mẫu bị nhắc (nudge) / dừng vì kẹt | 0 / 0 | 56 / 27 |
+| Trong 57 mẫu có từ chỉ ngày, số mẫu có call dùng đúng ngày gợi ý | 28 | **39** |
+| Mẫu giống hệt v3 (call và `state_hash`) | | 495 trên 634 |
+
+v3 vẫn có **282 trên 634 mẫu (45%) gọi 34 tool mới**. Hai mẫu gọi tool không cài (`public_0087`, `public_0424`) giờ dừng sau 2 bước thay vì bị từ chối 8 lần; `public_0221`, `public_0213` và `public_0665` thoát vòng lặp. Điểm thật chỉ có sau khi nộp, vì số "dùng đúng ngày gợi ý" chỉ là chỉ báo (gợi ý đúng 8/9 và 22/26 trên nhãn train).
 
 ## Phân tích lỗi của cấu hình tốt nhất (bench, Qwen3.5-4B, trước bộ lọc)
 
@@ -70,7 +85,7 @@ Thử nghiệm không thành: ép hỏi lại bằng mã khi `contacts.search` r
 3. **Ngày:** 3 trên 10 mẫu có "thứ X tuần sau" vẫn sai dù bảng có nhãn tuần.
 4. **ASR trên từ lạ:** nhiều tên riêng và địa danh nghe sai ("Mê Chì", "con rạp da"); chưa đo được WER thật vì public không có chữ đúng.
 
-Mục 1–3 đã có guard và gợi ý ngày trong `src/agent.py` và `src/dates.py` (v4 ở trên, chờ điểm). Mục 4 và 34 tool mới chưa có giải pháp.
+Mục 1–3 đã có guard và gợi ý ngày trong `src/agent.py` và `src/dates.py` (v4 ở trên: hành vi đổi đúng hướng, chờ điểm). Mục 4 và 34 tool mới chưa có giải pháp.
 
 ## Việc nên làm tiếp
 

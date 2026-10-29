@@ -557,7 +557,7 @@ User: "Gọi điện cho Hương dùm tôi cái nha."
       <tr><td><code>runs/v3_bm25</code></td><td>tiếng Anh + BM25 3-shot, Qwen3-4B-Instruct: 36.96</td></tr>
       <tr><td><code>runs/sealion</code></td><td>Qwen-SEA-LION-v4-4B-VL: 37.64</td></tr>
       <tr><td><code>runs/q35</code></td><td>Qwen3.5-4B: 46.61 (3 phần gộp trong <code>preds_gold.jsonl</code>), bản bật suy nghĩ 10 mẫu</td></tr>
-      <tr><td><code>runs/q35_optf</code>, <code>runs/q35_en3</code></td><td>Qwen3.5-4B với bộ lọc tham số (51.52) và thêm bảng ngày 22 ngày (50.99)</td></tr>
+      <tr><td><code>runs/q35_optf</code>, <code>runs/q35_en3</code>, <code>runs/q35_en4</code></td><td>Qwen3.5-4B với bộ lọc tham số (51.52), thêm bảng ngày 22 ngày (50.99), thêm gợi ý ngày và guard (51.21)</td></tr>
       <tr><td><code>runs/public</code></td><td>kết quả public_test: <code>asr_pub.json</code>, hai nửa <code>preds_pub_a/b.jsonl</code> và <code>submission.jsonl</code> đã nộp (39.73)</td></tr>
       <tr><td><code>runs/e2e_asr</code></td><td>ASR gốc và ASR fine-tune cùng cài đặt giải mã (<code>asr_zs.json</code>, <code>asr_ft.json</code>), e2e Qwen3.5-4B trên 64 mẫu sạch (<code>preds_e2e_zs*</code>, <code>preds_e2e_ft*</code>)</td></tr>
       <tr><td><code>runs/smoke</code></td><td>thử nghiệm ngắn Qwen3.5 (fp16 và bf16) và Qwen3-4B-Thinking-2507</td></tr>
@@ -581,7 +581,8 @@ const DATA = {
     {label:'Tiếng Anh + BM25 3-shot', sub:'Qwen-SEA-LION-v4-4B-VL', v:37.64, hash:50.0, perfect:82},
     {label:'Tiếng Anh + BM25 3-shot', sub:'Qwen3.5-4B', v:46.61, hash:62.7, perfect:100},
     {label:'+ bộ lọc tham số tùy chọn', sub:'Qwen3.5-4B', v:51.52, hash:64.8, perfect:122},
-    {label:'+ bảng ngày 22 ngày có nhãn tuần (cấu hình hiện tại)', sub:'Qwen3.5-4B', v:50.99, hash:64.4, perfect:122, hl:true}
+    {label:'+ bảng ngày 22 ngày có nhãn tuần', sub:'Qwen3.5-4B', v:50.99, hash:64.4, perfect:122},
+    {label:'+ gợi ý ngày, guard, prompt en4 (cấu hình hiện tại)', sub:'Qwen3.5-4B', v:51.21, hash:64.4, perfect:122, hl:true}
   ],
   forest: [
     {label:'Prompt tiếng Anh so với tiếng Việt', d:0.85, lo:-1.14, hi:2.88},
@@ -716,7 +717,7 @@ dumbbell($('chGroups'), DATA.groups, {max:80, ticks:[0,20,40,60,80], aName:'Qwen
 dumbbell($('chRetr'), DATA.retr, {max:60, ticks:[0,10,20,30,40,50,60], aName:'Không ví dụ truy hồi', bName:'BM25 3-shot'});
 $('tbBehav').innerHTML = table(DATA.behav.head, DATA.behav.rows);
 bars($('chPub'), [
-  {label:'Train, transcript chuẩn', sub:'300 mẫu, bộ lọc + bảng 22 ngày', v:50.99},
+  {label:'Train, transcript chuẩn', sub:'300 mẫu, bộ lọc + bảng ngày + guard', v:51.21},
   {label:'Train, đầu-cuối với ASR fine-tune', sub:'64 mẫu sạch, trước khi có bộ lọc', v:45.20},
   {label:'Public, đầu-cuối', sub:'634 mẫu, cấu hình hiện tại (cổng BTC)', v:39.73, hl:true}
 ], {max:60, ticks:[0,10,20,30,40,50,60], fmt:v=>v.toFixed(2)});
