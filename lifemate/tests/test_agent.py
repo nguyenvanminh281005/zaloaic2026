@@ -43,8 +43,9 @@ def run(train, sample_id: str, llm: LLM, optf=None, transcripts=None, **config):
 def test_mock_llm_scores_100_on_train(train, calls_per_step: int) -> None:
     samples = list(train[0].values())
     llm = MockLLM.from_samples(samples, calls_per_step)
-    # block_repeats=False: two gold samples redeem the same reward twice, which the default (skip every exact repeat) would not replay
-    submission = {s["id"]: run(train, s["id"], llm, block_repeats=False).submission_line() for s in samples}
+    # block_repeats=False: two gold samples redeem the same reward twice, which the default (skip every exact repeat) would not replay;
+    # rules=False: the rules rewrite calls (a mail draft lists the address book, list_events loses its date range), gold keeps them
+    submission = {s["id"]: run(train, s["id"], llm, block_repeats=False, rules=False).submission_line() for s in samples}
     assert evaluate(submission, DEFAULT_ROOT).final_score == pytest.approx(100.0)
 
 
@@ -110,11 +111,66 @@ def test_missing_tool_gets_the_tool_list_and_two_dead_steps_stop_the_run(train) 
 def test_empty_result_hint_is_in_the_chat_but_not_in_the_log(train) -> None:
     nobody = {"name": "contacts.search", "arguments": {"query": "zzzz"}}
     llm = ScriptedLLM([Reply([nobody])])
-    result = run(train, "train_0008", llm)
+    result = run(train, "train_0008", llm, rules=False)
     assert "Nothing was found" in llm.prompts[0 + 1].messages[-1]["content"]
     assert "hint" not in result.events[0]["result"] and result.tool_calls == [nobody]
     four = [Reply([{"name": "contacts.search", "arguments": {"query": f"zzzz{i}"}}]) for i in range(4)]
-    assert run(train, "train_0008", ScriptedLLM(four)).stop_reason == "stalled"
+    assert run(train, "train_0008", ScriptedLLM(four), rules=False).stop_reason == "stalled"
+
+
+class EmptyEnv:
+    """Every call succeeds and finds nothing: what a misheard name does to a search."""
+
+    def __init__(self) -> None:
+        self.calls: List[dict] = []
+
+    def validate(self, name, arguments):
+        return {"ok": True}
+
+    def call(self, name, arguments):
+        self.calls.append({"name": name, "arguments": arguments})
+        return {"ok": True, "items": []}
+
+    def get_tool_calls(self):
+        return self.calls
+
+    def get_state_hash(self):
+        return "x"
+
+
+def run_empty(train, replies, **config):
+    samples, specs, gold = train
+    env = EmptyEnv()
+    llm = ScriptedLLM(replies)
+    result = run_agent(samples["train_0008"], llm, env, specs, gold, AgentConfig(**config))
+    return result, llm
+
+
+def test_rules_block_a_tool_after_two_empty_answers_and_use_the_tool_specific_hint(train) -> None:
+    replies = [Reply([{"name": "grocery.search", "arguments": {"query": q}}]) for q in ("cà phê hạt", "hạt", "cà phê")]
+    result, llm = run_empty(train, replies, rules=True)
+    assert [c["arguments"] for c in result.tool_calls] == [{"query": "cà phê hạt"}, {"query": "hạt"}] and result.blocked == 1
+    assert "single common keyword" in llm.prompts[1].messages[-1]["content"] and "searched" not in result.events[0]["result"]
+    result, _ = run_empty(train, replies, rules=False)
+    assert len(result.tool_calls) == 3 and result.blocked == 0
+
+
+def test_rules_turn_the_second_contact_guess_into_the_whole_address_book(train) -> None:
+    replies = [Reply([{"name": "contacts.search", "arguments": {"query": "Lê Minh"}}]), Reply([{"name": "contacts.search", "arguments": {"query": "Minh"}}])]
+    result, llm = run_empty(train, replies, rules=True)
+    assert [c["arguments"] for c in result.tool_calls] == [{"query": "Lê Minh"}, {}]
+    assert "NO query" in llm.prompts[1].messages[-1]["content"]
+
+
+def test_rules_add_offset_hints_to_the_request(train) -> None:
+    samples, _, gold = train
+    sample = samples["train_0008"]
+    spoken = {**gold, sample["audio"]: "Đặt báo thức sớm bốn mươi lăm phút so với giờ hẹn nhé"}
+    on, off = ScriptedLLM([]), ScriptedLLM([])
+    run(train, "train_0008", on, transcripts=spoken, rules=True, offset_hints=True)
+    run(train, "train_0008", off, transcripts=spoken)  # rules on by default, hints off
+    assert '"sớm bốn mươi lăm phút" = 45 minutes EARLIER' in on.prompts[0].messages[-1]["content"]
+    assert "Time offset" not in off.prompts[0].messages[-1]["content"]
 
 
 def test_opt_filter_removes_rare_optional_arguments_before_anything_runs(train) -> None:

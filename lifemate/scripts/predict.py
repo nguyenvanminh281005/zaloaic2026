@@ -45,6 +45,8 @@ def main() -> None:
     parser.add_argument("--opt-filter", type=float, default=AgentConfig.opt_filter, help="Drop optional arguments that gold passes in fewer than this share of a tool's calls (0 = off)")
     parser.add_argument("--guards", action=argparse.BooleanOptionalAction, default=AgentConfig.guards, help="Plain-text question sent back once, hints for missing tools and empty results, stop when stuck")
     parser.add_argument("--block-repeats", action=argparse.BooleanOptionalAction, default=AgentConfig.block_repeats, help="Skip an exact repeat of any executed call (off: only reads since the last write)")
+    parser.add_argument("--rules", action=argparse.BooleanOptionalAction, default=AgentConfig.rules, help="No query on contacts.search for a mail draft or after an empty answer, no date range on list_events without a date in the request, tool-specific empty hints, block a tool after two empty answers")
+    parser.add_argument("--offset-hints", action="store_true", help="With --rules: spell out 'before / after N minutes' phrases in the request (off by default: no measured gain)")
     parser.add_argument("--ask-ends-run", action="store_true", help="sys.ask_missing_info ends the sample (the old rule); by default the LLM goes on with the other parts of the request")
     parser.add_argument("--no-validate", action="store_true", help="Skip the zaic_tools schema check of the output")
     parser.add_argument("--n-examples", type=int, default=AgentConfig.n_examples, help="Few-shot examples per request (0 = none)")
@@ -60,7 +62,7 @@ def main() -> None:
         parser.error(f"{len(missing)} audio files have no transcript, e.g. {missing[0]}")
     llm = build_llm(args.llm, samples)
     config = AgentConfig(max_steps=args.max_steps, time_limit=args.time_limit, n_examples=args.n_examples, prompt=args.prompt, opt_filter=args.opt_filter,
-                         guards=args.guards, block_repeats=args.block_repeats, ask_ends_run=args.ask_ends_run)
+                         guards=args.guards, block_repeats=args.block_repeats, ask_ends_run=args.ask_ends_run, rules=args.rules, offset_hints=args.offset_hints)
     bank_samples = load_samples(args.root, "train", None if args.bank_ids == "all" else read_ids(Path(args.bank_ids))) if (args.n_examples or args.opt_filter) else []
     bank = ExampleBank(bank_samples) if args.n_examples else None
     optf = OptFilter(bank_samples, specs, args.opt_filter) if args.opt_filter else None

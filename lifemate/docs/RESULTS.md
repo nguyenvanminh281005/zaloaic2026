@@ -21,6 +21,7 @@ Cập nhật 29/10/2026. Điểm ở đây đo bằng pipeline Kaggle của Tân
 | + 3 ví dụ BM25 | **Qwen3.5-4B**, tắt thinking | 46.61 | 62.7% | **+9,65** so với Qwen3-4B-Instruct |
 | + bộ lọc tham số tùy chọn (0.2) | Qwen3.5-4B | **51.52** | 64.8% | **+4,90** ([+2,76, +7,24]); 66 mẫu bị bỏ ít nhất một tham số |
 | + bảng ngày 23 dòng có nhãn tuần | Qwen3.5-4B | 50.99 | 64.4% | −0,52 ([−2,12, +1,07]): trung bình trên train |
+| + quy tắc bằng mã (`src/rules.py`, không gợi ý giờ dời) | Qwen3.5-4B | **51,75–52,03** | 64,4% | +0,54 đến +0,82, 0 mẫu xấu hơn; số cuối chờ chạy lại 5 mẫu (xem mục "Quy tắc bằng mã") |
 | + gợi ý ngày, guard, prompt en4 | Qwen3.5-4B | 51.21 | 64.4% | +0,22 so với bảng 23 dòng ([−1,43, +1,82]), −0,30 so với bộ lọc 0.2: trung tính trên train. Guard nhắm vào lỗi thấy trên public. Nhắc lại (nudge) ở 15 mẫu (5%), dừng vì kẹt 3 mẫu, 10 mẫu có call trùng bị chặn, không mẫu nào chạm 8 bước (bản trước 2) |
 
 Đã loại: Qwen3-4B-Thinking-2507 (sinh ~2.400 token mỗi mẫu, không vừa 30 giây), Qwen3.5-4B bật thinking (468 token mỗi mẫu so với 122, không hơn trên 10 mẫu), Gemma 4 E4B/E2B (8B/5,1B tổng, vượt ngân sách tham số).
@@ -44,6 +45,7 @@ Fine-tune hơn gốc **+13,27** ([+3,0, +23,7]); còn kém trần 6,99 nhưng kh
 | v1 của bạn bạn | 23.62 | |
 | v2 của bạn bạn (ASR fine-tune) | 36.98 | |
 | v3 (29/10): ASR fine-tune + Qwen3.5-4B + BM25 toàn bộ train + bộ lọc 0.2 + bảng ngày 23 dòng, 634 mẫu | **39.73** | thấp hơn bench 11 điểm |
+| v5 (30/10): v4 + quy tắc bằng mã (`src/rules.py`), 81 mẫu khác v4 | chờ nộp | file đã qua `zaic_tools --validate`; hành vi ở mục "Quy tắc bằng mã" |
 | v4 (29/10): thêm gợi ý ngày và guard, ASR fine-tune chạy lại, 634 mẫu | **40.36** | +0,63 so với v3, nộp 29/10 13:03; file đã qua `zaic_tools --validate` (0 lỗi) |
 
 Bài nộp không có đáp án nên chỉ có số liệu hành vi (đếm trên đầu ra của model):
@@ -85,6 +87,35 @@ v3 vẫn có **282 trên 634 mẫu (45%) gọi 34 tool mới**. Hai mẫu gọi 
 
 Phần chênh giữa bench (51) và public (40) chưa giải thích được bằng tool mới. Hai nguồn còn lại: ASR trên âm thanh public (so train, từ ngoài kho từ của train chiếm 2,71% đầu ra ASR public so với 1,23% trên clip train chưa nghe; phần lớn là từ vựng app mới như "bãi", "bột", "salad", nên chưa chứng tỏ ASR hỏng nặng) và độ khó riêng của 34 tool.
 Độ nhạy ASR đo trên 64 mẫu **train** mà ASR fine-tune chưa nghe (nhãn là `audio_text` của train, không dùng nhãn public): mỗi điểm WER ≈ 0,66 điểm đầu-cuối (WER 28,7% → 8,6% giúp +13,3). **WER thật trên public chưa biết** vì public không có chữ đúng; áp độ nhạy này cho public là giả định (public có độ khó ASR giống clip train chưa nghe), chưa kiểm chứng được. Tỉ lệ từ ngoài kho từ chỉ là chỉ báo về từ vựng lạ, không phải WER.
+
+## Quy tắc bằng mã (`src/rules.py`, cờ `--rules`, mặc định bật; 30/10)
+
+| Quy tắc | Căn cứ | Tác động trên bench |
+|---|---|---|
+| `contacts.search` bỏ query khi yêu cầu là soạn email | đáp án làm vậy ở 9/9 mẫu train có `email.create_draft` | 4 mẫu tốt hơn, 0 xấu hơn (+0,42) |
+| `calendar.list_events` bỏ `date_from`/`date_to` nếu câu không nêu ngày | đáp án truyền ở 17% số call | 6 mẫu tốt hơn, 0 xấu hơn (+0,35) |
+| Sau một lần `contacts.search` rỗng, lần sau bỏ query (liệt kê cả danh bạ); cắt "đồng nghiệp", "bên", "ở", "của" khỏi query | simulator khớp chuỗi con trong *một* trường, nên "Minh đồng nghiệp" không bao giờ khớp; không query đáp án nào bị cắt | 1 mẫu đổi điểm |
+| Gợi ý riêng theo tool khi tra cứu rỗng (cổ phiếu: gọi `get_portfolio`; sự kiện: bỏ query; địa điểm: sửa tên một lần; từ khóa: một danh từ) | `required` và mô tả của từng tool trong catalog | cùng nhóm trên |
+| Chặn tool sau 2 lần trả rỗng (`blocked` trong kết quả) | public có tới 4 lần đoán liên tiếp | chưa gặp trên bench |
+
+**Gợi ý giờ dời** ("sớm bốn mươi lăm phút" = 45 phút EARLIER, cờ `--offset-hints`) **không có lợi và tắt mặc định:** 17 mẫu bench có gợi ý, 2 mẫu xấu đi (một mẫu bị cộng hai lần ba tiếng, 1,00 → 0,00; một mẫu đổi `pickup` do nhiễu prompt), các mẫu tốt hơn trùng với quy tắc `list_events`.
+
+**Bench 300 mẫu (51,21 trước đó): 51,75 đến 52,03** (+0,54 đến +0,82, khoảng tin cậy [+0,15, +1,04] đến [+0,34, +1,38]; 7 đến 11 mẫu tốt hơn, **0 mẫu xấu hơn**). Hai cận là hai cách điền 5 mẫu bench có cụm giờ dời mà quy tắc khác cũng tác động (kết quả không-gợi-ý chưa chạy được vì hết hạn mức GPU Kaggle tuần; kernel `lifemate-rules-v5b`, 5 mẫu bench + 6 mẫu public, chờ chạy khi hạn mức đặt lại).
+
+**Cách chạy một phần:** greedy cho kết quả xác định, nên phát lại đầu ra thô của lần chạy cũ qua code mới (`lifemate.py affected`) để tìm mẫu mà quy tắc thật sự đổi (bench 34/300, public 103/634); các mẫu còn lại tái tạo đúng từng call (0 lệch) và giữ kết quả cũ. 40 mẫu đối chứng không bị tác động (16 bench, 24 public) chạy lại thật trên Kaggle cho kết quả giống hệt từng bit, kể cả đầu ra thô.
+
+**Public (bản v5, 634 mẫu, 81 mẫu khác v4; chưa có điểm):**
+
+| | v4 | v5 |
+|---|---|---|
+| Lời gọi tra cứu rỗng | 198 (0,31 mỗi mẫu) | **133 (0,21)** |
+| `contacts.search` rỗng | 36/142 | 24/126 |
+| Mẫu dừng vì kẹt | 27 | 17 |
+| `ask_missing_info` | 31 | 47 |
+| Tổng call | 1.781 | 1.743 |
+| Call bị chặn (tool đã rỗng hai lần) | 0 | 34 |
+
+Số mẫu có ít nhất một tra cứu rỗng gần như không đổi (103 → 100): lần tìm rỗng đầu tiên vẫn xảy ra, quy tắc chỉ cắt các lần đoán lặp. Nguyên nhân gốc (tên riêng nghe sai) chưa được giải quyết.
 
 ## Chẩn đoán lại với v4 (29/10)
 

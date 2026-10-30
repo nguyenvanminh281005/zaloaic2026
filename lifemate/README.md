@@ -51,6 +51,8 @@ On Windows set `PYTHONUTF8=1` when printing Vietnamese to the console.
 | `--prompt en\|vi` | `en` | English rules, 23-row date table with week labels, date hints computed from the request (`src/prompts.py`, `src/dates.py`); `vi` is the original Vietnamese prompt |
 | `--opt-filter T` | `0.2` | drop optional arguments that gold passes in fewer than `T` of a tool's calls (`src/optfilter.py`); `0` = off |
 | `--guards` / `--no-guards` | on | send a plain-text question back once (the LLM must call `sys.ask_missing_info`), list the tools when a missing one is called, hint on empty look-ups, stop after two dead steps |
+| `--rules` / `--no-rules` | on | `src/rules.py`: no query on `contacts.search` for a mail draft or after an empty answer, no date range on `list_events` without a date in the request, tool-specific hints for empty results, a tool is blocked after two empty answers |
+| `--offset-hints` | off | with rules: spell out "before / after N minutes" in the request (no measured gain) |
 | `--block-repeats` / `--no-block-repeats` | on | skip any exact repeat of an executed call (off: only reads since the last write) |
 | `--ask-ends-run` | off | `sys.ask_missing_info` ends the sample; by default the LLM goes on with the other parts of the request |
 | `--bank-ids all` | `splits/train_fit.txt` | the examples and the filter statistics come from every train sample; use it for public/private runs, never when scoring on train |
