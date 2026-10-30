@@ -45,7 +45,7 @@ Fine-tune hơn gốc **+13,27** ([+3,0, +23,7]); còn kém trần 6,99 nhưng kh
 | v1 của bạn bạn | 23.62 | |
 | v2 của bạn bạn (ASR fine-tune) | 36.98 | |
 | v3 (29/10): ASR fine-tune + Qwen3.5-4B + BM25 toàn bộ train + bộ lọc 0.2 + bảng ngày 23 dòng, 634 mẫu | **39.73** | thấp hơn bench 11 điểm |
-| v5 (30/10): v4 + quy tắc bằng mã (`src/rules.py`), 81 mẫu khác v4 | chờ nộp | file đã qua `zaic_tools --validate`; hành vi ở mục "Quy tắc bằng mã" |
+| v5 (30/10): v4 + quy tắc bằng mã (`src/rules.py`), 81 mẫu khác v4 | **40.89** | +0,53 so với v4, nộp 30/10 08:22; khớp mức tăng trên bench (+0,5 đến +0,8); 5 bench + 6 public mẫu còn dùng kết quả có gợi ý giờ dời (chờ chạy lại) |
 | v4 (29/10): thêm gợi ý ngày và guard, ASR fine-tune chạy lại, 634 mẫu | **40.36** | +0,63 so với v3, nộp 29/10 13:03; file đã qua `zaic_tools --validate` (0 lỗi) |
 
 Bài nộp không có đáp án nên chỉ có số liệu hành vi (đếm trên đầu ra của model):

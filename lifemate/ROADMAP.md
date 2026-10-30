@@ -5,7 +5,7 @@
 > Kế hoạch trực quan: https://claude.ai/artifact/PsR3c7swuKb4sYhbvJMmJp
 > Ghi chú cho Claude Code: [CLAUDE.md](CLAUDE.md)
 
-**Đang làm:** Bước 5 · Cải tiến có đo lường (29/10). Tân đo thêm trên Kaggle (HF, T4): Qwen3.5-4B + 3 ví dụ BM25 + bộ lọc tham số tùy chọn đạt 51,52 trên 300 mẫu train ngẫu nhiên, public v3 **39,73**, v4 **40,36** (v2: 36,98). Đã port vào `src/` (prompt tiếng Anh, bảng ngày, bộ lọc, guard); **việc đầu tiên: chạy `predict.py` mới trên vLLM để đo lại trên `dev`** và đối chiếu [docs/RESULTS.md](docs/RESULTS.md). Sau đó: ví dụ cho 34 tool mới (45% mẫu public), hỏi lại đúng lúc, Docker.
+**Đang làm:** Bước 5 · Cải tiến có đo lường (29/10). Tân đo thêm trên Kaggle (HF, T4): Qwen3.5-4B + 3 ví dụ BM25 + bộ lọc tham số tùy chọn đạt 51,52 trên 300 mẫu train ngẫu nhiên, public v3 **39,73**, v4 **40,36**, v5 **40,89** (v2: 36,98). Đã port vào `src/` (prompt tiếng Anh, bảng ngày, bộ lọc, guard); **việc đầu tiên: chạy `predict.py` mới trên vLLM để đo lại trên `dev`** và đối chiếu [docs/RESULTS.md](docs/RESULTS.md). Sau đó: ví dụ cho 34 tool mới (45% mẫu public), hỏi lại đúng lúc, Docker.
 
 > Quy ước git: mọi thay đổi chỉ nằm trong `lifemate/` (kể cả `lifemate/.gitignore`), không sửa file ở gốc repo hay `datamate/`, để không xung đột với nhóm DataMate.
 
@@ -220,7 +220,7 @@ Mỗi thay đổi: giả thuyết → chạy dev + app ẩn → chấm → đọ
 | 27/10 | v2 public | `outputs/public_v2/submission.jsonl` (sha256 f7a71198…), nộp 19:55 | | **36,98** | 4,5 s (p95 9,1 s, max 18,4 s) | +13,4 so với v1; thấp hơn dev50 (44,55) — public có ~34 tool không có trong train, few-shot không phủ được |
 | 29/10 | v3 (Kaggle) | Qwen3.5-4B + 3 ví dụ BM25 (cả 1.545 mẫu train khi nộp) + bộ lọc tham số tùy chọn 0.2 + bảng ngày 23 dòng có nhãn tuần + ASR fine-tune; prompt tiếng Anh | 51,0 (300 mẫu train ngẫu nhiên, transcript chuẩn, **không phải dev**) | **39,73** | ~30 s trên T4, HF | 45% mẫu public dùng tool mới; 81 mẫu hỏi bằng chữ thay vì `ask_missing_info`, 19 mẫu chạm 8 bước. Chi tiết: [docs/RESULTS.md](docs/RESULTS.md) |
 | 29/10 | v4 (code trong `src/`) | v3 + gợi ý ngày tính bằng mã + guard (nhắc một lần khi hỏi bằng chữ, danh sách tool khi gọi tool không có, gợi ý khi tra cứu rỗng, dừng khi kẹt) | train 300 mẫu (Kaggle): 51,21 | **40,36** (29/10 13:03) | | trên public: hỏi bằng chữ 79 → 24 mẫu, chạm 8 bước 19 → 11; điểm thật chờ nộp, xem RESULTS.md |
-| 30/10 | v5 (code trong `src/`) | v4 + quy tắc bằng mã (`src/rules.py`: bỏ query liên hệ khi soạn email và sau tra cứu rỗng, bỏ ngày trong `list_events`, gợi ý riêng theo tool khi rỗng, chặn tool sau 2 lần rỗng) | bench 51,75–52,03 (từ 51,21) | chưa nộp (file đã validate) | | tra cứu rỗng trên public 0,31 → 0,21 mỗi mẫu; gợi ý giờ dời thử và bỏ vì không có lợi; xem RESULTS.md |
+| 30/10 | v5 (code trong `src/`) | v4 + quy tắc bằng mã (`src/rules.py`: bỏ query liên hệ khi soạn email và sau tra cứu rỗng, bỏ ngày trong `list_events`, gợi ý riêng theo tool khi rỗng, chặn tool sau 2 lần rỗng) | bench 51,75–52,03 (từ 51,21) | **40,89** (30/10 08:22) | | tra cứu rỗng trên public 0,31 → 0,21 mỗi mẫu; gợi ý giờ dời thử và bỏ vì không có lợi; xem RESULTS.md |
 
 WER trên audio dev (942 clip, chưa chuẩn hoá số ↔ chữ): whisper-large-v3-turbo 34,1% (có ảo giác, lặp) · Qwen3-ASR-0.6B 33,4% · **PhoWhisper-medium 28,1%**.
 
