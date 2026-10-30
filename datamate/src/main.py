@@ -8,7 +8,7 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import yaml
 
@@ -17,22 +17,28 @@ from src.answer import (
     make_abstain,
     make_unanswerable,
 )
-from src.ingest import BusinessDatabase, ingest_business
+from src.ingest import _ORDER_ID_COL_RE, BusinessDatabase, ingest_business
 from src.llm import LocalLLMEngine
 from src.logging_utils import append_submission_line, write_question_log
+from src.atomic_tools import root_table, run_atomic_steps
 from src.planner import (
     AgentTurn,
+    AtomicTurn,
+    parse_atomic_turn,
     build_business_system_prompt,
     build_feedback_user_prompt,
     build_question_user_prompt,
     parse_agent_turn,
 )
-from src.query_tool import RunOutcome, run_steps
+from src.plan_repair import COUNT_DAYS_RE, PER_DAY_RE, SHARE_Q_RE, repair_plan
+from src.query_tool import Filter, RunOutcome, run_steps
 from src.rulebook_index import RulebookIndex, business_profile_text
 from src.rules import load_rulebook_text
+from src.question_normalizer import name_words, normalize_question
 from src.schema import BusinessSchemaProfile, build_schema_profile, strip_accents
 from src.temporal import SolarLunarCalendar
-from src.tools import ToolBox, extract_time_phrases
+from src.time_resolver import dates_outside_periods, question_periods
+from src.tools import ToolBox, is_unique_key
 
 class _PctQuestion:
     """Does the question ask for a percentage? Matched accent-insensitively; a bare '%' inside a product
@@ -47,11 +53,12 @@ class _PctQuestion:
 
 
 _PCT_QUESTION_RE = _PctQuestion()
+# matched on the accent-folded question (_q_ascii): "ban dc bn ly" and "bán được bao nhiêu ly" alike
 _QTY_QUESTION_RE = re.compile(
-    r"\b(bán\s+được\s+mấy|bán\s+bao\s+nhiêu|mấy\s+(?:ly|đĩa|tô|chai|lon|cái|chiếc|kg|gói|hộp|viên|vỉ|lọ|tuýp|bao|thùng|tấm|m2|cuộn|cây|bộ|suất|phần)|tổng\s+số\s+lượng\s+bán)\b",
-    re.IGNORECASE,
+    r"\b(ban\s+(?:duoc|ra)\s+may|ban\s+bao\s+nhieu\s+(?!tien)|may\s+(?:ly|dia|to|chai|lon|cai|chiec|kg|goi|hop|vien|vi|lo|tuyp|bao|thung|tam|m2|cuon|cay|bo|suat|phan)|"
+    r"bao\s+nhieu\s+(?:ly|dia|to|chai|lon|cai|chiec|kg|goi|hop|vien|vi|lo|tuyp|bao|thung|tam|m2|cuon|cay|bo|suat|phan)\b|tong\s+so\s+luong\s+ban)"
 )
-_MONEY_WORD_RE = re.compile(r"\b(doanh\s+thu|thành\s+tiền|tổng\s+tiền|tiền\s+hàng|đồng|vnd|giá)\b", re.IGNORECASE)
+_MONEY_WORD_RE = re.compile(r"\b(doanh\s+thu|thanh\s+tien|tong\s+tien|tien\s+hang|tien\b|dong\b|vnd|gia\b)")
 _MONEY_COL_RE = re.compile(r"(thanh_tien|doanh_thu|tong_tien|tien_hang|tong_cong)")
 _MISSING_VALUE_RE = re.compile(r"giá trị '([^']+)' KHÔNG có")
 
@@ -69,7 +76,8 @@ def _align_answer_type(turn: AgentTurn, q_text: str) -> None:
 
 
 _STATUS_REF_RE = re.compile(r"trang_thai|tinh_trang|status|xu_ly")
-_HEADER_TOTAL_RE = re.compile(r"(^|\.)(tong|tongtien)|tong_bill|sau_giam|khach_tra|can_tra|phai_tra")
+# order-level totals and PAID amounts: neither is revenue (§1 "không phải tiền khách đã trả")
+_HEADER_TOTAL_RE = re.compile(r"(^|\.)(tong|tongtien)|tong_bill|sau_giam|khach_tra|can_tra|phai_tra|da_thu|thuc_thu|da_tra|tien_khach")
 _LINE_AMOUNT_RE = re.compile(r"thanh_tien|tien_ban|amount|(^|_)t_tien$")
 _ITEM_COL_RE = re.compile(r"^(ma_hang|ma_sp|ma_san_pham|ma_hh|sku|ma_sku|id_sp|ma_mon|ten_hang|ten_sp|ten_san_pham|san_pham|mat_hang|product)$")
 _PAY_COL_RE = re.compile(r"phuong_thuc|hinh_thuc|pttt|thanh_toan")
@@ -98,7 +106,7 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
             )
     if turn.answer_type == "percent" and not any(st.tool == "compute" for st in turn.steps):
         issues.append("answer_type='percent' cần step compute (pct = a*100/b hoặc pct_change) để ra số phần trăm.")
-    if _QTY_QUESTION_RE.search(q_text) and not _MONEY_WORD_RE.search(q_text):
+    if _QTY_QUESTION_RE.search(qa) and not _MONEY_WORD_RE.search(qa):
         if any(m.agg == "sum" and m.column and _MONEY_COL_RE.search(m.column) for m in metrics):
             issues.append(
                 "Câu hỏi hỏi SỐ LƯỢNG mặt hàng bán được (mấy ly/cái/kg/...), nhưng metric đang sum cột TIỀN. "
@@ -176,6 +184,8 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
                 f"[mã đơn, {round_cols[0]}] + filter ngày giao trong kỳ (không lọc trạng thái); q2 source='q1' metric count."
             )
 
+    issues += _shape_issues(turn, q_text, qa)
+
     sells = re.search(r"doanh thu|dthu|tien hang|\bban (duoc|dc|ra)\b|bao nhieu don|may don|so don", qa)
     exempt = re.search(r"gia ban|\bhuy\b|tra hang|nhap|ton kho|no\b", qa)
     has_status_col = any(_STATUS_REF_RE.search(c) for m in db.tables.values() for c in m.column_types)
@@ -188,7 +198,113 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
     return issues
 
 
+_LIST_CUE_RE = re.compile(
+    r"\bnao\b|\bnhung\b|liet ke|\bmoi\b|\btung\b|\btop\b|lan luot|thu tu|cac thang|hai so|2 so|\bva\b.+\bva\b|danh sach"
+)
+_TOTAL_CUE_RE = re.compile(r"\btong\b|tong cong|bao nhieu tien|thu (duoc|ve) .*bao nhieu|ban (duoc|ra) .*bao nhieu")
+_UNSOLD_RE = re.compile(r"\bế\b|không (ai )?(bán|mua) được|không ai mua|chưa bán được", re.IGNORECASE)
+_DAY_KEY_RE = re.compile(r"^date\(|ngay|thoi_gian|date")
+
+
+def _shape_issues(turn: AgentTurn, q_text: str, qa: str) -> List[str]:
+    """The SHAPE of the plan must match what is asked: per-day questions group by day, a total is one number,
+    unsold items ('ế') compare the period with the time before it."""
+    issues: List[str] = []
+    queries = [st for st in turn.steps if st.tool == "query"]
+    per_day = PER_DAY_RE.search(qa) and not re.search(r"het han|han dung|\bhsd\b|\blo\b|can date|sinh nhat|nhap|giao", qa)
+    if per_day and not any(_DAY_KEY_RE.search(g) for st in queries for g in st.group_by):
+        tail = (
+            "q2 `source: \"q1\"` metric `count` (đáp án = số ngày)" if COUNT_DAYS_RE.search(qa)
+            else "answer_source [\"q1.date_<cot_ngay>\"], answer_type date"
+        )
+        issues.append(
+            "Câu hỏi theo TỪNG NGÀY: q1 phải `group_by: [\"date(<bang>.<cot_ngay>)\"]` + metric (doanh thu...) + "
+            f"order_by desc/limit 1 hoặc `having` ngưỡng; {tail}."
+        )
+    if turn.answer_type == "list" and _TOTAL_CUE_RE.search(qa) and not _LIST_CUE_RE.search(qa):
+        issues.append(
+            "Câu hỏi hỏi MỘT con số tổng (không hỏi danh sách): answer_type number, bỏ group_by theo mặt hàng/khách, "
+            "metric sum trên toàn bộ các dòng thoả filter."
+        )
+    if _UNSOLD_RE.search(q_text) and not any(
+        f.op == "not_in_step" for st in queries for f in list(st.filters) + [w for m in st.metrics for w in m.where]
+    ):
+        issues.append(
+            "Mặt hàng ế (§): q1 = mã hàng có trong đơn hợp lệ TRONG kỳ (group_by mã hàng); q2 = mã hàng có trong đơn hợp lệ "
+            "TRƯỚC ngày đầu kỳ (filter ngày `<` start kỳ, group_by mã hàng) + filter `not_in_step` q1; q3 `source: \"q2\"` "
+            "metric `count` (hoặc answer_source q2.<mã/tên> nếu hỏi liệt kê)."
+        )
+    return issues
+
+
+# walk-in spellings seen in the data: 'Khách lẻ', 'lẻ', 'kl', 'khách vãng lai'
+_WALKIN_RE = re.compile(r"khach le|vang lai|khach vang|^\s*(?:le|kl|k\.l\.?|khachle|kh le)\s*$|walk")
+_CUSTOMER_KEY_RE = re.compile(r"khach|^kh_|_kh$|customer|ma_kh|so_kh")
+
+
+def _walkin_values(db: BusinessDatabase, ref: str) -> List[str]:
+    """Every walk-in spelling stored in the column of `ref` ('bang.cot'), not only those a LIMIT 1 result showed."""
+    table, _, col = ref.replace('"', "").rpartition(".")
+    if table not in db.tables or col not in db.tables[table].column_types:
+        return []
+    try:
+        vals = db.conn.execute(f'SELECT DISTINCT CAST("{col}" AS VARCHAR) FROM "{table}" LIMIT 20000').fetchall()
+    except Exception:
+        return []
+    return sorted({v[0] for v in vals if v[0] is not None and _WALKIN_RE.search(strip_accents(v[0]))})
+
+
+def _walkin_repairs(turn: AgentTurn, q_text: str, outcome: RunOutcome, db: BusinessDatabase) -> List[str]:
+    """§3: a walk-in order ('Khách lẻ', 'vãng lai', no customer code) is not a customer: never counted or ranked.
+    A step grouped by customer whose result has such a group gets a filter dropping it (the caller re-runs)."""
+    qa = _q_ascii(q_text)
+    if "khach" not in qa or "nhom khach" in qa:
+        return []
+    # §4: walk-in orders stay in the TOTAL debt but have no row of their own -> only the answered step is filtered
+    debt = bool(re.search(r"\bno\b", qa))
+    answer_steps = {s.partition(".")[0] for s in turn.answer_source}
+    notes: List[str] = []
+    for st in turn.steps:
+        r = outcome.results.get(st.id)
+        if st.tool != "query" or r is None or not r.rows or (debt and st.id not in answer_steps):
+            continue
+        for gi, g in enumerate(st.group_by):
+            col = g.split(".")[-1]
+            if gi >= len(r.columns) or not _CUSTOMER_KEY_RE.search(col) or re.search(r"nhom|loai|hang_kh|group|tier", col):
+                continue
+            keys = [row[gi] for row in r.rows]
+            walk = sorted({str(k) for k in keys if k is not None and _WALKIN_RE.search(strip_accents(str(k)))})
+            if walk:
+                full = g if "." in g else f"{st.source}.{g}"  # bare 'khach' = column of the source table
+                walk = sorted(set(walk) | set(_walkin_values(db, full)))
+                st.filters.append(Filter(column=g, op="not_in", values=walk))
+                notes.append(f"{st.id}: bỏ nhóm khách lẻ {walk} khỏi {g} (§3 khách lẻ không phải khách)")
+            if any(k is None for k in keys):
+                st.filters.append(Filter(column=g, op="not_null"))
+                notes.append(f"{st.id}: bỏ đơn không ghi khách ({g} trống) (§3)")
+    return notes
+
+
+def _result_issues(turn: AgentTurn, q_text: str, outcome: RunOutcome) -> List[str]:
+    """Checks that need the step results."""
+    issues: List[str] = []
+    qa = _q_ascii(q_text)
+    for st in turn.steps:
+        r = outcome.results.get(st.id)
+        if r is None:
+            continue
+        # a share that comes out 100%: the total was filtered like the part
+        if st.tool == "compute" and st.op == "pct" and r.value is not None and abs(float(r.value) - 100.0) < 1e-9:
+            if SHARE_Q_RE.search(qa) and not re.search(r"\btang\b|\bgiam\b", qa):
+                issues.append(
+                    f"{st.id} = 100%: mẫu số {st.b} đang bị lọc giống tử số {st.a}. Mẫu số là TOÀN BỘ (cả shop / mọi khách) "
+                    "cùng kỳ: bỏ filter nhóm/khách khỏi step mẫu số, hoặc đặt filter đó trong `where` của metric tử số."
+                )
+    return issues
+
+
 def _debt_issues(turn: AgentTurn, qa: str, db: BusinessDatabase) -> List[str]:
+
     """§4 balance questions ("còn nợ", "công nợ" up to a day): orders from the start of the data, not cancelled
     (returned orders still count), drop COD / marketplace orders, keep 'ghi nợ' (those ARE the debts)."""
     if not _DEBT_Q_RE.search(qa) or _DEBT_FLOW_RE.search(qa):
@@ -238,10 +354,16 @@ class _QuestionState:
     zero_seen: bool = False
     final_pred: Optional[Dict[str, Any]] = None
     rules_text: str = ""
+    periods: List[Dict[str, Any]] = field(default_factory=list)  # time_resolver.question_periods
 
     @property
     def qid(self) -> str:
         return self.q_rec["id"]
+
+    @property
+    def q_text(self) -> str:
+        """Normalized question (Telex / shorthand repaired) that every lookup and guard reads."""
+        return self.q_rec.get("question_normalized") or self.q_rec.get("question") or ""
 
     def finish(self, pred: Dict[str, Any], status: str) -> None:
         self.final_pred = pred
@@ -259,7 +381,9 @@ def _build_messages(
         {"role": "system", "content": system_prompt},
         {
             "role": "user",
-            "content": build_question_user_prompt(st.q_rec, schema_profile, cal, st.observations, st.rules_text),
+            "content": build_question_user_prompt(
+                st.q_rec, schema_profile, cal, st.observations, st.rules_text, periods=st.periods
+            ),
         },
     ]
     if st.feedback:
@@ -284,6 +408,75 @@ def _run_lookups(st: _QuestionState, toolbox: ToolBox, calls: List[tuple]) -> Li
     return new
 
 
+_NON_TXN_DATE_COL_RE = re.compile(r"sinh|han_|het_han|bao_hanh|hsd")
+_ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def _data_date_span(profile: BusinessSchemaProfile) -> Optional[tuple]:
+    """(earliest, latest) day over every transaction-like date column (birthdays / expiry dates excluded)."""
+    spans = [
+        (lo[:10], hi[:10])
+        for (_, col), (lo, hi) in profile.min_max_dates.items()
+        if not _NON_TXN_DATE_COL_RE.search(col) and _ISO_DAY_RE.match(lo) and _ISO_DAY_RE.match(hi)
+    ]
+    if not spans:
+        return None
+    return min(lo for lo, _ in spans), max(hi for _, hi in spans)
+
+
+def _date_issues(steps: Sequence[Any], periods: List[Dict[str, Any]]) -> List[str]:
+    """Dates used by the plan must lie in the question's resolved periods. Catches the model filtering on the
+    month of as_of_date when the question names another month (public: ~14% of answered plans)."""
+    texts = [json.dumps(st.model_dump() if hasattr(st, "model_dump") else st, ensure_ascii=False) for st in steps]
+    bad = dates_outside_periods(texts, periods)
+    if not bad:
+        return _merged_period_issues(steps, periods)
+    spans = ", ".join(f"{p['start']}..{p['end']}" for p in periods if p.get("ok"))
+    return [
+        f"Plan lọc ngày {bad[:3]} nằm ngoài các kỳ của câu hỏi ({spans}). Dùng ĐÚNG start/end trong KỲ THỜI GIAN "
+        f"CỦA CÂU HỎI (as_of_date chỉ là hôm nay, không phải kỳ hỏi)."
+    ]
+
+
+_DAY_LIT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _merged_period_issues(steps: Sequence[Any], periods: List[Dict[str, Any]]) -> List[str]:
+    """A comparison question ("7 ngày kể từ D so với 7 ngày ngay trước", "so với cùng kỳ") has two periods; one
+    `between` that runs from the start of one to the end of the other adds them up (public log: 169.57 vs 69.57)."""
+    ok = [p for p in periods if p.get("ok")]
+    spans = [(p["start"], p["end"]) for p in ok] + [(p["prev_start"], p["prev_end"]) for p in ok if p.get("prev_start")]
+    is_comparison = any(p.get("prev_start") or p.get("role") == "so sánh" for p in ok)
+    if len(spans) < 2 or not is_comparison:
+        return []
+    for st in steps:
+        for f in list(getattr(st, "filters", None) or []) + [w for m in getattr(st, "metrics", None) or [] for w in m.where]:
+            if f.op != "between" or len(f.values) != 2 or not all(_DAY_LIT_RE.match(str(v).strip()) for v in f.values):
+                continue
+            lo, hi = (str(v).strip() for v in f.values)
+            if lo == "2000-01-01" or any(a <= lo and hi <= b for a, b in spans):
+                continue
+            inside = [f"{a}..{b}" for a, b in spans if lo <= a and b <= hi]
+            if len(inside) >= 2:
+                return [
+                    f"Step {st.id} lọc ngày {lo}..{hi} gộp {len(inside)} kỳ ({', '.join(inside)}). Mỗi kỳ so sánh là MỘT step "
+                    f"riêng với đúng start/end của kỳ đó (KỲ THỜI GIAN CỦA CÂU HỎI), rồi compute giữa hai step."
+                ]
+    return []
+
+
+def _period_outside_data(all_periods: List[Dict[str, Any]], span: Optional[tuple]) -> Optional[str]:
+    """Every period the question names lies wholly outside the shop's data -> unanswerable (rulebook).
+    On train: 11 questions caught, all gold `unanswerable`, no false positive in 3000."""
+    periods = [p for p in all_periods if p.get("ok")]
+    if not span or not periods or len(periods) != len(all_periods):
+        return None
+    lo, hi = span
+    if all(p["end"] < lo or p["start"] > hi for p in periods):
+        return f"Kỳ hỏi nằm ngoài khoảng dữ liệu của cửa hàng ({lo} .. {hi})."
+    return None
+
+
 def _fail(st: _QuestionState, errors: List[str], raw: Optional[str], outcome: Optional[RunOutcome], max_retries: int) -> bool:
     """Register a failed attempt. Returns True if the question is finished (retries exhausted)."""
     st.retries += 1
@@ -306,7 +499,7 @@ def _advance(
     max_retries: int,
 ) -> None:
     """Execute one agent turn: lookups -> query/compute steps -> answer gates, or schedule a retry."""
-    q_text = st.q_rec.get("question") or ""
+    q_text = st.q_text
     turn = parse_agent_turn(raw)
     if turn is None:
         turn_log["errors"] = ["Output không phải JSON AgentTurn hợp lệ."]
@@ -333,9 +526,24 @@ def _advance(
         _fail(st, turn_log["errors"], raw, None, max_retries)
         return
 
+    # rulebook mistakes with one correct reading are fixed in the plan instead of being explained again
+    repairs = repair_plan(turn, db, _q_ascii(q_text), st.periods)
+    if repairs:
+        turn_log["repairs"] = repairs
+        turn_log["repaired"] = turn.model_dump()
+        raw = turn.model_dump_json()  # a retry continues from the repaired plan
     outcome = run_steps(db, turn.steps, turn.answer_source, timeout_seconds=sql_timeout)
+    walkin = [] if outcome.errors else _walkin_repairs(turn, q_text, outcome, db)
+    if walkin:
+        repairs += walkin
+        turn_log["repairs"] = repairs
+        turn_log["repaired"] = turn.model_dump()
+        raw = turn.model_dump_json()
+        outcome = run_steps(db, turn.steps, turn.answer_source, timeout_seconds=sql_timeout)
     turn_log["steps"] = [r.to_log(20) for r in outcome.results.values()]
-    errors = list(outcome.errors) + _semantic_issues(turn, q_text, db)
+    errors = list(outcome.errors) + _semantic_issues(turn, q_text, db) + _date_issues(turn.steps, st.periods)
+    if not outcome.errors:
+        errors += _result_issues(turn, q_text, outcome)
 
     if not errors:
         pred = format_sql_result(
@@ -368,6 +576,189 @@ def _advance(
     _fail(st, errors, raw, outcome, max_retries)
 
 
+_ATOMIC_MONEY_COL_RE = re.compile(r"tien|doanh_thu|tong|amount|gia")
+_ATOMIC_QTY_COL_RE = re.compile(r"so_luong|sl|slg|sluong|quy_doi|quydoi|quy_ra")
+
+
+def _line_grain_order_col(db: BusinessDatabase, table: Optional[str]) -> Optional[str]:
+    """Order-id column of `table` when the table has several rows per order (a line / detail table)."""
+    meta = db.tables.get(table or "")
+    if meta is None:
+        return None
+    col = next((c for c in meta.column_types if _ORDER_ID_COL_RE.match(c)), None)
+    return col if col and not is_unique_key(db, table, col, {}) else None
+
+
+def _atomic_issues(turn: AtomicTurn, q_text: str, db: BusinessDatabase, entities: Sequence[str] = ()) -> List[str]:
+    """Rulebook guards for atomic plans (same intent as _semantic_issues for `query` plans)."""
+    issues: List[str] = []
+    qa = _q_ascii(q_text)
+    tools = [st.tool for st in turn.steps]
+    tables = list(db.tables)
+    asks_orders = bool(re.search(r"\bdon\b", qa)) and not re.search(r"don gia|don vi|\b(dot|lan|luot) giao\b", qa)
+    for st in turn.steps:
+        if not st.args:
+            continue
+        line_tbl = root_table(turn.steps, str(st.args[0]).strip(), tables)
+        oid = _line_grain_order_col(db, line_tbl)
+        if not oid:
+            continue
+        # one order = several rows of a detail table: counting rows counts LINES, not orders
+        if asks_orders and st.tool in ("count_rows", "group_count_rows"):
+            fix = f"count_distinct(..., {oid})" if st.tool == "count_rows" else f"group_count_distinct(..., <khoá>, {oid})"
+            issues.append(f"Step {st.id}: `{line_tbl}` có nhiều dòng cho một đơn, {st.tool} đếm DÒNG. Đếm đơn dùng {fix}.")
+            break
+        # an order-level money threshold must be tested on the order total, not on each line
+        if (
+            asks_orders
+            and st.tool in ("filter_gt", "filter_ge", "filter_lt", "filter_le", "filter_between")
+            and len(st.args) > 1
+            and _LINE_AMOUNT_RE.search(str(st.args[1]))
+        ):
+            issues.append(
+                f"Step {st.id}: ngưỡng tiền của ĐƠN không lọc từng dòng `{line_tbl}`. "
+                f"group_sum(<frame>, {oid}, {st.args[1]}) rồi filter trên gia_tri."
+            )
+            break
+    # a named item / customer in the question must be filtered on (else every item is aggregated). The entity
+    # match is fuzzy ("(L)" vs "(M)"), so any text filter on a non status / unit column counts as covering it.
+    text_filters = [
+        st for st in turn.steps
+        if st.tool.startswith("filter_") and len(st.args) > 2
+        and not _STATUS_REF_RE.search(str(st.args[1])) and not re.search(r"dvt|don_vi|dv_tinh|d_vi", str(st.args[1]))
+        and not re.match(r"^(-?[\d.,:/ -]+|s\d+)$", str(st.args[2]).strip())
+    ]
+    if entities and turn.steps and not text_filters:
+        issues.append(
+            f"Câu hỏi nhắc `{entities[0]}` nhưng không step nào lọc theo nó: filter_eq / filter_contains cột tên/mã "
+            f"(xem resolve_entity trong OBSERVATIONS) trên bảng có cột đó."
+        )
+    # "bán được bao nhiêu ly / lon / kg" (§3) is a quantity, not money
+    unit_q = re.search(r"\b(ban|xuat) (duoc|dc|ra)? ?(tong cong )?(bao nhieu|bnhiu|bn|may|nhieu) (?!tien|don|khach|lan|luot|%)([a-z]+)", qa)
+    if unit_q and turn.steps:
+        last_sum = next((st for st in reversed(turn.steps) if st.tool in ("sum", "group_sum")), None)
+        col = str(last_sum.args[-1]).strip() if last_sum is not None else ""
+        if col != "gia_tri" and _ATOMIC_MONEY_COL_RE.search(col) and not _ATOMIC_QTY_COL_RE.search(col):
+            issues.append(
+                f"Câu hỏi hỏi số {unit_q.group(5)} (số lượng, §3), không hỏi tiền: step {last_sum.id} phải cộng cột số lượng "
+                f"(quy đổi về đơn vị đó), không cộng `{last_sum.args[-1]}`."
+            )
+    if turn.answer_type == "percent" and not any(t in ("pct", "pct_change") for t in tools):
+        issues.append("answer_type='percent' cần step `pct` (a*100/b) hoặc `pct_change`.")
+    if turn.answer_type == "number" and not _PCT_QUESTION_RE.search(q_text) and any(t in ("pct", "pct_change") for t in tools):
+        issues.append("Câu hỏi không hỏi %, nhưng có step pct/pct_change. Hãy tính con số thực tế.")
+    if re.search(r"ban chay|chay nhat|chay hang|ban nhieu nhat|hot nhat|ban (duoc|dc) nhieu nhat", qa):
+        for st in turn.steps:
+            if st.tool == "group_sum" and len(st.args) == 3 and _ATOMIC_MONEY_COL_RE.search(st.args[2]) and not _ATOMIC_QTY_COL_RE.search(st.args[2]):
+                issues.append("Bán chạy (§3) xếp theo SỐ LƯỢNG quy về đơn vị cơ bản: group_sum cột số lượng (quy đổi), không cột tiền.")
+    is_revenue_q = bool(re.search(r"doanh thu|dthu|tien hang|tien ban|ban (duoc|dc)? ?(tong cong )?(bao nhieu|bnhiu|bn|nhieu) tien|thu (duoc|ve)", qa))
+    line_cols = {c for m in db.tables.values() for c in m.column_types if _LINE_AMOUNT_RE.search(c)}
+    if is_revenue_q and line_cols:
+        for st in turn.steps:
+            if st.tool in ("sum", "group_sum") and st.args:
+                col = st.args[-1].rsplit(".", 1)[-1]
+                if _HEADER_TOTAL_RE.search(col) and "tien_hang" not in col and col not in line_cols:
+                    issues.append(
+                        f"Doanh thu (§1) = tổng thành tiền CÁC DÒNG hàng, không cộng tổng tiền của đơn `{col}`. "
+                        f"Cộng một trong {sorted(line_cols)[:4]} ở bảng chi tiết."
+                    )
+                    break
+    if re.search(r"\bti le\b|\bty le\b|%", qa) and re.search(r"\bhuy\b", qa) and "valid_orders" in tools:
+        issues.append("Tỉ lệ huỷ: mẫu số là MỌI đơn đặt trong kỳ — không dùng valid_orders; đếm huỷ bằng cancelled_orders.")
+    sells = re.search(r"doanh thu|dthu|tien hang|\bban (duoc|dc|ra)\b|bao nhieu don|may don|so don", qa)
+    exempt = re.search(r"gia ban|\bhuy\b|tra hang|nhap|ton kho|no\b", qa)
+    has_status = any(_STATUS_REF_RE.search(c) for m in db.tables.values() for c in m.column_types)
+    if sells and not exempt and has_status and turn.steps and not any(t == "valid_orders" for t in tools):
+        if not any(st.tool.startswith("filter_") and len(st.args) > 1 and _STATUS_REF_RE.search(st.args[1]) for st in turn.steps):
+            issues.append("Thiếu lọc đơn hợp lệ (§1): thêm step `valid_orders` trên bảng có cột trạng thái đơn.")
+    return issues
+
+
+def _advance_atomic(
+    st: "_QuestionState",
+    raw: Optional[str],
+    turn_log: Dict[str, Any],
+    db: BusinessDatabase,
+    toolbox: ToolBox,
+    max_retries: int,
+) -> None:
+    """Atomic-tool counterpart of _advance: lookups -> atomic steps -> answer gates, or schedule a retry."""
+    q_text = st.q_text
+    turn = parse_atomic_turn(raw)
+    if turn is None:
+        turn_log["errors"] = ["Output không phải JSON AtomicTurn hợp lệ."]
+        _fail(st, turn_log["errors"], raw, None, max_retries)
+        return
+    _align_answer_type(turn, q_text)  # type: ignore[arg-type]
+    turn_log["parsed"] = turn.model_dump()
+    new_obs = _run_lookups(st, toolbox, [(c.tool, c.arg) for c in turn.lookups])
+    turn_log["lookup_observations"] = new_obs
+    if turn.answer_type == "abstain":
+        st.finish(make_abstain(st.qid), "abstain_by_agent")
+        return
+    if turn.answer_type == "unanswerable" and not turn.steps:
+        st.finish(make_unanswerable(st.qid, turn.unanswerable_reason), "unanswerable_by_agent")
+        return
+    if not turn.steps:
+        if new_obs:
+            st.feedback, st.last_raw = None, None
+            return
+        turn_log["errors"] = ["Không có `steps` nào để tính đáp án và không có lookup mới."]
+        _fail(st, turn_log["errors"], raw, None, max_retries)
+        return
+
+    srcs = list(turn.answer_source) or [turn.steps[-1].id]
+    outcome = run_atomic_steps(db, turn.steps, srcs[0])
+    turn_log["steps"] = outcome.logs
+    errors = list(outcome.errors)
+    columns, rows = outcome.columns, outcome.rows
+    if not errors and len(srcs) > 1:
+        # several SCALAR steps -> one row, in the order given (multi-number list answers)
+        vals = []
+        for s in srcs:
+            r = outcome.results.get(s)
+            if r is None or r.kind != "scalar":
+                errors.append(f"answer_source '{s}' phải là step SCALAR khi ghép nhiều nguồn.")
+                break
+            vals.append(r.value)
+        columns, rows = list(srcs), [vals]
+    entities = [o["arg"] for o in st.observations if o["tool"] == "resolve_entity" and o in st.log.get("auto_lookups", [])]
+    errors += _atomic_issues(turn, q_text, db, entities) + _date_issues(turn.steps, st.periods)
+
+    if not errors:
+        pred = format_sql_result(
+            question_id=st.qid,
+            answer_type=turn.answer_type,
+            columns=columns,
+            rows=rows,
+            month_only_date=turn.month_only_date,
+        )
+        turn_log["formatted"] = pred
+        if pred.get("type") == "abstain":
+            errors.append(
+                f"Nguồn đáp án {srcs} ra {len(rows)} dòng / NULL, không khớp answer_type='{turn.answer_type}' "
+                f"(number/percent/string cần SCALAR hoặc 1 dòng; list cần LIST hoặc nhiều SCALAR)."
+            )
+        elif pred.get("type") in ("number", "percent") and pred.get("answer") == 0:
+            if st.zero_seen:
+                st.finish(make_abstain(st.qid), "abstain_zero_after_retry")
+                return
+            st.zero_seen = True
+            errors.append("Kết quả = 0: có thể một filter loại hết dòng. Xem row_count từng step để tìm step làm rỗng.")
+        else:
+            st.finish(pred, "answered")
+            return
+    turn_log["errors"] = errors
+    missing = [m.group(1) for e in errors for m in _MISSING_VALUE_RE.finditer(e)]
+    turn_log["auto_lookups"] = _run_lookups(st, toolbox, [("resolve_entity", v) for v in missing[:3]])
+    st.retries += 1
+    if st.retries > max_retries:
+        st.finish(make_abstain(st.qid), "abstain_after_retries")
+        return
+    st.last_raw = raw
+    st.feedback = build_feedback_user_prompt(errors, outcome.logs, st.retries, max_retries, atomic=True)
+
+
 def process_business_questions(
     db: BusinessDatabase,
     schema_profile: BusinessSchemaProfile,
@@ -381,6 +772,7 @@ def process_business_questions(
     max_retries: int = 3,
     rule_index: Optional[RulebookIndex] = None,
     rulebook_mode: str = "full_retrieve",
+    tool_mode: str = "query",
 ) -> None:
     """ReAct tool-calling agent over one business: every turn of every active question in the
     mini-batch is generated in one vLLM batch (shared prefix cache). The LLM only emits tool
@@ -403,9 +795,13 @@ def process_business_questions(
         if rulebook_mode == "retrieve":
             in_system |= industry
             sys_rules = rule_index.render(in_system)
-    system_prompt = build_business_system_prompt(sys_rules, schema_profile)
+    system_prompt = build_business_system_prompt(sys_rules, schema_profile, tool_mode)
+    turn_schema = AtomicTurn if tool_mode == "atomic" else AgentTurn
     toolbox = ToolBox(db, schema_profile, cal, rules=rule_index)
+    data_span = _data_date_span(schema_profile)
     batch_size = max(1, llm_engine.hw.max_num_seqs)
+    # words of the shop's own names are never read as Telex ("bếp gas", "INSEE Power-S")
+    keep_words = name_words(e.raw_value for e in schema_profile.value_entries)
     # lookup turn + first answer + retries, plus one spare lookup-only turn
     max_turns = max_retries + 3
 
@@ -413,12 +809,13 @@ def process_business_questions(
         batch_qs = questions[start_idx : start_idx + batch_size]
         states = [
             _QuestionState(
-                q_rec=q,
+                q_rec={**q, "question_normalized": normalize_question(q.get("question") or "", keep_words)},
                 t0=time.perf_counter(),
                 log={
                     "id": q["id"],
                     "business_id": db.business_id,
                     "question": q.get("question"),
+                    "question_normalized": normalize_question(q.get("question") or "", keep_words),
                     "as_of_date": q.get("as_of_date"),
                     "hardware_profile": llm_engine.hw.profile_name,
                     "llm_backend": llm_engine.backend,
@@ -432,11 +829,16 @@ def process_business_questions(
 
         # Deterministic lookups before the first LLM turn: time windows, entity codes, status values
         for st in states:
-            q_text = st.q_rec.get("question") or ""
-            calls = [("resolve_time", ph) for ph in extract_time_phrases(q_text)]
-            calls += [("resolve_entity", v) for v in toolbox.auto_entity_mentions(q_text)]
+            q_text = st.q_text
+            st.periods = question_periods(q_text, st.q_rec.get("as_of_date") or "", cal)
+            st.log["periods"] = st.periods
+            calls = [("resolve_entity", v) for v in toolbox.auto_entity_mentions(q_text)]
             calls += [("distinct_values", c) for c in toolbox.status_columns()]
             st.log["auto_lookups"] = _run_lookups(st, toolbox, calls)
+            outside = _period_outside_data(st.periods, data_span)
+            if outside:
+                st.finish(make_unanswerable(st.qid, outside), "unanswerable_out_of_range")
+                continue
             if rule_index is not None and rulebook_mode != "full":
                 skip = (in_system - rule_index.output_rule_ids(q_text)) | other_industries
                 ids = rule_index.question_rule_ids(q_text, exclude=skip)
@@ -448,7 +850,7 @@ def process_business_questions(
             if not active:
                 break
             msgs_batch = [_build_messages(s, system_prompt, schema_profile, cal) for s in active]
-            raws = llm_engine.generate_structured_batch(msgs_batch, AgentTurn, max_tokens=1024)
+            raws = llm_engine.generate_structured_batch(msgs_batch, turn_schema, max_tokens=1536 if tool_mode == "atomic" else 1024)
             for st, msgs, raw in zip(active, msgs_batch, raws):
                 turn_log: Dict[str, Any] = {
                     "turn": turn_idx,
@@ -461,7 +863,10 @@ def process_business_questions(
                 if raw is None and llm_engine.backend == "dry_run":
                     st.finish(make_abstain(st.qid), "abstain_dry_run")
                     continue
-                _advance(st, raw, turn_log, db, toolbox, sql_timeout, max_retries)
+                if tool_mode == "atomic":
+                    _advance_atomic(st, raw, turn_log, db, toolbox, max_retries)
+                else:
+                    _advance(st, raw, turn_log, db, toolbox, sql_timeout, max_retries)
 
         for st in states:
             if st.final_pred is None:
@@ -489,6 +894,8 @@ def run_pipeline(
     result_dir: Path,
     config_path: Optional[Path] = None,
     limit_questions: Optional[int] = None,
+    question_ids: Optional[Sequence[str]] = None,
+    llm_engine: Optional[Any] = None,
 ) -> Path:
     """Main end-to-end offline inference pipeline:
     1. Load config, rulebook.md, calendar.csv, and questions.jsonl from data_dir.
@@ -509,6 +916,7 @@ def run_pipeline(
     sql_timeout = float(cfg.get("sql_timeout_seconds", 10.0))
     max_retries = int(cfg.get("max_retries", 3))
     rulebook_mode = str(os.environ.get("DATAMATE_RULEBOOK_MODE") or cfg.get("rulebook_mode", "full_retrieve"))
+    tool_mode = str(os.environ.get("DATAMATE_TOOL_MODE") or cfg.get("tool_mode", "query"))
 
     result_dir.mkdir(parents=True, exist_ok=True)
     logs_dir = result_dir / "logs"
@@ -528,6 +936,9 @@ def run_pipeline(
             if line:
                 all_questions.append(json.loads(line))
 
+    if question_ids is not None:
+        wanted = set(question_ids)
+        all_questions = [q for q in all_questions if q["id"] in wanted]
     if limit_questions is not None:
         all_questions = all_questions[:limit_questions]
 
@@ -536,13 +947,14 @@ def run_pipeline(
     for q in all_questions:
         by_business[q["business_id"]].append(q)
 
-    llm_engine = LocalLLMEngine(
-        model_path=model_path,
-        lora_path=lora_path,
-        declared_params=declared_params,
-        override_profile=override_profile,
-        seed=seed,
-    )
+    if llm_engine is None:  # tests / replay inject their own engine
+        llm_engine = LocalLLMEngine(
+            model_path=model_path,
+            lora_path=lora_path,
+            declared_params=declared_params,
+            override_profile=override_profile,
+            seed=seed,
+        )
     print(
         f"[DataMate] Hardware Profile: {llm_engine.hw.profile_name} "
         f"(GPUs={llm_engine.hw.gpu_count}, VRAM={llm_engine.hw.vram_gb_per_gpu:.1f}GB, "
@@ -588,6 +1000,7 @@ def run_pipeline(
                     max_retries=max_retries,
                     rule_index=rule_index,
                     rulebook_mode=rulebook_mode,
+                    tool_mode=tool_mode,
                 )
             except Exception as e:
                 # One broken business must not stop the run: abstain on its unanswered questions and go on.

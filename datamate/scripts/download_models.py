@@ -13,13 +13,13 @@ def main() -> None:
     parser.add_argument(
         "--repo-id",
         type=str,
-        default="Qwen/Qwen2.5-Coder-14B-Instruct-AWQ",
+        default="Qwen/Qwen3.5-9B",
         help="HuggingFace model repo ID (must be <=15B total parameters and released before 2026-10-01)",
     )
     parser.add_argument(
         "--local-dir",
         type=Path,
-        default=Path("models/Qwen2.5-Coder-14B-Instruct-AWQ"),
+        default=Path("models/Qwen3.5-9B"),
         help="Local directory to save model weights",
     )
     parser.add_argument(

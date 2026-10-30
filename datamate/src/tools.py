@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import datetime
 import re
 import unicodedata
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -10,14 +9,8 @@ from rapidfuzz import fuzz
 from src.ingest import BusinessDatabase
 from src.rulebook_index import RulebookIndex
 from src.schema import BusinessSchemaProfile, strip_accents
-from src.temporal import (
-    SolarLunarCalendar,
-    compute_temporal_windows,
-    get_month_bounds,
-    get_quarter_bounds,
-    resolve_unqualified_month,
-    resolve_unqualified_quarter,
-)
+from src.temporal import SolarLunarCalendar
+from src.time_resolver import extract_time_phrases, resolve_time_phrase  # noqa: F401  (re-exported)
 
 # Deterministic tools the LLM planner can call. Each tool takes a single string `arg`
 # and returns a JSON-serializable observation dict ({"ok": bool, ...}).
@@ -105,47 +98,6 @@ def find_direct_joins(
     joins.sort(key=lambda j: (-j["overlap"], j["on"]))
     cache[(a, b)] = joins
     return joins
-
-
-_TIME_PHRASE_RE = re.compile(
-    "|".join(
-        [
-            r"tu\s*(?:ngay\s*)?\d{1,2}[/-]\d{1,2}[/-]\d{4}\s*(?:den|toi)\s*(?:het\s*)?(?:ngay\s*)?\d{1,2}[/-]\d{1,2}[/-]\d{4}",
-            r"\d+\s*ngay\s*ke\s*tu\s*(?:ngay\s*)?\d{1,2}[/-]\d{1,2}[/-]\d{4}",
-            r"(?:tinh\s*)?(?:den|toi)\s*(?:het\s*)?(?:ngay\s*)?(?:\d{1,2}[/-]\d{1,2}[/-]\d{4}|(?:hom|bua)\s*nay)",
-            r"\d{4}-\d{1,2}-\d{1,2}",
-            r"\b\d{1,2}[/-]\d{1,2}[/-]\d{4}\b",
-            r"thang\s*\d{1,2}\s*(?:[/-]|nam)\s*\d{4}",
-            r"quy\s*\d\s*(?:[/-]|nam)\s*\d{4}",
-            r"(?:truoc\s*)?\btet\b(?:\s*nam\s*(?:nay|ngoai|truoc|\d{4}))?",
-            r"\d+\s*ngay\s*(?:gan\s*(?:nhat|day)|qua|vua\s*qua)",
-            r"\b(?:hom|bua)\s*(?:kia|qua|nay)\b",
-            r"\btuan\s*(?:nay|truoc|roi|vua\s*roi)\b",
-            r"\bthang\s*(?:nay|truoc|roi|vua\s*roi)\b",
-            r"\bquy\s*(?:nay|truoc|roi)\b",
-            r"\bnam\s*(?:nay|ngoai|truoc|roi)\b|\btu\s*dau\s*nam\b",
-            r"\bthang\s*\d{1,2}\b",
-            r"\bquy\s*\d\b",
-            r"\bnam\s*\d{4}\b",
-            r"\b\d{1,2}[/-]\d{1,2}\b",
-        ]
-    )
-)
-
-
-def _ascii_time_text(text: str) -> str:
-    s = re.sub(r"\s+", " ", strip_accents(text)).strip()
-    return re.sub(r"\bthangs\b", "thang", s)  # common typo "thangs 5/2026"
-
-
-def extract_time_phrases(question: str, limit: int = 4) -> List[str]:
-    """Time expressions in the question (accent-insensitive), in order of appearance."""
-    out: List[str] = []
-    for m in _TIME_PHRASE_RE.finditer(_ascii_time_text(question)):
-        ph = re.sub(r"\s+", " ", m.group(0)).strip()
-        if ph not in out:
-            out.append(ph)
-    return out[:limit]
 
 
 _SKIP_ENTITY_COL_RE = re.compile(r"trang_thai|tinh_trang|status|xu_ly|dvt|don_vi|ghi_chu|thoi_gian|ngay")
@@ -283,8 +235,11 @@ class ToolBox:
                 score = max(
                     fuzz.token_sort_ratio(entry.norm_lower, m_norm),
                     0.95 * fuzz.token_sort_ratio(entry.norm_ascii, m_ascii),
-                    # mention contained in a longer DB value (e.g. 'trà sữa' -> 'Trà sữa trân châu')
-                    0.9 * fuzz.partial_ratio(m_norm, entry.norm_lower) if len(m_norm) >= 4 else 0.0,
+                    # mention contained in a longer DB value (e.g. 'trà sữa' -> 'Trà sữa trân châu'); a shorter DB
+                    # value inside the mention ('Amoxicillin' in 'amoxicillin 500mg') ranks below the full product
+                    (0.9 if len(m_norm) <= len(entry.norm_lower) else 0.85) * fuzz.partial_ratio(m_norm, entry.norm_lower)
+                    if len(m_norm) >= 4
+                    else 0.0,
                 )
             if score >= 70.0:
                 scored.append((score, entry))
@@ -335,144 +290,7 @@ class ToolBox:
         return self.rules.lookup(arg)
 
     def resolve_time(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
-        if not as_of_date:
-            return {"ok": False, "error": "Thiếu as_of_date"}
-        as_of = datetime.date.fromisoformat(as_of_date.strip())
-        # Accent-insensitive: questions are often typed without diacritics ("thang 7/2026", "hom nay")
-        s = _ascii_time_text(arg)
-        w = compute_temporal_windows(as_of_date, self.cal)
-
-        def out(start: datetime.date | str, end: datetime.date | str, rule: str, **extra: Any) -> Dict[str, Any]:
-            st = start.isoformat() if isinstance(start, datetime.date) else start
-            en = end.isoformat() if isinstance(end, datetime.date) else end
-            res: Dict[str, Any] = {"ok": True, "mention": arg, "start": st, "end": en, "rule": rule}
-            # Data after as_of_date never counts (rulebook §2)
-            if en > as_of.isoformat():
-                res["end"] = as_of.isoformat()
-                res["note"] = f"cắt tại as_of_date {as_of.isoformat()}"
-            if st > as_of.isoformat():
-                res["note"] = "kỳ hỏi nằm hoàn toàn sau as_of_date"
-            res.update(extra)
-            return res
-
-        def dmy(d: str, m: str, y: str) -> datetime.date:
-            return datetime.date(int(y), int(m), int(d))
-
-        # Range: từ 20/10/2025 đến hết 26/10/2025
-        m = re.search(
-            r"tu\s*(?:ngay\s*)?(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*(?:den|toi)\s*(?:het\s*)?(?:ngay\s*)?(\d{1,2})[/-](\d{1,2})[/-](\d{4})",
-            s,
-        )
-        if m:
-            return out(dmy(*m.group(1, 2, 3)), dmy(*m.group(4, 5, 6)), "từ X đến Y, gồm cả 2 đầu")
-        # N ngày kể từ ngày D (+ N ngày ngay trước D, for price-change effect questions)
-        m = re.search(r"(\d+)\s*ngay\s*ke\s*tu\s*(?:ngay\s*)?(\d{1,2})[/-](\d{1,2})[/-](\d{4})", s)
-        if m:
-            n, d = int(m.group(1)), dmy(*m.group(2, 3, 4))
-            return out(
-                d,
-                d + datetime.timedelta(days=n - 1),
-                f"{n} ngày kể từ D (tính cả D)",
-                prev_start=(d - datetime.timedelta(days=n)).isoformat(),
-                prev_end=(d - datetime.timedelta(days=1)).isoformat(),
-            )
-        # Balance "as of" a day (còn nợ / còn tồn đến hết ngày X): everything from the start of the data (§2)
-        m = re.search(r"(?:den|toi)\s*(?:het\s*)?(?:ngay\s*)?(?:(\d{1,2})[/-](\d{1,2})[/-](\d{4})|(?:hom|bua)\s*nay)", s)
-        if m and not re.search(r"\btu\b", s[: m.start()]):
-            d = dmy(*m.group(1, 2, 3)) if m.group(1) else as_of
-            return out(
-                "2000-01-01",
-                d,
-                "tình trạng đến hết ngày X: mọi phát sinh TỪ ĐẦU DỮ LIỆU đến hết X (filter `<=` X), không lọc từ đầu tháng",
-            )
-        # Explicit day: 2025-01-15, 15/1/2025
-        m = re.search(r"(\d{4})-(\d{1,2})-(\d{1,2})", s)
-        if m:
-            d = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-            return out(d, d, "ngày cụ thể")
-        m = re.search(r"(?<!thang )(?<!quy )\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", s)
-        if m:
-            d = dmy(*m.group(1, 2, 3))
-            return out(d, d, "ngày cụ thể")
-
-        # Month / quarter with year: tháng 1/2025, tháng 1 năm 2025, quý 4/2025
-        m = re.search(r"thang\s*(\d{1,2})\s*(?:[/-]|nam)\s*(\d{4})", s)
-        if m:
-            st, en = get_month_bounds(int(m.group(2)), int(m.group(1)))
-            return out(st, en, "cả tháng có ghi năm")
-        m = re.search(r"quy\s*(\d)\s*(?:[/-]|nam)\s*(\d{4})", s)
-        if m:
-            st, en = get_quarter_bounds(int(m.group(2)), int(m.group(1)))
-            return out(st, en, "cả quý có ghi năm")
-
-        # Tết windows (calendar.csv, 23 tháng Chạp -> mùng 10)
-        if re.search(r"\btet\b", s):
-            year = as_of.year
-            m_y = re.search(r"(\d{4})", s)
-            if m_y:
-                year = int(m_y.group(1))
-            elif re.search(r"nam\s*(?:ngoai|truoc|roi)", s):
-                year = as_of.year - 1
-            prefix = "truoc_tet_" if re.search(r"truoc\s*tet", s) else "tet_"
-            key = f"{prefix}{year}"
-            if key in w:
-                return out(w[key][0], w[key][1], f"{key} theo calendar.csv")
-            return {"ok": False, "mention": arg, "error": f"Không có cửa sổ {key} trong calendar.csv"}
-
-        # Relative windows (rulebook §2)
-        m = re.search(r"(\d+)\s*ngay\s*(?:gan\s*(?:nhat|day)|qua|vua\s*qua)", s)
-        if m:
-            n = int(m.group(1))
-            return out(as_of - datetime.timedelta(days=n - 1), as_of, f"{n} ngày gần nhất kể cả hôm nay")
-        relative: List[Tuple[str, str]] = [
-            (r"\b(?:hom|bua)\s*kia\b", "hom_kia"),
-            (r"\b(?:hom|bua)\s*qua\b", "hom_qua"),
-            (r"\b(?:hom|bua)\s*nay\b", "hom_nay"),
-            (r"\btuan\s*nay\b", "tuan_nay"),
-            (r"\btuan\s*(?:truoc|roi|vua\s*roi)\b", "tuan_truoc"),
-            (r"\bthang\s*nay\b", "thang_nay"),
-            (r"\bthang\s*(?:truoc|roi|vua\s*roi)\b", "thang_truoc_ca_thang"),
-            (r"\bquy\s*nay\b", "quy_nay"),
-            (r"\bquy\s*(?:truoc|roi)\b", "quy_truoc"),
-            (r"\bnam\s*nay\b|\btu\s*dau\s*nam\b", "tu_dau_nam"),
-            (r"\bnam\s*(?:ngoai|truoc|roi)\b", "nam_ngoai"),
-        ]
-        for pat, key in relative:
-            if re.search(pat, s):
-                if key == "hom_kia":
-                    d = as_of - datetime.timedelta(days=2)
-                    return out(d, d, "hôm kia")
-                return out(w[key][0], w[key][1], key)
-
-        # Unqualified month / quarter / year / day
-        m = re.search(r"\bthang\s*(\d{1,2})\b", s)
-        if m and 1 <= int(m.group(1)) <= 12:
-            month = int(m.group(1))
-            year = resolve_unqualified_month(as_of, month)
-            st, en = get_month_bounds(year, month)
-            return out(st, en, "tháng không ghi năm -> năm nay nếu không sau hôm nay, ngược lại năm trước")
-        m = re.search(r"\bquy\s*(\d)\b", s)
-        if m and 1 <= int(m.group(1)) <= 4:
-            quarter = int(m.group(1))
-            year = resolve_unqualified_quarter(as_of, quarter)
-            st, en = get_quarter_bounds(year, quarter)
-            return out(st, en, "quý không ghi năm")
-        m = re.search(r"\bnam\s*(\d{4})\b", s)
-        if m:
-            y = int(m.group(1))
-            return out(datetime.date(y, 1, 1), datetime.date(y, 12, 31), "cả năm")
-        m = re.search(r"\b(\d{1,2})[/-](\d{1,2})\b", s)
-        if m:
-            day, month = int(m.group(1)), int(m.group(2))
-            year = as_of.year if (month, day) <= (as_of.month, as_of.day) else as_of.year - 1
-            d = datetime.date(year, month, day)
-            return out(d, d, "ngày không ghi năm")
-
-        return {
-            "ok": False,
-            "mention": arg,
-            "error": "Không phân tích được cụm thời gian; xem BẢNG QUY ĐỔI THỜI GIAN trong prompt.",
-        }
+        return resolve_time_phrase(arg, as_of_date, self.cal)
 
     def distinct_values(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
         tname, col, err = self._split_table_col(arg)

@@ -279,7 +279,7 @@ class QueryCompiler:
             "date": f"SUBSTR({txt}, 1, 10)",
             "month": f"SUBSTR({txt}, 1, 7)",
             "year": f"SUBSTR({txt}, 1, 4)",
-            "hour": f"TRY_CAST(SUBSTR({txt}, 12, 2) AS INTEGER)",
+            "hour": f"TRY_CAST(REGEXP_EXTRACT({txt}, '(\\d{{1,2}}):\\d{{2}}', 1) AS INTEGER)",
             "weekday": f"ISODOW(TRY_CAST(SUBSTR({txt}, 1, 10) AS DATE))",
         }[fn]
         return expr, f"{fn}_{col}", "INTEGER" if fn in ("hour", "weekday") else "VARCHAR"
@@ -321,14 +321,16 @@ class QueryCompiler:
             if f.value is None:
                 raise CompileError(f"Filter '{f.column} {op}' thiếu `value`.")
             lhs, ph = self._operand(expr, ctype, f.value, params)
-            sql_op = "<>" if op == "!=" else op
-            return f"{lhs} {sql_op} {ph}"
+            if op == "!=":  # SQL `<>` drops NULLs; "not X" keeps rows with no value
+                return f"({expr} IS NULL OR {lhs} <> {ph})"
+            return f"{lhs} {op} {ph}"
         if op == "between":
             if len(f.values) != 2:
                 raise CompileError(f"Filter '{f.column} between' cần `values` = [start, end].")
-            lhs, _ = self._operand(expr, ctype, f.values[0], params)
-            self._operand(expr, ctype, f.values[1], params)
-            return f"{lhs} BETWEEN ? AND ?"
+            # each bound at its own precision: between '2026-04-01' and '2026-05' keeps all of May
+            lo, _ = self._operand(expr, ctype, f.values[0], params)
+            hi, _ = self._operand(expr, ctype, f.values[1], params)
+            return f"{lo} >= ? AND {hi} <= ?"
         if op in ("in", "not_in"):
             if not f.values:
                 raise CompileError(f"Filter '{f.column} {op}' thiếu `values`.")
@@ -819,8 +821,22 @@ def run_steps(
             idx = r.columns.index(col)
             out.columns, out.rows = [col], [[x[idx]] for x in r.rows]
         else:
-            out.columns = list(sources)
-            out.rows = [[_ref_value(s, results) for s in sources]]
+            sids = {s.partition(".")[0] for s in sources}
+            r = results.get(next(iter(sids))) if len(sids) == 1 else None
+            if r is not None and r.tool == "query" and len(r.rows) != 1 and all("." in s for s in sources):
+                # several columns of ONE multi-row step = a table (['q1.ten_khach', 'q1.con_no'])
+                cols = []
+                for s in sources:
+                    col = s.partition(".")[2]
+                    col = col if col in r.columns else _alias_of(col)
+                    if col not in r.columns:
+                        raise CompileError(f"answer_source '{s}' không hợp lệ. Cột của {r.step_id}: {r.columns}.")
+                    cols.append(col)
+                idx = [r.columns.index(c) for c in cols]
+                out.columns, out.rows = cols, [[row[i] for i in idx] for row in r.rows]
+            else:
+                out.columns = list(sources)
+                out.rows = [[_ref_value(s, results) for s in sources]]
     except CompileError as e:
         out.errors.append(str(e))
     return out

@@ -215,8 +215,12 @@ class LocalLLMEngine:
         messages_batch: Sequence[List[Dict[str, str]]],
         schema_cls: Type[BaseModel],
         max_tokens: int = 1024,
+        sampling: Optional[Sequence[Dict[str, Any]]] = None,
     ) -> List[Optional[str]]:
-        """Generate structured JSON strings for a batch of chat conversations using greedy decoding."""
+        """Generate structured JSON strings for a batch of chat conversations.
+
+        Greedy by default. `sampling` (vLLM only) gives one dict per conversation with any of
+        temperature / top_p / top_k / seed, e.g. for drawing several independent plans per question."""
         if not messages_batch:
             return []
 
@@ -227,36 +231,32 @@ class LocalLLMEngine:
             from vllm import SamplingParams
 
             json_schema = schema_cls.model_json_schema()
-            sampling_params = None
-            # Support both vLLM v0.26+ (StructuredOutputsParams) and earlier vLLM (GuidedDecodingParams)
-            try:
-                from vllm.sampling_params import StructuredOutputsParams
 
-                sampling_params = SamplingParams(
-                    temperature=0.0,
-                    top_p=1.0,
+            def make_params(cfg: Dict[str, Any]) -> Any:
+                base = dict(
+                    temperature=float(cfg.get("temperature", 0.0)),
+                    top_p=float(cfg.get("top_p", 1.0)),
+                    top_k=int(cfg.get("top_k", -1)),
                     max_tokens=max_tokens,
-                    seed=self.seed,
-                    structured_outputs=StructuredOutputsParams(json=json_schema),
+                    seed=int(cfg.get("seed", self.seed)),
                 )
-            except Exception:
+                # Support both vLLM v0.26+ (StructuredOutputsParams) and earlier vLLM (GuidedDecodingParams)
                 try:
-                    from vllm.sampling_params import GuidedDecodingParams
+                    from vllm.sampling_params import StructuredOutputsParams
 
-                    sampling_params = SamplingParams(
-                        temperature=0.0,
-                        top_p=1.0,
-                        max_tokens=max_tokens,
-                        seed=self.seed,
-                        guided_decoding=GuidedDecodingParams(json=json_schema),
-                    )
+                    return SamplingParams(**base, structured_outputs=StructuredOutputsParams(json=json_schema))
                 except Exception:
-                    sampling_params = SamplingParams(
-                        temperature=0.0,
-                        top_p=1.0,
-                        max_tokens=max_tokens,
-                        seed=self.seed,
-                    )
+                    try:
+                        from vllm.sampling_params import GuidedDecodingParams
+
+                        return SamplingParams(**base, guided_decoding=GuidedDecodingParams(json=json_schema))
+                    except Exception:
+                        return SamplingParams(**base)
+
+            if sampling is None:
+                sampling_params: Any = make_params({})
+            else:
+                sampling_params = [make_params(c or {}) for c in sampling]
 
             tokenizer = self._vllm_engine.get_tokenizer()
             max_input_tokens = max(1024, self.hw.max_model_len - max_tokens - 64)

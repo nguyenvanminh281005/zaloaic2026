@@ -28,6 +28,12 @@ python3 scripts/download_models.py --repo-id Qwen/Qwen2.5-Coder-14B-Instruct-AWQ
 # 3. Run local evaluation on training split
 PYTHONPATH=. python3 scripts/evaluate_train.py --limit 100
 
+# 3b. Hard-case list (../data/datamate/list_distinct_query.txt, train ids with gold answers)
+PYTHONPATH=. python3 scripts/eval_hard.py --mode llm                     # full run (GPU)
+PYTHONPATH=. python3 scripts/eval_hard.py --mode replay \
+    --replay-logs outputs/train_eval/logs                                # no GPU: old LLM outputs through current code
+PYTHONPATH=. python3 scripts/eval_hard.py --mode score --submission outputs/hard_eval/submission.jsonl
+
 # 4. Official Docker entrypoint (/data -> /result/submission.jsonl)
 ./predict.sh /data /result
 ```

@@ -17,3 +17,5 @@ max_retries: 3
 # "full_retrieve" (full + the rules retrieved for each question in its user prompt) |
 # "retrieve" (system prompt = core + shop-industry rules only; question rules in the user prompt)
 rulebook_mode: "full_retrieve"
+# Agent tools: "query" (one compiled query per step, auto-join) | "atomic" (one simple operation per step, no join)
+tool_mode: "query"
