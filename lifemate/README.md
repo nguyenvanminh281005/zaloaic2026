@@ -79,6 +79,9 @@ bash scripts/sync_vast.sh pull           # outputs/ back to the local machine
 GPU stack: vllm 0.31.0, torch 2.13.0 (CUDA 13.0, NVIDIA driver >= 580), transformers 5.17.0. LLM backends are JSON configs in `configs/`
 (`engine`: `vllm` or `hf`; `tool_mode`: `native` passes the tools to the chat template, `text` lists them compactly in the system prompt).
 
+`docs/report.html` section 2.1 shows the exact prompt of one sample; regenerate it after a prompt change with
+`PYTHONPATH=. python scripts/render_prompt.py --id train_0070 --template <chat_template.jinja of Qwen/Qwen3.5-4B>` (needs `../data/lifemate`, jinja2).
+
 ## Splits
 
 | File | Samples | Use |
