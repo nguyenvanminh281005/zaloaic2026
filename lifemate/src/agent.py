@@ -15,7 +15,7 @@ from src.optfilter import OptFilter
 from src.rules import apply_rules, empty_hint, has_explicit_date, mail_request, offset_hint
 from src.prompts import BLOCKED_SEARCH, DUPLICATE_ERROR, EMPTY_HINT, INVALID_SUFFIX, NUDGE, UNAVAILABLE_HINT, format_shots
 from src.prompts import system_prompt as system_prompt_en
-from src.tools import available_tools, function_specs, to_json
+from src.tools import available_tools, function_specs, observation
 
 ASK_TOOL = "sys.ask_missing_info"
 WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật")
@@ -98,7 +98,7 @@ def assistant_message(calls: Sequence[Dict[str, Any]], text: str = "") -> Dict[s
 
 
 def tool_message(name: str, result: Dict[str, Any]) -> Dict[str, Any]:
-    return {"role": "tool", "name": name, "content": to_json(result)}
+    return {"role": "tool", "name": name, "content": observation(result)}
 
 
 def history_messages(sample: Dict[str, Any], transcripts: Dict[str, str]) -> List[Dict[str, Any]]:

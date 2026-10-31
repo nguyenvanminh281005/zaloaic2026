@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from src.tools import available_tools, compact_tool, estimate_tokens, function_spec, installed_tool_names
+from src.tools import OBS_CHARS, available_tools, compact_tool, estimate_tokens, function_spec, installed_tool_names, observation
 
 SPECS = {
     "contacts.update": {
@@ -34,10 +34,16 @@ def test_available_tools_follow_installed_apps_plus_sys() -> None:
 def test_function_spec_drops_scorer_keys_and_states_one_of() -> None:
     fn = function_spec(SPECS["contacts.update"])["function"]
     assert fn["name"] == "contacts.update"
-    assert "phone | email" in fn["description"]
+    assert fn["description"] == "Sửa số/email liên hệ (requires one of: phone / email)"
+    assert "x-one-of" not in fn["parameters"]
     assert all(not k.startswith("x-") for p in fn["parameters"]["properties"].values() for k in p)
     assert fn["parameters"]["required"] == ["contact_id"]
-    assert "Trả về: contacts[]" in function_spec(SPECS["contacts.search"])["function"]["description"]
+    assert function_spec(SPECS["contacts.search"])["function"]["description"] == "Tìm liên hệ"  # `returns` is not added: the SFT model never saw it
+
+
+def test_observation_is_plain_json_cut_at_the_limit() -> None:
+    assert observation({"ok": True, "items": ["đ"]}) == '{"ok": true, "items": ["đ"]}'
+    assert len(observation({"text": "x" * 10 * OBS_CHARS})) == OBS_CHARS
 
 
 def test_compact_tool_marks_required() -> None:

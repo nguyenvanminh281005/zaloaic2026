@@ -57,6 +57,18 @@ On Windows set `PYTHONUTF8=1` when printing Vietnamese to the console.
 | `--ask-ends-run` | off | `sys.ask_missing_info` ends the sample; by default the LLM goes on with the other parts of the request |
 | `--bank-ids all` | `splits/train_fit.txt` | the examples and the filter statistics come from every train sample; use it for public/private runs, never when scoring on train |
 
+## Best model so far: LoRA SFT at strength 0.75 (public 54.63)
+
+Qwen3.5-4B fine-tuned with LoRA on the 1,061 `sft_train` rows (code in the team member's `run/sft/`, not in this repo), merged into the base weights at strength 0.75 (same 4.66B parameters). The weights are not in git; to rebuild them from the trained `lora_final.pt`:
+
+```bash
+PYTHONPATH=. .venv/bin/python scripts/merge_lora.py --lora <lora_final.pt>     # -> models/lifemate-sft-lam0.75 (--lam 0.75 by default)
+PYTHONPATH=. .venv/bin/python scripts/predict.py --split public_test --llm configs/qwen3.5-4b-sft.json \
+    --transcripts outputs/transcripts/<asr cache>.jsonl --bank-ids all --out outputs/public_sft/submission.jsonl
+```
+
+The model was trained on the exact prompts `src/` builds, so these must stay byte-identical unless it is trained again: the system prompt and examples, the BM25 retrieval over words and word pairs (`src/examples.py`), the tool descriptions (the catalog's own text plus the x-one-of rule, no `returns`), and tool results as `json.dumps` cut at 6,000 characters (`src/tools.py: observation`). This was checked against the pipeline that produced the scores: 300 dev samples and 634 public samples, 3,170 steps, identical text after the chat template, identical calls and `state_hash`.
+
 Measurements, failure analysis and next steps: [docs/RESULTS.md](docs/RESULTS.md). The HTML reports in `docs/` explain the algorithm (`report.html`) and the task from scratch (`bai_toan.html`).
 
 ## GPU machine (Vast.ai)

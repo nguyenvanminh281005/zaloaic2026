@@ -5,7 +5,7 @@
 > Kế hoạch trực quan: https://claude.ai/artifact/PsR3c7swuKb4sYhbvJMmJp
 > Ghi chú cho Claude Code: [CLAUDE.md](CLAUDE.md)
 
-**Đang làm:** Bước 5 · Cải tiến có đo lường (29/10). Tân đo thêm trên Kaggle (HF, T4): Qwen3.5-4B + 3 ví dụ BM25 + bộ lọc tham số tùy chọn đạt 51,52 trên 300 mẫu train ngẫu nhiên, public v3 **39,73**, v4 **40,36**, v5 **40,89** (v2: 36,98). Đã port vào `src/` (prompt tiếng Anh, bảng ngày, bộ lọc, guard); **việc đầu tiên: chạy `predict.py` mới trên vLLM để đo lại trên `dev`** và đối chiếu [docs/RESULTS.md](docs/RESULTS.md). Sau đó: ví dụ cho 34 tool mới (45% mẫu public), hỏi lại đúng lúc, Docker.
+**Đang làm:** Bước 5 → 6 (31/10). Bản tốt nhất hiện nay là Qwen3.5-4B + LoRA SFT gộp với hệ số 0,75: **public 54,63** (model gốc 41,09; LoRA đủ hệ số 54,04); dev 78,15 với transcript chuẩn (model gốc 56,66). Mã huấn luyện và bộ đo nằm ngoài repo (`run/sft/`, `run/lifemate.py` của Tân); `src/` đã được chỉnh để dựng prompt **trùng từng ký tự** với pipeline đã đo (kiểm trên 300 mẫu dev và 634 mẫu public: 3.170 bước, văn bản sau chat template giống hệt, cùng lời gọi và `state_hash`): LoRA chỉ đúng khi prompt giống lúc huấn luyện, nên đừng đổi mô tả tool, cách truy hồi ví dụ hay định dạng kết quả tool mà không huấn luyện lại. Việc tiếp theo: Docker offline, đo độ trễ trên GPU lớp A30, kiểm tra hai lần chạy giống nhau (vLLM lệch ~5% mẫu giữa hai lần chạy), đo ASR làm mất bao nhiêu điểm trên dev. Chi tiết: [docs/RESULTS.md](docs/RESULTS.md).
 
 > Quy ước git: mọi thay đổi chỉ nằm trong `lifemate/` (kể cả `lifemate/.gitignore`), không sửa file ở gốc repo hay `datamate/`, để không xung đột với nhóm DataMate.
 
@@ -157,11 +157,11 @@ Mỗi thay đổi: giả thuyết → chạy dev + app ẩn → chấm → đọ
 - [x] **[Claude]** Phân tích lỗi theo nhóm: ASR sai · chọn sai tool · sai tham số · thiếu bước đọc · nhầm 3 nhánh (29/10, trên 300 mẫu train và trên bài nộp public; kết quả ở [docs/RESULTS.md](docs/RESULTS.md))
 - [x] **[Claude]** Bộ lọc tham số tùy chọn (`src/optfilter.py`, `--opt-filter 0.2`): bỏ tham số mà đáp án hiếm khi truyền, +4,9 điểm trên 300 mẫu train (đo ở pipeline Kaggle)
 - [x] **[Claude]** Prompt tiếng Anh + bảng ngày 23 dòng có nhãn tuần + gợi ý ngày (`src/prompts.py`, `src/dates.py`); `ask_missing_info` không còn kết thúc mẫu; guard chống lặp (`--guards`)
-- [ ] **[Claude]** Đo lại cấu hình mới trên vLLM với `dev` và `unseen_apps` (chưa có số liệu trên pipeline này)
+- [x] **[Claude]** Đo lại cấu hình mới trên vLLM với `dev` và `unseen_apps` (31/10, pipeline `run/` đã chứng minh trùng `src/`): model gốc dev 56,66 · unseen_apps 58,51; LoRA v1 78,78 · 72,03; hệ số 0,75: 78,15 · 71,56
 - [ ] **[Claude]** Ví dụ cho 34 tool mới của public: hạ ưu tiên, đo trên `unseen_apps` cho thấy tool mới chỉ mất 0,83 điểm (xem [docs/RESULTS.md](docs/RESULTS.md))
-- [ ] **[Claude]** Dữ liệu fine-tune từ train (sinh `tool_results` thật bằng `ToolEnv`)
+- [x] **[Claude]** Dữ liệu fine-tune từ train (sinh `tool_results` thật bằng `ToolEnv`): 1.061 mẫu, đúng prompt lúc chạy, loss chỉ trên lượt assistant (`run/sft/build_data.py`, chưa port vào repo)
 - [ ] **[Claude]** Dữ liệu tổng hợp cho app chưa có trong train (dịch vụ ngoài chỉ dùng lúc phát triển)
-- [ ] **[Claude]** Fine-tune LoRA cho LLM (thuê card lớn hơn nếu cần)
+- [x] **[Claude]** Fine-tune LoRA cho LLM: r16, alpha 32, mọi lớp tuyến tính của phần ngôn ngữ, 2 epoch, ~6 giờ trên H100 (`run/sft/train_lora.py`, chưa port); gộp vào trọng số bằng `scripts/merge_lora.py` (`--lam 0.75` mặc định), cấu hình `configs/qwen3.5-4b-sft.json`
 - [ ] **[Claude]** Cải thiện ASR hoặc sửa tên riêng nghe sai
 - [ ] **[Claude]** Tối ưu tốc độ: lượng tử hoá, cache prefix, rút gọn prompt → p95 < 20 s
 - [ ] **[Bạn]** Nộp public 1–2 lần/ngày, chỉ phiên bản tốt nhất (quota 5 lần/ngày)
@@ -221,6 +221,8 @@ Mỗi thay đổi: giả thuyết → chạy dev + app ẩn → chấm → đọ
 | 29/10 | v3 (Kaggle) | Qwen3.5-4B + 3 ví dụ BM25 (cả 1.545 mẫu train khi nộp) + bộ lọc tham số tùy chọn 0.2 + bảng ngày 23 dòng có nhãn tuần + ASR fine-tune; prompt tiếng Anh | 51,0 (300 mẫu train ngẫu nhiên, transcript chuẩn, **không phải dev**) | **39,73** | ~30 s trên T4, HF | 45% mẫu public dùng tool mới; 81 mẫu hỏi bằng chữ thay vì `ask_missing_info`, 19 mẫu chạm 8 bước. Chi tiết: [docs/RESULTS.md](docs/RESULTS.md) |
 | 29/10 | v4 (code trong `src/`) | v3 + gợi ý ngày tính bằng mã + guard (nhắc một lần khi hỏi bằng chữ, danh sách tool khi gọi tool không có, gợi ý khi tra cứu rỗng, dừng khi kẹt) | train 300 mẫu (Kaggle): 51,21 | **40,36** (29/10 13:03) | | trên public: hỏi bằng chữ 79 → 24 mẫu, chạm 8 bước 19 → 11; điểm thật chờ nộp, xem RESULTS.md |
 | 30/10 | v5 (code trong `src/`) | v4 + quy tắc bằng mã (`src/rules.py`: bỏ query liên hệ khi soạn email và sau tra cứu rỗng, bỏ ngày trong `list_events`, gợi ý riêng theo tool khi rỗng, chặn tool sau 2 lần rỗng) | bench 51,75–52,03 (từ 51,21) | **40,89** (30/10 08:22) | | tra cứu rỗng trên public 0,31 → 0,21 mỗi mẫu; gợi ý giờ dời thử và bỏ vì không có lợi; xem RESULTS.md |
+| 31/10 | v6 (LoRA SFT) | v5 + LoRA trên Qwen3.5-4B (1.061 mẫu train, 2 epoch, transcript chuẩn), gộp đủ hệ số | **78,78** (dev 300, transcript chuẩn; model gốc 56,66) · unseen_apps 72,03 | **54,04** | | bài rỗng trên public 26 → 74: model từ chối nhiều hơn ở tool mới |
+| 31/10 | v7 (LoRA SFT, hệ số 0,75) | v6 gộp với hệ số 0,75 (`scripts/merge_lora.py`) | 78,15 · unseen_apps 71,56 | **54,63** | | bài rỗng 74 → 56; hai bài hơn kém 0,59 điểm nằm trong nhiễu (~1,4); `src/` dựng prompt trùng pipeline đã đo |
 
 WER trên audio dev (942 clip, chưa chuẩn hoá số ↔ chữ): whisper-large-v3-turbo 34,1% (có ảo giác, lặp) · Qwen3-ASR-0.6B 33,4% · **PhoWhisper-medium 28,1%**.
 
