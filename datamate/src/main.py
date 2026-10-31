@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 import yaml
+from pydantic import BaseModel, Field
 
 from src.answer import (
     format_sql_result,
@@ -66,15 +67,53 @@ _MISSING_VALUE_RE = re.compile(r"giá trị '([^']+)' KHÔNG có")
 OBS_PREVIEW_ROWS = 10
 
 
+class AnswerJudgeVerdict(BaseModel):
+    matches_request: bool = Field(description="True when the answer's meaning, type, shape, and requested parts match the question.")
+    reasoning: str = Field(description="One concise actionable reason. Do not recalculate numeric values.")
+
+
 def _align_answer_type(turn: AgentTurn, q_text: str) -> None:
-    """Align explicit scalar counts and percentages before repairing the plan."""
+    """Align answer shape with explicit question intent before repairing the plan."""
+    qa = _q_ascii(q_text or "")
+    monthly_values = _asks_monthly_value_list(qa)
     has_pct = bool(_PCT_QUESTION_RE.search(q_text or ""))
-    if has_pct and turn.answer_type == "number":
+    if monthly_values:
+        # A question asking for the value of each month requests an ordered list,
+        # even when the planner mistakes it for a yes/no trend question.
+        turn.answer_type = "list"
+    elif has_pct and turn.answer_type == "number":
         turn.answer_type = "percent"
     elif not has_pct and turn.answer_type == "percent":
         turn.answer_type = "number"
-    if not has_pct and turn.answer_type in ("list", "string") and asks_total_group_count(_q_ascii(q_text)):
+    if not monthly_values and not has_pct and turn.answer_type in ("list", "string") and asks_total_group_count(qa):
         turn.answer_type = "number"
+
+
+_MONTHLY_VALUE_CUE_RE = re.compile(
+    r"\b(?:3|ba) thang lien nhau\b|\bmoi thang\b|\blan luot\b|\btheo thu tu\b"
+)
+_MONTHLY_TREND_CUE_RE = re.compile(r"tang lien tuc|tang lien tiep|co tang lien tuc|co tang lien tiep")
+
+
+def _asks_monthly_value_list(qa: str) -> bool:
+    """True for requests for one value per month, excluding explicit trend yes/no questions."""
+    return bool(
+        re.search(r"doanh thu|dthu", qa)
+        and _MONTHLY_VALUE_CUE_RE.search(qa)
+        and re.search(r"bao nhieu|bnhiu|bnh|bn|muc nao", qa)
+        and not _MONTHLY_TREND_CUE_RE.search(qa)
+    )
+
+
+def _monthly_list_answer_issue(qa: str, pred: Dict[str, Any]) -> Optional[str]:
+    """Last-line contract check: monthly value sequences cannot be a scalar/boolean or singleton."""
+    if not _asks_monthly_value_list(qa):
+        return None
+    answer = pred.get("answer")
+    if (pred.get("type") != "list" or not isinstance(answer, list) or len(answer) < 2
+            or any(not isinstance(value, (int, float)) or isinstance(value, bool) for value in answer)):
+        return "Câu hỏi yêu cầu doanh thu từng tháng; đáp án cuối phải là list gồm các số doanh thu theo thứ tự tháng, không phải boolean hoặc một giá trị đơn. Hãy sửa plan và answer_source."
+    return None
 
 
 _STATUS_REF_RE = re.compile(r"trang_thai|tinh_trang|tinhtrang|status|xu_ly|ghi_chu_tt|ket_qua|tien_do")
@@ -100,7 +139,7 @@ def _requires_valid_orders(qa: str) -> bool:
 _HEADER_TOTAL_RE = re.compile(r"(^|\.)(tong|tongtien)|tong_bill|sau_giam|khach_tra|can_tra|phai_tra|da_thu|thuc_thu|da_tra|tien_khach")
 _LINE_AMOUNT_RE = re.compile(r"thanh_tien|tien_ban|amount|(^|_)t_tien$")
 _ITEM_COL_RE = re.compile(r"^(ma_hang|ma_sp|ma_san_pham|ma_hh|sku|ma_sku|id_sp|ma_mon|ten_hang|ten_sp|ten_san_pham|san_pham|mat_hang|product)$")
-_PAY_COL_RE = re.compile(r"phuong_thuc|hinh_thuc|pttt|thanh_toan")
+_PAY_COL_RE = re.compile(r"phuong_thuc|hinh_thuc|pttt|thanh_toan|tra_bang|trabang|httt")
 _DEBT_Q_RE = re.compile(r"\b(con|dang|cong|tong|khach) no\b|\bcon thieu\b|\bno (cua hang|shop|tiem|bao nhieu)\b")
 _DEBT_FLOW_RE = re.compile(r"\b(tra|thu) no\b|\bno them\b")
 _MONEY_REF_RE = re.compile(r"thanh_tien|tien_ban|amount|tong|doanh_thu|tien_hang")
@@ -310,6 +349,23 @@ def _shape_issues(turn: AgentTurn, q_text: str, qa: str) -> List[str]:
     unsold items ('ế') compare the period with the time before it."""
     issues: List[str] = _multi_answer_issues(turn, qa)
     queries = [st for st in turn.steps if st.tool == "query"]
+    if _asks_monthly_value_list(qa) and any(hasattr(st, "group_by") for st in turn.steps):
+        if turn.answer_type != "list":
+            issues.append("Câu hỏi yêu cầu một doanh thu cho mỗi tháng: answer_type phải là list theo thứ tự tháng, không phải boolean hay tổng gộp.")
+        sources = turn.answer_source or ([turn.steps[-1].id] if turn.steps else [])
+        monthly_queries = [
+            st for st in turn.steps
+            if st.tool == "query" and any(re.match(r"\s*month\s*\(", group, re.I) for group in st.group_by)
+        ]
+        monthly_grouped = bool(monthly_queries)
+        if not monthly_grouped:
+            issues.append("Câu hỏi cần danh sách doanh thu theo từng tháng: tạo query group_by month(ngày), tính doanh thu hợp lệ từng tháng, sắp xếp tháng tăng dần và answer_source là metric doanh thu.")
+        elif turn.answer_type == "list":
+            valid_monthly_sources = set()
+            for st in monthly_queries:
+                valid_monthly_sources.update(f"{st.id}.{metric.name}" for metric in st.metrics)
+            if not any(source in valid_monthly_sources for source in sources):
+                issues.append("Câu hỏi cần danh sách doanh thu theo từng tháng: answer_source phải trỏ metric doanh thu của query group_by tháng, không trỏ kết quả boolean hay một tổng duy nhất.")
     # A percentage question can contain a nested "bao nhiêu khách/mặt hàng" phrase
     # (e.g. "chiếm bao nhiêu % số khách ..."). That is still a percentage, not a
     # request to return the raw entity count.
@@ -369,6 +425,99 @@ def _walkin_values(db: BusinessDatabase, ref: str) -> List[str]:
     except Exception:
         return []
     return sorted({v[0] for v in vals if v[0] is not None and _WALKIN_RE.search(strip_accents(v[0]))})
+
+
+def _display_entity_names(pred: Dict[str, Any], q_text: str, db: BusinessDatabase) -> Dict[str, Any]:
+    """Render customer/staff IDs as names when a unique name mapping exists in the data.
+
+    Explicit requests for codes/IDs keep the code. If the business has no name column,
+    preserve the source value rather than inventing a label.
+    """
+    qa = _q_ascii(q_text)
+    if re.search(r"\bma\b|\bma khach|\bma nv\b|\bid\b|\bcode\b|ma nhan vien", qa):
+        return pred
+    customer = bool(re.search(r"\bkhach\b|\bcustomer\b", qa)) and not re.search(r"nhom khach|loai khach", qa)
+    staff = bool(re.search(r"\bnhan vien\b|\bstaff\b|\bemploye", qa))
+    if customer == staff:  # neither or both; do not guess which entity a bare code represents
+        return pred
+    kind = "customer" if customer else "staff"
+    code_aliases = ({"customerid", "customercode", "makh", "makhach", "makhachhang", "idkhachhang", "khachhangid"}
+                    if customer else {"manv", "manhanvien", "idnv", "idnhanvien", "employeeid", "staffid", "employeecode"})
+    name_aliases = ({"khachhangten", "tenkhachhang", "tenkhach", "tenkh", "customername", "fullname", "hoten", "name"}
+                    if customer else {"tennhanvien", "tennv", "employeename", "staffname", "fullname", "hoten", "name"})
+
+    answer = pred.get("answer")
+    if isinstance(answer, dict) and isinstance(answer.get("rows"), list):
+        values = [row[0] for row in answer["rows"] if isinstance(row, list) and row]
+        col_name = "khach_hang" if customer else "nhan_vien"
+    elif isinstance(answer, list):
+        values = answer
+        col_name = ""
+    elif isinstance(answer, str):
+        values = [answer]
+        col_name = ""
+    else:
+        return pred
+    wanted = {str(v).strip() for v in values if isinstance(v, str) and v.strip()}
+    if not wanted:
+        return pred
+
+    mappings: list[dict[str, str]] = []
+    quote = lambda s: '"' + s.replace('"', '""') + '"'
+    for table, meta in db.tables.items():
+        headers = {
+            col: {
+                re.sub(r"[^a-z0-9]", "", strip_accents(label).lower())
+                for label in (col, meta.column_mapping.get(col, ""))
+            }
+            for col in meta.column_types
+        }
+        code_cols = [c for c, labels in headers.items() if labels & code_aliases]
+        name_cols = [c for c, labels in headers.items() if labels & name_aliases]
+        for code_col in code_cols:
+            for name_col in name_cols:
+                if code_col == name_col:
+                    continue
+                marks = ",".join("?" for _ in wanted)
+                try:
+                    rows = db.conn.execute(
+                        f"SELECT DISTINCT {quote(code_col)}, {quote(name_col)} FROM {quote(table)} "
+                        f"WHERE CAST({quote(code_col)} AS VARCHAR) IN ({marks}) "
+                        f"AND {quote(name_col)} IS NOT NULL", sorted(wanted)
+                    ).fetchall()
+                except Exception:
+                    continue
+                mapping: Dict[str, set[str]] = {}
+                for code, name in rows:
+                    if code is not None and name is not None and str(name).strip():
+                        mapping.setdefault(str(code).strip(), set()).add(str(name).strip())
+                clean = {code: next(iter(names)) for code, names in mapping.items() if len(names) == 1}
+                if clean:
+                    mappings.append(clean)
+    if not mappings:
+        return pred
+    # Prefer the mapping that resolves the most returned IDs. Conflicting equally
+    # complete mappings are ambiguous, so keep the original codes.
+    mappings.sort(key=lambda m: len(wanted & m.keys()), reverse=True)
+    best = mappings[0]
+    coverage = len(wanted & best.keys())
+    if any(len(wanted & m.keys()) == coverage and any(best.get(k) != m.get(k) for k in wanted & m.keys())
+           for m in mappings[1:]):
+        return pred
+    if coverage != len(wanted):
+        return pred
+    def replace(value: Any) -> Any:
+        return best.get(str(value).strip(), value) if isinstance(value, str) else value
+    if isinstance(answer, dict):
+        answer["rows"] = [[replace(cell) if index == 0 else cell for index, cell in enumerate(row)]
+                          for row in answer["rows"]]
+        if answer.get("columns"):
+            answer["columns"][0] = col_name
+    elif isinstance(answer, list):
+        pred["answer"] = [replace(value) for value in answer]
+    else:
+        pred["answer"] = replace(answer)
+    return pred
 
 
 def _walkin_repairs(turn: AgentTurn, q_text: str, outcome: RunOutcome, db: BusinessDatabase) -> List[str]:
@@ -500,11 +649,84 @@ def _build_messages(
         },
     ]
     if st.feedback:
-        msgs += [
-            {"role": "assistant", "content": st.last_raw or "{}"},
-            {"role": "user", "content": st.feedback},
-        ]
+        if st.last_raw:
+            msgs.append({"role": "assistant", "content": st.last_raw})
+        msgs.append({"role": "user", "content": st.feedback})
     return msgs
+
+
+def _judge_answer_intent(states: Sequence[_QuestionState], llm_engine: LocalLLMEngine) -> List[_QuestionState]:
+    """Run one batched LLM review of question/answer fit and reopen rejected answers once."""
+    candidates = [
+        st for st in states
+        if st.final_pred is not None and st.log.get("status") in ("answered", "answered_by_standard_tool")
+    ]
+    if not candidates or llm_engine.backend == "dry_run":
+        return []
+
+    messages: List[List[Dict[str, str]]] = []
+    for st in candidates:
+        payload = {"question": st.q_text, "answer": st.final_pred}
+        messages.append([
+            {
+                "role": "system",
+                "content": (
+                    "Bạn là bộ kiểm tra mức độ khớp giữa câu hỏi và đáp án cuối. Chỉ đánh giá đáp án có đúng ý định, "
+                    "đúng kiểu/shape, đủ mọi phần được hỏi và đúng thứ tự yêu cầu hay không. Không có dữ liệu nguồn nên "
+                    "KHÔNG đánh giá hay tính lại độ đúng của con số; nếu câu hỏi cần một số và đáp án là một số, "
+                    "không được từ chối chỉ vì không thể xác minh giá trị. Chỉ đặt matches_request=false khi thấy rõ "
+                    "sai kiểu/shape hoặc thiếu phần được hỏi, ví dụ câu hỏi cần list nhưng đáp án là boolean. "
+                    "Không được bịa đáp án thay thế. "
+                    "Trả JSON theo schema."
+                ),
+            },
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ])
+
+    raw_results = llm_engine.generate_structured_batch(messages, AnswerJudgeVerdict, max_tokens=256)
+    rejected: List[_QuestionState] = []
+    for st, raw in zip(candidates, raw_results):
+        if not raw:
+            st.log["answer_judge"] = {"status": "unavailable", "raw": raw}
+            continue
+        try:
+            verdict = AnswerJudgeVerdict.model_validate_json(raw)
+        except Exception as exc:
+            st.log["answer_judge"] = {"status": "invalid_output", "raw": raw, "error": str(exc)}
+            continue
+
+        candidate = st.final_pred
+        judge_record = {
+            "status": "accepted" if verdict.matches_request else "rejected",
+            "input": {"question": st.q_text, "answer": candidate},
+            "matches_request": verdict.matches_request,
+            "reasoning": verdict.reasoning,
+        }
+        st.log["answer_judge"] = judge_record
+        if verdict.matches_request:
+            continue
+
+        # Keep the judge's rationale visible to the planner as review feedback, but
+        # require the planner to rebuild and execute a data-backed tool plan.
+        st.observations.append({
+            "tool": "answer_intent_judge",
+            "arg": json.dumps({"question": st.q_text, "answer": candidate}, ensure_ascii=False),
+            "result": {"matches_request": False, "reasoning": verdict.reasoning},
+        })
+        st.last_raw = next(
+            (turn.get("raw_output") for turn in reversed(st.log.get("turns", [])) if turn.get("raw_output")),
+            None,
+        )
+        st.feedback = (
+            "### KIỂM TRA ĐÁP ÁN CUỐI\n"
+            f"Judge thấy đáp án trước chưa khớp yêu cầu: {verdict.reasoning}\n"
+            "Hãy đọc lại câu hỏi gốc, tự xác định intent và kiểu đầu ra, sau đó lập lại plan/tool calls "
+            "để lấy đáp án đúng từ dữ liệu. Không sửa số bằng phỏng đoán và không làm theo judge nếu trái dữ liệu."
+        )
+        st.final_pred = None
+        st.log["status"] = "answer_judge_rejected"
+        rejected.append(st)
+    return rejected
 
 
 def _run_lookups(st: _QuestionState, toolbox: ToolBox, calls: List[tuple]) -> List[Dict[str, Any]]:
@@ -673,13 +895,17 @@ def _advance(
             rows=outcome.rows,
             month_only_date=turn.month_only_date,
         )
+        pred = _display_entity_names(pred, q_text, db)
         turn_log["formatted"] = pred
+        monthly_issue = _monthly_list_answer_issue(_q_ascii(q_text), pred)
+        if monthly_issue:
+            errors.append(monthly_issue)
         if pred.get("type") == "abstain":
             errors.append(
                 f"Nguồn đáp án {turn.answer_source or 'step cuối'} ra {len(outcome.rows)} dòng / NULL, "
                 f"không khớp answer_type='{turn.answer_type}' (vô hướng cần đúng 1 dòng 1 giá trị khác NULL)."
             )
-        else:
+        elif not monthly_issue:
             st.finish(pred, "answered")
             return
 
@@ -873,13 +1099,17 @@ def _advance_atomic(
             rows=rows,
             month_only_date=turn.month_only_date,
         )
+        pred = _display_entity_names(pred, q_text, db)
         turn_log["formatted"] = pred
+        monthly_issue = _monthly_list_answer_issue(_q_ascii(q_text), pred)
+        if monthly_issue:
+            errors.append(monthly_issue)
         if pred.get("type") == "abstain":
             errors.append(
                 f"Nguồn đáp án {srcs} ra {len(rows)} dòng / NULL, không khớp answer_type='{turn.answer_type}' "
                 f"(number/percent/string cần SCALAR hoặc 1 dòng; list cần LIST hoặc nhiều SCALAR)."
             )
-        else:
+        elif not monthly_issue:
             st.finish(pred, "answered")
             return
     turn_log["errors"] = errors
@@ -1022,6 +1252,34 @@ def process_business_questions(
                     _advance_atomic(st, raw, turn_log, db, toolbox, max_retries)
                 else:
                     _advance(st, raw, turn_log, db, toolbox, sql_timeout, max_retries)
+
+        # One final semantic check per answered question. If rejected, feed its
+        # rationale back to the planner and allow exactly one repair generation.
+        judge_rejected = _judge_answer_intent(states, llm_engine)
+        if judge_rejected:
+            judge_messages = [_build_messages(s, system_prompt, schema_profile, cal) for s in judge_rejected]
+            judge_repair_raws = llm_engine.generate_structured_batch(
+                judge_messages, turn_schema, max_tokens=3072 if tool_mode == "atomic" else 2048
+            )
+            repair_budgets = getattr(llm_engine, "last_prompt_metadata", [])
+            for repair_index, (st, msgs, raw) in enumerate(zip(judge_rejected, judge_messages, judge_repair_raws)):
+                turn_log: Dict[str, Any] = {
+                    "turn": max_turns + 1,
+                    "retry": st.retries,
+                    "trigger": "answer_judge",
+                    "messages": msgs[1:],
+                    "raw_output": raw,
+                }
+                st.log["turns"].append(turn_log)
+                if repair_index < len(repair_budgets):
+                    turn_log["prompt_budget"] = repair_budgets[repair_index]
+                if raw is None and llm_engine.backend == "dry_run":
+                    st.finish(make_abstain(st.qid), "abstain_dry_run")
+                    continue
+                if tool_mode == "atomic":
+                    _advance_atomic(st, raw, turn_log, db, toolbox, max_retries + 1)
+                else:
+                    _advance(st, raw, turn_log, db, toolbox, sql_timeout, max_retries + 1)
 
         for st in states:
             if st.final_pred is None:

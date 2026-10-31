@@ -538,6 +538,9 @@ class QueryCompiler:
         for m in step.metrics:
             if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", m.name):
                 raise CompileError(f"Tên metric '{m.name}' chỉ gồm chữ không dấu, số, gạch dưới.")
+            if (m.agg == "value" and not m.op and m.name in out_cols
+                    and any(_alias_of(g) == _alias_of(m.column or "") for g in step.group_by)):
+                continue
             if not aggregated and m.agg == "value" and not m.op:
                 expr, _, _ = self._resolve(m.column or "", scope)
                 select_parts.append(f"{expr} AS {_q(m.name)}")

@@ -23,7 +23,7 @@ from src.schema import strip_accents
 
 _DATE_COL_RE = re.compile(r"ngay|thoi_gian|date|time")
 _STATUS_COL_RE = re.compile(r"trang_thai|tinh_trang|tinhtrang|status|xu_ly|ghi_chu_tt|ket_qua|tien_do")
-_PAY_COL_RE = re.compile(r"phuong_thuc|hinh_thuc|pttt|thanh_toan|httt|tra_bang")
+_PAY_COL_RE = re.compile(r"phuong_thuc|hinh_thuc|pttt|thanh_toan|httt|tra_bang|trabang")
 _ROUND_COL_RE = re.compile(r"(lan|luot|dot)_giao$")
 _ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _MEASURE_COL_RE = re.compile(r"tien|gia|tong|doanh|so_luong|^sl|thanh|amount|qty|chiet_khau|giam|no$|con_lai|phi")
@@ -236,6 +236,22 @@ def repair_list_sources(turn: Any, q_fold: str) -> List[str]:
     return []
 
 
+def repair_monthly_revenue_shape(turn: Any, q_fold: str) -> List[str]:
+    """A sequence of monthly revenue figures is a list even if the planner chose a scalar type."""
+    if turn.answer_type != "number" or not re.search(r"\b(?:3|ba) thang lien nhau\b|moi thang", q_fold):
+        return []
+    if len(turn.answer_source) != 1:
+        return []
+    sid, _, col = turn.answer_source[0].partition(".")
+    st = next((step for step in turn.steps if step.id == sid and step.tool == "query"), None)
+    if st is None or not any(re.match(r"\s*month\s*\(", group, re.I) for group in st.group_by):
+        return []
+    if col not in {m.name for m in st.metrics}:
+        return []
+    turn.answer_type = "list"
+    return [f"{sid}: doanh thu theo từng tháng cần trả list theo thứ tự thời gian, không phải một số tổng"]
+
+
 def _is_debt_value(v: str) -> bool:
     return bool(re.search(r"debt|ghi no|\bno\b|cong no|tra sau|credit", strip_accents(v)))
 
@@ -365,11 +381,62 @@ def repair_plan(turn: Any, db: BusinessDatabase, q_fold: str, periods: Sequence[
         return []
     notes: List[str] = []
     notes += repair_metric_names(turn)
+    notes += repair_scalar_period_comparison(turn, q_fold)
+    notes += repair_earliest_expiry_order(turn, q_fold)
     notes += repair_missing_group_by(turn, db, q_fold)
     notes += repair_count_groups(turn, q_fold)
     notes += repair_list_sources(turn, q_fold)
+    notes += repair_monthly_revenue_shape(turn, q_fold)
     notes += repair_debt_filters(turn, q_fold, periods)
     notes += repair_size_filter(turn, q_fold)
     notes += repair_rounds_count(turn, q_fold)
     notes += repair_share_filter(turn, q_fold)
+    return notes
+
+
+def repair_earliest_expiry_order(turn: Any, q_fold: str) -> List[str]:
+    """'Lô gần hết hạn nhất' means the smallest future expiry date, not the latest."""
+    qa = strip_accents(q_fold).lower()
+    if not re.search(r"gan het han|han dung gan nhat|het han som nhat|lo.*gan nhat", qa):
+        return []
+    notes = []
+    for st in turn.steps:
+        if st.tool != "query":
+            continue
+        changed = False
+        for order in st.order_by:
+            key = strip_accents(order.key).lower()
+            if re.search(r"hsd|han.?dung|expiry|expir", key) and order.desc:
+                order.desc = False
+                changed = True
+        if changed:
+            notes.append(f"{st.id}: sắp xếp HSD tăng dần để lấy lô sắp hết hạn trước.")
+    return notes
+
+
+def repair_scalar_period_comparison(turn: Any, q_fold: str) -> List[str]:
+    """Drop accidental per-order grouping from whole-period revenue comparisons.
+
+    A comparison such as same month year over year needs one scalar per period. A
+    model sometimes groups each period by order ID, which makes pct_change read a
+    multirow result and fail even though the date filters and arithmetic are right.
+    """
+    qa = strip_accents(q_fold).lower()
+    if not re.search(r"so cung ky|so voi|so vs|tang|giam|chenh lech", qa):
+        return []
+    if not re.search(r"doanh thu|dthu|tien ban|tien hang", qa):
+        return []
+    if not re.search(r"\b%|phan tram|ti le|ty le", qa):
+        return []
+    notes = []
+    for st in turn.steps:
+        if st.tool != "query" or not st.group_by:
+            continue
+        if not any(m.agg == "sum" and m.column and re.search(r"amount|thanh_tien|doanh_thu|tien_ban", m.column)
+                   for m in st.metrics):
+            continue
+        keys = [_col_name(g) for g in st.group_by]
+        if keys and all(re.search(r"(?:ma_.*don|don_.*id|order.*id|ma_chung_tu|so_ct)", key) for key in keys):
+            st.group_by = []
+            notes.append(f"{st.id}: bỏ group_by mã đơn; cần một tổng doanh thu scalar cho mỗi kỳ so sánh.")
     return notes
