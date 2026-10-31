@@ -12,9 +12,10 @@ from src.dates import date_hint
 from src.examples import ExampleBank, format_examples
 from src.llm import LLM, Prompt
 from src.optfilter import OptFilter
-from src.prompts import DUPLICATE_ERROR, EMPTY_HINT, INVALID_SUFFIX, NUDGE, UNAVAILABLE_HINT, format_shots
+from src.rules import apply_rules, empty_hint, has_explicit_date, mail_request, offset_hint
+from src.prompts import BLOCKED_SEARCH, DUPLICATE_ERROR, EMPTY_HINT, INVALID_SUFFIX, NUDGE, UNAVAILABLE_HINT, format_shots
 from src.prompts import system_prompt as system_prompt_en
-from src.tools import available_tools, function_specs, to_json
+from src.tools import available_tools, function_specs, observation
 
 ASK_TOOL = "sys.ask_missing_info"
 WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật")
@@ -41,6 +42,8 @@ class AgentConfig:
     guards: bool = True  # plain-text question sent back once, tool-not-available and empty-result hints, stop when stuck
     block_repeats: bool = True  # an exact repeat of any executed call is skipped (False: only reads since the last write, the old rule)
     ask_ends_run: bool = False  # True: sys.ask_missing_info ends the sample (the old rule); gold keeps doing the other parts of the request
+    rules: bool = True  # src/rules.py: contacts.search without query (mail draft, after an empty answer), no date range on list_events unless the request has a date, tool-specific empty hints, a tool is blocked after two empty answers
+    offset_hints: bool = False  # with rules: spell out "before / after N minutes" phrases in the request (measured: not a gain, 2 of 17 benchmark samples got worse)
 
 
 @dataclass
@@ -55,6 +58,7 @@ class AgentResult:
     history_dropped: int = 0  # user turns of history cut to fit the context
     opt_dropped: List[str] = field(default_factory=list)  # optional arguments removed by the OptFilter, "tool.key"
     nudged: int = 0  # plain-text questions sent back to the LLM
+    blocked: int = 0  # calls refused because their tool had already answered nothing twice (config.rules)
     final_text: str = ""
     events: List[Dict[str, Any]] = field(default_factory=list)
     raw_outputs: List[str] = field(default_factory=list)  # model text of every step (empty for MockLLM)
@@ -94,7 +98,7 @@ def assistant_message(calls: Sequence[Dict[str, Any]], text: str = "") -> Dict[s
 
 
 def tool_message(name: str, result: Dict[str, Any]) -> Dict[str, Any]:
-    return {"role": "tool", "name": name, "content": to_json(result)}
+    return {"role": "tool", "name": name, "content": observation(result)}
 
 
 def history_messages(sample: Dict[str, Any], transcripts: Dict[str, str]) -> List[Dict[str, Any]]:
@@ -163,11 +167,14 @@ def run_agent(
         available = [fn["function"]["name"] for fn in functions]
         examples = bank.top_k(sample, transcripts, config.n_examples) if bank and config.n_examples else []
         request_text = transcripts[sample["audio"]]
+        mail_req, explicit_date = mail_request(request_text), has_explicit_date(request_text)
         if config.prompt == "vi":
             system = {"role": "system", "content": system_prompt_vi(sample, format_examples(examples))}
         else:
             system = {"role": "system", "content": system_prompt_en(sample, format_shots(examples))}
             request_text += date_hint(request_text, datetime.fromisoformat(sample["context"]["current_time"]))
+            if config.rules and config.offset_hints:
+                request_text += offset_hint(request_text)
         request = {"role": "user", "content": request_text}
         history = history_messages(sample, transcripts)
         while history:
@@ -210,6 +217,9 @@ def run_agent(
                 for call in reply.tool_calls:
                     if isinstance(call.get("arguments"), dict):
                         result.opt_dropped += optf.apply(call)
+            if config.rules:
+                for call in reply.tool_calls:
+                    apply_rules(call, mail_req, explicit_date, empties)
             messages.append(assistant_message(reply.tool_calls, reply.text))
             asked, executed = False, 0
             for call in reply.tool_calls:
@@ -220,6 +230,9 @@ def run_agent(
                     status, output = "invalid", {"ok": False, "error": "arguments must be a JSON object"}
                 elif call_key(name, arguments) in seen:
                     status, output = "duplicate", {"ok": False, "error": DUPLICATE_ERROR}
+                elif config.rules and empties[name] >= 2:
+                    status, output = "blocked", {"ok": False, "error": BLOCKED_SEARCH}
+                    result.blocked += 1
                 else:
                     check = env.validate(name, arguments)
                     if not check["ok"]:
@@ -237,7 +250,7 @@ def run_agent(
                         chat = {**output, "available_tools": available, "hint": UNAVAILABLE_HINT}
                     elif status == "executed" and is_empty(output):
                         empties[name] += 1
-                        chat = {**output, "hint": EMPTY_HINT}
+                        chat = {**output, "hint": empty_hint(name) if config.rules else EMPTY_HINT}
                 result.events.append({"step": step, "name": name, "arguments": arguments, "status": status, "result": output})
                 messages.append(tool_message(name, chat))
                 if status == "executed" and name == ASK_TOOL:

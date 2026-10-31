@@ -63,6 +63,25 @@ EMPTY_HINT = (
     "with a different or shorter value, or with no filter to list everything and pick the closest match. If there is still "
     "nothing, call sys.ask_missing_info or stop."
 )
+EMPTY_HINTS = {
+    "contacts.search": (
+        "Nothing matched. The search compares ONE field (name, relation or phone) as a substring, so a name plus a role word never "
+        "matches, and speech recognition may have changed the name. Your next contacts.search must have NO query (the whole address "
+        "book); then pick the contact whose name sounds closest. Do not guess other names."
+    ),
+    "stocks.get_quote": (
+        "No such symbol. Do not invent tickers: call stocks.get_portfolio to see the symbols the user holds and pick the one that matches "
+        'what the user said. If it is not there, call sys.ask_missing_info with params ["symbol"].'
+    ),
+    "event_tickets.search": "Nothing found. The query is optional: call event_tickets.search again with NO query to list all events, then pick the closest title.",
+}
+EMPTY_HINT_KEYWORD = "Nothing found. Retry once with a single common keyword (a noun only, e.g. 'trứng'). If there is still nothing, call sys.ask_missing_info or stop."
+EMPTY_HINT_PLACE = (
+    "Nothing found. The place name comes from speech recognition and may be distorted: correct it to the most plausible real Vietnamese place "
+    "name and retry ONCE (e.g. 'Hồ Tầy' is 'Hồ Tây'); never try a list of different cities or airports. If there is still nothing, call "
+    "sys.ask_missing_info or stop."
+)
+BLOCKED_SEARCH = "this tool already found nothing twice: do not search again; call sys.ask_missing_info for the missing value or finish"
 UNAVAILABLE_HINT = "This tool is not available for this user. Use only the available tools; if none can do the request, answer without calling tools."
 DUPLICATE_ERROR = "this call was already made above; do not call it again"
 INVALID_SUFFIX = " (the call was NOT executed, fix it)"

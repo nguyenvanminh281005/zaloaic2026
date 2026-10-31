@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from src.data import DEFAULT_ROOT, gold_transcripts, load_samples, read_ids
-from src.examples import ExampleBank, format_call, format_examples
+from src.examples import ExampleBank, fold_words, format_call, format_examples
 from src.prompts import format_shots
 from src.tools import installed_tool_names
 
@@ -13,6 +13,23 @@ HAS_DATA = (DEFAULT_ROOT / "train" / "train.jsonl").is_file()
 def test_format_call() -> None:
     assert format_call({"name": "alarm.create", "arguments": {"time": "2026-11-11T05:30:00+07:00"}}) == 'alarm.create(time="2026-11-11T05:30:00+07:00")'
     assert format_call({"name": "calendar.list_events", "arguments": {}}) == "calendar.list_events()"
+
+
+def test_fold_words_folds_accents_and_adds_word_pairs() -> None:
+    assert fold_words("Đặt báo thức") == ["dat", "bao", "thuc", "dat_bao", "bao_thuc"]
+    assert fold_words("") == []
+
+
+def _toy(sample_id: str, text: str) -> dict:
+    return {"id": sample_id, "audio": sample_id, "audio_text": text, "history": [], "context": {"installed_apps": {"alarm": {"tools": ["alarm.create"]}}},
+            "label": {"tool_calls": [{"name": "alarm.create", "arguments": {}}]}}
+
+
+def test_retrieval_ranks_phrases_first_and_drops_zero_scores() -> None:
+    bank = ExampleBank([_toy("a", "đặt báo thức sáu giờ"), _toy("b", "sáu giờ đặt xe"), _toy("c", "mở nhạc")])
+    probe = _toy("q", "báo thức lúc sáu giờ")
+    shots = bank.top_k(probe, {"q": probe["audio_text"]}, 3)
+    assert [s["id"] for s in shots] == ["a", "b"]  # "c" shares nothing with the request, so it is not an example
 
 
 @pytest.mark.skipif(not HAS_DATA, reason="competition data not found at ../data/lifemate")
