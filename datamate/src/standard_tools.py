@@ -253,9 +253,17 @@ class StandardTools:
         # A general rule saying how to group by channel/payment is not evidence
         # that THIS shop records that attribute. Only its own README can map fields.
         documentation = fold(self.db.readme_text)
+        # Evidence items added outside `requirements` (e.g. customer identity linked
+        # to sales orders) still need a README pattern; a bare next() here raised
+        # StopIteration and aborted the whole business.
+        patterns = dict(requirements)
+        patterns.setdefault("customer identity linked to sales orders",
+                            r"ma.?khach|ten.?khach|customer.?id|customer.?name|khach.?hang")
         for item in evidence:
             if item["state"] == "unrecorded":
-                pattern = next(pattern for concept, pattern in requirements if concept == item["required"])
+                pattern = patterns.get(item["required"])
+                if pattern is None:
+                    continue
                 docs = documentation
                 if item["required"] in ("giới tính khách hàng", "địa chỉ khách hàng"):
                     docs = "\n".join(line for line in documentation.splitlines() if re.search(r"khach|customer", line))
