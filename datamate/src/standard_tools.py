@@ -153,13 +153,13 @@ class StandardTools:
         """
         q = fold(question)
         requirements = []
-        if re.search(r"zalo\s*oa|kenh ban|ban (?:tai quay|qua dien thoai|qua mang|online)|ban tren san", q):
-            requirements.append(("kênh bán", r"kenh|nguon[_ ]don|loai[_ ](?:ban|don)|hinh[_ ]thuc[_ ]ban|sales.?channel|channel"))
+        if re.search(r"zalo\s*oa|kenh ban|ban (?:qua |tai quay|qua dien thoai|qua mang|online)|ban tren san", q):
+            requirements.append(("kênh bán", r"kenh|ban[_ ]qua|nguon[_ ]don|loai[_ ](?:ban|don)|hinh[_ ]thuc[_ ]ban|sales.?channel|channel"))
         if re.search(r"gioi tinh|khach (?:hang )?(?:nam|nu)\b", q):
             requirements.append(("giới tính khách hàng", r"gioi.?tinh|nam.?nu|gender|sex"))
         if re.search(r"khach.*(?:o duong|duong|dia chi|nha o)", q):
             requirements.append(("địa chỉ khách hàng", r"dia.?chi|address|duong|street"))
-        if re.search(r"lanh nghe|tay nghe|duoc khen|nhan vien.*khen", q):
+        if re.search(r"lanh nghe|tay nghe|duoc khen|khen.*nhan vien|nhan vien.*khen|khach.*khen", q):
             requirements.append(("tay nghề/khen thưởng nhân viên", r"tay.?nghe|lanh.?nghe|ky.?nang|khen|danh.?gia|skill|rating"))
         if re.search(r"thanh toan (?:bang|qua)|phuong thuc thanh toan|hinh thuc thanh toan", q):
             requirements.append(("phương thức thanh toán", r"phuong.?thuc|hinh.?thuc|pttt|httt|payment.?method|payment.?type|cach[_ ]thanh[_ ]toan"))

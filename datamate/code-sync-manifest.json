@@ -3,8 +3,8 @@
   "scripts/download_models.py": "c5c2765f8f7468ac3a3ba2badd2d02d97c73165b0a7fa2c4a350b069944ceca4",
   "scripts/eval_hard.py": "76bd255801a7501e95a20b7f420c6767ce0f9a294c472899ba0a644ee9beb1a6",
   "scripts/evaluate_train.py": "8ee881b0a638d3cf8ca10bad81b3e39086035f1fd5a05e1851c0c64316aec29e",
-  "scripts/generate_sft_data.py": "1a7dbe51e27725deeb2e2bf9de4a3965fddcabf3b937b7d79d2fdc2b8829e516",
-  "scripts/harvest_verified_sft.py": "905d1956a11ab2c8b3afba53ac0ef6fb144694581b07d1f86473926ded0c6213",
+  "scripts/generate_sft_data.py": "98c46a313b8519041de7ee7728ef8896fc07935a3731c98acd89a032d4615cf7",
+  "scripts/harvest_verified_sft.py": "5d27f4367cdb797c7019da01e14f44921d19475106a64bb8bbb8877245e7d210",
   "scripts/inference_common.sh": "5595366940ad5eff2fd1ea77d4f66f3c9a2431e705fc5adb6be5b920c2c2e4f5",
   "scripts/inference_preflight.py": "58d83bef16ecbd640643a57a465bc44b0b4aa0e217fbe1f047c59929cbf698a3",
   "scripts/install_env_cu128.sh": "676ec2311974bedc74b32359d590fb2641be8b7a000678dffa3f6c9b95d6a25c",
@@ -26,7 +26,7 @@
   "src/ingest.py": "3d550991c81750de8798986a9c97c30221723c8325baff4ddb21a91f8a1f6ec1",
   "src/llm.py": "13457e9638368f07f6e1eb32382547b2417477ce5d6a4e613ed249a726448754",
   "src/logging_utils.py": "51891f32b4b65d2c8f4180934b55a906a4187362a25778567eb3465776e98437",
-  "src/main.py": "898d8991e677a69c55bd92e3b472651303d9ed85f1a5c4baea8319459ee4de7c",
+  "src/main.py": "9e19f18467b982619878a9f6d9f514d425b115a522279f388ca10bdce5383686",
   "src/plan_repair.py": "524157b3fc60a0cb4566b1a18e1a0cf2c4767cb602dc7be7c57f7242e26c5e36",
   "src/planner.py": "14fe730e77a799cd53ab8d65c3327c060a809e410ed1bd458b4ea9e35699ca7c",
   "src/prompt_budget.py": "24cdf6e77e2190b93b379bf79b8aa6a6bf1803e05d81a928568e20fa3b45a7d9",
@@ -37,7 +37,7 @@
   "src/rules.py": "39469c78de9ae96b75d1bd92fcd9b793e1ddc73ab2d2262276fe9bb08416daaa",
   "src/schema.py": "f7ea5bfa84e5fda1cf0813ff33645aab642e861347b85fdd2b5dbf324c7ed312",
   "src/sql_guard.py": "98821cc0042da873863ebff11898395d1698058fbdffed55b366d3a35038c8aa",
-  "src/standard_tools.py": "5b4ebeb727a467167d0595466bf5d42bb32d740bd6a74e382258d9113a658d6a",
+  "src/standard_tools.py": "9a717c5152028af37d98c7209e242ea67a198f2ab2f5df7683a7e51f773cfa30",
   "src/temporal.py": "9b1df5039ce63646206095d4ef648ad7cee6ee53998aeb9fac8c94053695cb8a",
   "src/time_resolver.py": "dfb5df50f11ba728568b5a8ad36e6781906483e6eb1e60f22d45dbd06cba2a2e",
   "src/tools.py": "37326f3b18f8e6a115f06f0412a1d4af0074995c1b21b03835dd147eae407c14",
@@ -61,5 +61,6 @@
   "tests/test_time_resolver.py": "71e810fdb04528046ddbfc951f7a1bcf0c2f3d6871de3a540eb09ea067e48ddd",
   "tests/test_top_k_guards.py": "9ecab70606fd159dfe45491bb5e8485e29bdcc582378714ed4a85aeea39c0756",
   "requirements.txt": "b9c12ca288bdab3c8469b0944ecdef64798c0940a1d085d8f7f4bee23a91c163",
-  "UPDATE_NOTES_V2.md": "17a30bb75088e6c9bcc7008f50704f4a2b714228aa4c377e5f1ef66961e1dd68"
+  "UPDATE_NOTES_V2.md": "17a30bb75088e6c9bcc7008f50704f4a2b714228aa4c377e5f1ef66961e1dd68",
+  "scripts/compare_predictions.py": "a7405f91a755502f77974238d01e671dbe96ded6678d536dc137e9050e8c0257"
 }

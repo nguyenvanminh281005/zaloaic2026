@@ -310,7 +310,10 @@ def _shape_issues(turn: AgentTurn, q_text: str, qa: str) -> List[str]:
     unsold items ('ế') compare the period with the time before it."""
     issues: List[str] = _multi_answer_issues(turn, qa)
     queries = [st for st in turn.steps if st.tool == "query"]
-    if asks_total_group_count(qa):
+    # A percentage question can contain a nested "bao nhiêu khách/mặt hàng" phrase
+    # (e.g. "chiếm bao nhiêu % số khách ..."). That is still a percentage, not a
+    # request to return the raw entity count.
+    if asks_total_group_count(qa) and not _PCT_QUESTION_RE.search(qa):
         if turn.answer_type not in ("number", "abstain", "unanswerable"):
             issues.append("Câu hỏi hỏi tổng cộng bao nhiêu/mấy đối tượng: answer_type number, trả SỐ ĐẾM, không trả tên.")
         sources = turn.answer_source or ([turn.steps[-1].id] if turn.steps else [])
@@ -706,7 +709,7 @@ def _atomic_issues(turn: AtomicTurn, q_text: str, db: BusinessDatabase, entities
     qa = _q_ascii(q_text)
     issues += _multi_answer_issues(turn, qa)
     tools = [st.tool for st in turn.steps]
-    if asks_total_group_count(qa):
+    if asks_total_group_count(qa) and not _PCT_QUESTION_RE.search(qa):
         sources = turn.answer_source or ([turn.steps[-1].id] if turn.steps else [])
         for source in sources:
             step = next((s for s in turn.steps if s.id == source), None)
