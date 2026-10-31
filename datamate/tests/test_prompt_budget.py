@@ -33,6 +33,18 @@ class PromptBudgetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "refusing to cut"):
             fit_messages(CharacterTokenizer(), [{"role": "user", "content": "important " * 100}], 10)
 
+    def test_question_rules_replace_duplicate_system_rules_even_below_limit(self):
+        messages = [
+            {"role": "system", "content": "workflow\nI. BỘ LUẬT\nDUPLICATE_RULE\nII. THÔNG TIN\ncolumns\nIII. TOOL\nquery"},
+            {"role": "user", "content": "question\n### LUẬT RULEBOOK ÁP DỤNG\nRELEVANT_RULE"},
+        ]
+        text, info = fit_messages(CharacterTokenizer(), messages, 10000)
+        self.assertNotIn("DUPLICATE_RULE", text)
+        for required in ("RELEVANT_RULE", "columns", "query", "question"):
+            self.assertIn(required, text)
+        self.assertEqual(info["input_tokens"], len(text))
+        self.assertIn("DUPLICATE_RULE", messages[0]["content"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,7 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Literal, Optional, Sequence
 
 import yaml
 from pydantic import BaseModel, Field
@@ -68,8 +68,11 @@ OBS_PREVIEW_ROWS = 10
 
 
 class AnswerJudgeVerdict(BaseModel):
-    matches_request: bool = Field(description="True when the answer's meaning, type, shape, and requested parts match the question.")
-    reasoning: str = Field(description="One concise actionable reason. Do not recalculate numeric values.")
+    expected_type: Literal["number", "percent", "string", "date", "boolean", "list", "table", "unanswerable"] = Field(
+        description="Output type required by the question, chosen from the supplied answer-type catalog."
+    )
+    matches_request: bool = Field(description="Whether the candidate's type and shape satisfy the request.")
+    reasoning: str = Field(description="One concise, actionable format correction. Never recalculate values.")
 
 
 def _align_answer_type(turn: AgentTurn, q_text: str) -> None:
@@ -656,10 +659,14 @@ def _build_messages(
 
 
 def _judge_answer_intent(states: Sequence[_QuestionState], llm_engine: LocalLLMEngine) -> List[_QuestionState]:
-    """Run one batched LLM review of question/answer fit and reopen rejected answers once."""
+    """Classify requested answer type, compare one candidate, and reopen rejected answers once."""
+    judgeable_statuses = {
+        "answered", "answered_by_standard_tool", "unanswerable_by_agent",
+        "abstain_by_agent", "abstain_after_retries", "abstain_turn_budget",
+    }
     candidates = [
         st for st in states
-        if st.final_pred is not None and st.log.get("status") in ("answered", "answered_by_standard_tool")
+        if st.final_pred is not None and st.log.get("status") in judgeable_statuses
     ]
     if not candidates or llm_engine.backend == "dry_run":
         return []
@@ -671,13 +678,19 @@ def _judge_answer_intent(states: Sequence[_QuestionState], llm_engine: LocalLLME
             {
                 "role": "system",
                 "content": (
-                    "Bạn là bộ kiểm tra mức độ khớp giữa câu hỏi và đáp án cuối. Chỉ đánh giá đáp án có đúng ý định, "
-                    "đúng kiểu/shape, đủ mọi phần được hỏi và đúng thứ tự yêu cầu hay không. Không có dữ liệu nguồn nên "
-                    "KHÔNG đánh giá hay tính lại độ đúng của con số; nếu câu hỏi cần một số và đáp án là một số, "
-                    "không được từ chối chỉ vì không thể xác minh giá trị. Chỉ đặt matches_request=false khi thấy rõ "
-                    "sai kiểu/shape hoặc thiếu phần được hỏi, ví dụ câu hỏi cần list nhưng đáp án là boolean. "
-                    "Không được bịa đáp án thay thế. "
-                    "Trả JSON theo schema."
+                    "Bạn là output-format judge. Trước tiên hãy đọc QUESTION và chọn expected_type; sau đó mới so với "
+                    "type/shape của ANSWER. Chỉ đánh giá dạng đầu ra mà câu hỏi yêu cầu, số thành phần có đủ không, "
+                    "và thứ tự các thành phần. Không đánh giá dữ liệu hay độ đúng của giá trị; không có nguồn dữ liệu. "
+                    "Không được đổi số, tính lại, đoán tên, hoặc bịa đáp án. Nếu câu hỏi hỏi một tổng/số lượng/giá trị "
+                    "đơn -> number; tỷ lệ/phần trăm -> percent; một tên/đối tượng -> string; ngày -> date; câu hỏi "
+                    "có/không -> boolean; vài giá trị độc lập theo thứ tự -> list; nhiều đối tượng kèm thuộc tính/số đo "
+                    "từng đối tượng -> table. Chọn list thay vì table khi chỉ yêu cầu vài số/tên lần lượt; chọn table "
+                    "khi cần hàng cho từng đối tượng và cột cho nhiều thuộc tính. `unanswerable` là một định dạng có "
+                    "reason; bạn chỉ kiểm tra reason có được cung cấp, không xác định có thật sự thiếu dữ liệu hay không. "
+                    "`abstain` không phải đáp án định dạng: nếu ANSWER là abstain, chọn kiểu mà QUESTION đang yêu cầu "
+                    "và matches_request=false. Ví dụ: 'bao nhiêu ly tổng cộng' -> number; 'doanh thu A và B lần lượt' "
+                    "-> list; 'top 3 khách và số nợ mỗi người' -> table; 'ngày nào' -> date; 'có tăng liên tục không' "
+                    "-> boolean. Trả reasoning ngắn nói rõ expected_type và phần sai để planner có thể sửa. Trả JSON schema."
                 ),
             },
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
@@ -696,14 +709,34 @@ def _judge_answer_intent(states: Sequence[_QuestionState], llm_engine: LocalLLME
             continue
 
         candidate = st.final_pred
+        candidate_type = candidate.get("type") if isinstance(candidate, dict) else None
+        has_unanswerable_reason = bool(
+            isinstance(candidate, dict) and candidate_type == "unanswerable"
+            and (candidate.get("reason") or candidate.get("answer"))
+        )
+        # The judge cannot verify whether data is absent. A well-formed explicit
+        # unanswerable is therefore format-valid; abstain is not a typed answer.
+        matches_format = (
+            has_unanswerable_reason
+            or (candidate_type == verdict.expected_type and verdict.matches_request)
+        )
+        reason = verdict.reasoning
+        if candidate_type != verdict.expected_type and not has_unanswerable_reason:
+            reason = (
+                f"Câu hỏi cần output type '{verdict.expected_type}', nhưng đáp án hiện tại là '{candidate_type}'. "
+                f"Hãy tạo đúng type/shape này; không thay đổi giá trị nếu chưa tính lại bằng tool. {verdict.reasoning}"
+            ).strip()
         judge_record = {
-            "status": "accepted" if verdict.matches_request else "rejected",
+            "status": "accepted" if matches_format else "rejected",
             "input": {"question": st.q_text, "answer": candidate},
-            "matches_request": verdict.matches_request,
-            "reasoning": verdict.reasoning,
+            "expected_type": verdict.expected_type,
+            "candidate_type": candidate_type,
+            "matches_request": matches_format,
+            "model_matches_request": verdict.matches_request,
+            "reasoning": reason,
         }
         st.log["answer_judge"] = judge_record
-        if verdict.matches_request:
+        if matches_format:
             continue
 
         # Keep the judge's rationale visible to the planner as review feedback, but
@@ -711,7 +744,7 @@ def _judge_answer_intent(states: Sequence[_QuestionState], llm_engine: LocalLLME
         st.observations.append({
             "tool": "answer_intent_judge",
             "arg": json.dumps({"question": st.q_text, "answer": candidate}, ensure_ascii=False),
-            "result": {"matches_request": False, "reasoning": verdict.reasoning},
+            "result": {"expected_type": verdict.expected_type, "matches_request": False, "reasoning": reason},
         })
         st.last_raw = next(
             (turn.get("raw_output") for turn in reversed(st.log.get("turns", [])) if turn.get("raw_output")),
@@ -719,11 +752,13 @@ def _judge_answer_intent(states: Sequence[_QuestionState], llm_engine: LocalLLME
         )
         st.feedback = (
             "### KIỂM TRA ĐÁP ÁN CUỐI\n"
-            f"Judge thấy đáp án trước chưa khớp yêu cầu: {verdict.reasoning}\n"
+            f"Judge chọn output type '{verdict.expected_type}' và thấy đáp án trước chưa khớp: {reason}\n"
             "Hãy đọc lại câu hỏi gốc, tự xác định intent và kiểu đầu ra, sau đó lập lại plan/tool calls "
             "để lấy đáp án đúng từ dữ liệu. Không sửa số bằng phỏng đoán và không làm theo judge nếu trái dữ liệu."
         )
         st.final_pred = None
+        st.log["retries_before_judge_repair"] = st.retries
+        st.retries = 0
         st.log["status"] = "answer_judge_rejected"
         rejected.append(st)
     return rejected
@@ -824,6 +859,24 @@ def _fail(st: _QuestionState, errors: List[str], raw: Optional[str], outcome: Op
     return False
 
 
+def _review_heuristics_once(st: _QuestionState, turn_log: dict, warnings: List[str], raw: Optional[str]) -> bool:
+    """Heuristics can request one review, never repeatedly veto executable plans."""
+    if not warnings:
+        return False
+    turn_log["advisories"] = list(dict.fromkeys(warnings))
+    if st.log.get("heuristic_review_requested"):
+        return False
+    st.log["heuristic_review_requested"] = True
+    st.last_raw = raw
+    st.feedback = (
+        "### GỢI Ý RÀ SOÁT (heuristic có thể nhận diện sai intent)\n"
+        + "\n".join("- " + warning for warning in turn_log["advisories"][:6])
+        + "\nĐối chiếu câu hỏi, rulebook và dữ liệu. Tự chọn plan phù hợp; có thể giữ nguyên plan nếu gợi ý không áp dụng. "
+        "Không abstain chỉ vì gợi ý này. Trả JSON plan đầy đủ; chỉ tính từ tool."
+    )
+    return True
+
+
 def _advance(
     st: _QuestionState,
     raw: Optional[str],
@@ -840,7 +893,7 @@ def _advance(
         turn_log["errors"] = ["Output không phải JSON AgentTurn hợp lệ."]
         _fail(st, turn_log["errors"], raw, None, max_retries)
         return
-    _align_answer_type(turn, q_text)
+    # The planner owns intent and output type; the final judge reviews format.
     turn_log["parsed"] = turn.model_dump()
 
     new_obs = _run_lookups(st, toolbox, [(c.tool, c.arg) for c in turn.lookups])
@@ -869,13 +922,14 @@ def _advance(
         return
 
     # rulebook mistakes with one correct reading are fixed in the plan instead of being explained again
-    repairs = repair_plan(turn, db, _q_ascii(q_text), st.periods)
+    repairs = repair_plan(turn, db, _q_ascii(q_text), st.periods) if os.environ.get("DATAMATE_LEGACY_PLAN_REPAIR") == "1" else []
     if repairs:
         turn_log["repairs"] = repairs
         turn_log["repaired"] = turn.model_dump()
         raw = turn.model_dump_json()  # a retry continues from the repaired plan
     outcome = run_steps(db, turn.steps, turn.answer_source, timeout_seconds=sql_timeout)
-    walkin = [] if outcome.errors else _walkin_repairs(turn, q_text, outcome, db)
+    walkin = (_walkin_repairs(turn, q_text, outcome, db)
+              if not outcome.errors and os.environ.get("DATAMATE_LEGACY_PLAN_REPAIR") == "1" else [])
     if walkin:
         repairs += walkin
         turn_log["repairs"] = repairs
@@ -883,9 +937,12 @@ def _advance(
         raw = turn.model_dump_json()
         outcome = run_steps(db, turn.steps, turn.answer_source, timeout_seconds=sql_timeout)
     turn_log["steps"] = [r.to_log(20) for r in outcome.results.values()]
-    errors = list(outcome.errors) + _semantic_issues(turn, q_text, db) + _date_issues(turn.steps, st.periods)
+    errors = list(outcome.errors)
+    warnings = _semantic_issues(turn, q_text, db) + _date_issues(turn.steps, st.periods)
     if not outcome.errors:
-        errors += _result_issues(turn, q_text, outcome)
+        warnings += _result_issues(turn, q_text, outcome)
+    if not errors and _review_heuristics_once(st, turn_log, warnings, raw):
+        return
 
     if not errors:
         pred = format_sql_result(
@@ -899,13 +956,13 @@ def _advance(
         turn_log["formatted"] = pred
         monthly_issue = _monthly_list_answer_issue(_q_ascii(q_text), pred)
         if monthly_issue:
-            errors.append(monthly_issue)
+            turn_log.setdefault("advisories", []).append(monthly_issue)
         if pred.get("type") == "abstain":
             errors.append(
                 f"Nguồn đáp án {turn.answer_source or 'step cuối'} ra {len(outcome.rows)} dòng / NULL, "
                 f"không khớp answer_type='{turn.answer_type}' (vô hướng cần đúng 1 dòng 1 giá trị khác NULL)."
             )
-        elif not monthly_issue:
+        else:
             st.finish(pred, "answered")
             return
 
@@ -1051,7 +1108,7 @@ def _advance_atomic(
         turn_log["errors"] = ["Output không phải JSON AtomicTurn hợp lệ."]
         _fail(st, turn_log["errors"], raw, None, max_retries)
         return
-    _align_answer_type(turn, q_text)  # type: ignore[arg-type]
+    # Preserve the model's chosen type; review it once in the final format judge.
     turn_log["parsed"] = turn.model_dump()
     new_obs = _run_lookups(st, toolbox, [(c.tool, c.arg) for c in turn.lookups])
     turn_log["lookup_observations"] = new_obs
@@ -1089,7 +1146,9 @@ def _advance_atomic(
             vals.append(r.value)
         columns, rows = list(srcs), [vals]
     entities = [o["arg"] for o in st.observations if o["tool"] == "resolve_entity" and o in st.log.get("auto_lookups", [])]
-    errors += _atomic_issues(turn, q_text, db, entities) + _date_issues(turn.steps, st.periods)
+    warnings = _atomic_issues(turn, q_text, db, entities) + _date_issues(turn.steps, st.periods)
+    if not errors and _review_heuristics_once(st, turn_log, warnings, raw):
+        return
 
     if not errors:
         pred = format_sql_result(
@@ -1103,13 +1162,13 @@ def _advance_atomic(
         turn_log["formatted"] = pred
         monthly_issue = _monthly_list_answer_issue(_q_ascii(q_text), pred)
         if monthly_issue:
-            errors.append(monthly_issue)
+            turn_log.setdefault("advisories", []).append(monthly_issue)
         if pred.get("type") == "abstain":
             errors.append(
                 f"Nguồn đáp án {srcs} ra {len(rows)} dòng / NULL, không khớp answer_type='{turn.answer_type}' "
                 f"(number/percent/string cần SCALAR hoặc 1 dòng; list cần LIST hoặc nhiều SCALAR)."
             )
-        elif not monthly_issue:
+        else:
             st.finish(pred, "answered")
             return
     turn_log["errors"] = errors
@@ -1135,7 +1194,7 @@ def process_business_questions(
     sql_timeout: float = 10.0,
     max_retries: int = 3,
     rule_index: Optional[RulebookIndex] = None,
-    rulebook_mode: str = "full_retrieve",
+    rulebook_mode: str = "retrieve",
     tool_mode: str = "query",
 ) -> None:
     """ReAct tool-calling agent over one business: every turn of every active question in the
@@ -1201,25 +1260,30 @@ def process_business_questions(
             st.log["auto_lookups"] = _run_lookups(st, toolbox, calls)
             outside = _period_outside_data(st.periods, data_span)
             if outside:
-                st.finish(make_unanswerable(st.qid, outside), "unanswerable_out_of_range")
-                continue
+                st.observations.append({"tool": "data_date_span", "arg": q_text,
+                                        "result": {"warning": outside, "note": "Kiểm tra phạm vi dữ liệu của đại lượng được hỏi; tồn kho/công nợ có thể cần lịch sử trước kỳ."}})
             # Evidence collection is mandatory and independent of the model's choice
             # to call a lookup. Missing attributes cannot be replaced by arbitrary metrics.
             capability = toolbox.standard.capability(q_text, rulebook_text)
             st.log["question_capabilities"] = capability
             st.observations.append({"tool": "check_question_capabilities", "arg": q_text, "result": capability})
             if capability["unsupported"]:
-                st.finish(make_unanswerable(st.qid, "Dữ liệu không ghi: " + ", ".join(capability["missing"])),
-                          "unanswerable_missing_attribute")
-                continue
+                # Column-name heuristics are evidence to inspect, not proof that
+                # a concept cannot be derived from another table or README.
+                st.log["capability_advisory"] = capability["missing"]
             required_columns = sorted({col for item in capability["requirements"] for col in item["columns"]})
             if required_columns:
                 st.log["required_attribute_lookups"] = _run_lookups(st, toolbox, [("distinct_values", col) for col in required_columns])
-            standard = toolbox.standard.solve(q_text, st.periods, st.q_rec.get("as_of_date") or "", rulebook_text)
+            standard = (toolbox.standard.solve(q_text, st.periods, st.q_rec.get("as_of_date") or "", rulebook_text)
+                        if not capability["unsupported"] else None)
             if standard is not None:
                 st.log["standard_tool"] = standard.evidence
-                st.finish({"id": st.qid, **standard.answer}, "answered_by_standard_tool")
-                continue
+                if os.environ.get("DATAMATE_STANDARD_FASTPATH") == "1":
+                    st.finish({"id": st.qid, **standard.answer}, "answered_by_standard_tool")
+                    continue
+                st.observations.append({"tool": "standard_tool_candidate", "arg": q_text,
+                                        "result": {"candidate": standard.answer, "evidence": standard.evidence,
+                                                   "note": "Kết quả theo cách hiểu của tool. Kiểm tra intent và giả định; tự lập plan nếu không phù hợp."}})
             if rule_index is not None:
                 # Core conventions must remain with the question if the duplicate
                 # full system rulebook is compacted to meet the context budget.
@@ -1254,32 +1318,37 @@ def process_business_questions(
                     _advance(st, raw, turn_log, db, toolbox, sql_timeout, max_retries)
 
         # One final semantic check per answered question. If rejected, feed its
-        # rationale back to the planner and allow exactly one repair generation.
+        # rationale back to the planner. The judge itself runs once; planning gets
+        # the usual retry budget to handle lookups, malformed output, or tool errors.
         judge_rejected = _judge_answer_intent(states, llm_engine)
         if judge_rejected:
-            judge_messages = [_build_messages(s, system_prompt, schema_profile, cal) for s in judge_rejected]
-            judge_repair_raws = llm_engine.generate_structured_batch(
-                judge_messages, turn_schema, max_tokens=3072 if tool_mode == "atomic" else 2048
-            )
-            repair_budgets = getattr(llm_engine, "last_prompt_metadata", [])
-            for repair_index, (st, msgs, raw) in enumerate(zip(judge_rejected, judge_messages, judge_repair_raws)):
-                turn_log: Dict[str, Any] = {
-                    "turn": max_turns + 1,
-                    "retry": st.retries,
-                    "trigger": "answer_judge",
-                    "messages": msgs[1:],
-                    "raw_output": raw,
-                }
-                st.log["turns"].append(turn_log)
-                if repair_index < len(repair_budgets):
-                    turn_log["prompt_budget"] = repair_budgets[repair_index]
-                if raw is None and llm_engine.backend == "dry_run":
-                    st.finish(make_abstain(st.qid), "abstain_dry_run")
-                    continue
-                if tool_mode == "atomic":
-                    _advance_atomic(st, raw, turn_log, db, toolbox, max_retries + 1)
-                else:
-                    _advance(st, raw, turn_log, db, toolbox, sql_timeout, max_retries + 1)
+            for repair_idx in range(1, max_turns + 1):
+                repair_active = [s for s in judge_rejected if s.final_pred is None]
+                if not repair_active:
+                    break
+                repair_messages = [_build_messages(s, system_prompt, schema_profile, cal) for s in repair_active]
+                repair_raws = llm_engine.generate_structured_batch(
+                    repair_messages, turn_schema, max_tokens=3072 if tool_mode == "atomic" else 2048
+                )
+                repair_budgets = getattr(llm_engine, "last_prompt_metadata", [])
+                for repair_index, (st, msgs, raw) in enumerate(zip(repair_active, repair_messages, repair_raws)):
+                    turn_log: Dict[str, Any] = {
+                        "turn": max_turns + repair_idx,
+                        "retry": st.retries,
+                        "trigger": "answer_judge_repair",
+                        "messages": msgs[1:],
+                        "raw_output": raw,
+                    }
+                    st.log["turns"].append(turn_log)
+                    if repair_index < len(repair_budgets):
+                        turn_log["prompt_budget"] = repair_budgets[repair_index]
+                    if raw is None and llm_engine.backend == "dry_run":
+                        st.finish(make_abstain(st.qid), "abstain_dry_run")
+                        continue
+                    if tool_mode == "atomic":
+                        _advance_atomic(st, raw, turn_log, db, toolbox, max_retries)
+                    else:
+                        _advance(st, raw, turn_log, db, toolbox, sql_timeout, max_retries)
 
         for st in states:
             if st.final_pred is None:
@@ -1328,7 +1397,7 @@ def run_pipeline(
     seed = int(cfg.get("seed", 42))
     sql_timeout = float(cfg.get("sql_timeout_seconds", 10.0))
     max_retries = int(cfg.get("max_retries", 3))
-    rulebook_mode = str(os.environ.get("DATAMATE_RULEBOOK_MODE") or cfg.get("rulebook_mode", "full_retrieve"))
+    rulebook_mode = str(os.environ.get("DATAMATE_RULEBOOK_MODE") or cfg.get("rulebook_mode", "retrieve"))
     tool_mode = str(os.environ.get("DATAMATE_TOOL_MODE") or cfg.get("tool_mode", "query"))
 
     result_dir.mkdir(parents=True, exist_ok=True)

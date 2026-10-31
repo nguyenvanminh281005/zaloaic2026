@@ -4,3 +4,15 @@
 *outputs/
 .pytest_cache/
 .env
+
+# Local DataMate datasets, query logs, and evaluation inputs
+/datamate/train/
+/datamate/public_test/
+/datamate/list_query_cu128/
+/datamate/List_distinct_query.txt
+
+# Local Python environments and test caches
+**/.venv/
+**/venv/
+**/env/
+**/.pytest_cache/
