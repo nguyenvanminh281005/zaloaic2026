@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Type
 
 from pydantic import BaseModel
+from src.prompt_budget import fit_messages
 
 
 def _preload_cuda_runtime_libs() -> None:
@@ -147,6 +148,7 @@ class LocalLLMEngine:
         self._vllm_lora_request: Any = None
         self._hf_model: Any = None
         self._hf_tokenizer: Any = None
+        self.last_prompt_metadata: List[Dict[str, Any]] = []
 
         if model_path and Path(model_path).exists() or (model_path and not model_path.startswith("/")):
             verify_model_parameter_budget(model_path, declared_params)
@@ -261,17 +263,10 @@ class LocalLLMEngine:
             tokenizer = self._vllm_engine.get_tokenizer()
             max_input_tokens = max(1024, self.hw.max_model_len - max_tokens - 64)
             prompts: List[str] = []
+            self.last_prompt_metadata = []
             for msgs in messages_batch:
-                prompt_str = tokenizer.apply_chat_template(
-                    msgs, tokenize=False, add_generation_prompt=True
-                )
-                token_ids = tokenizer.encode(prompt_str, add_special_tokens=False)
-                if len(token_ids) > max_input_tokens:
-                    # Keep system header + tail (user prompt + recent context) within max_input_tokens
-                    head_len = max_input_tokens // 2
-                    tail_len = max_input_tokens - head_len
-                    trimmed_ids = token_ids[:head_len] + token_ids[-tail_len:]
-                    prompt_str = tokenizer.decode(trimmed_ids, skip_special_tokens=False)
+                prompt_str, budget = fit_messages(tokenizer, list(msgs), max_input_tokens)
+                self.last_prompt_metadata.append(budget)
                 prompts.append(prompt_str)
 
             outputs = self._vllm_engine.generate(
@@ -286,10 +281,10 @@ class LocalLLMEngine:
             import torch
 
             results: List[Optional[str]] = []
+            self.last_prompt_metadata = []
             for msgs in messages_batch:
-                prompt_text = self._hf_tokenizer.apply_chat_template(
-                    msgs, tokenize=False, add_generation_prompt=True
-                )
+                prompt_text, budget = fit_messages(self._hf_tokenizer, list(msgs), max(1024, self.hw.max_model_len - max_tokens - 64))
+                self.last_prompt_metadata.append(budget)
                 inputs = self._hf_tokenizer(prompt_text, return_tensors="pt")
                 if torch.cuda.is_available():
                     inputs = {k: v.to(self._hf_model.device) for k, v in inputs.items()}

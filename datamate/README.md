@@ -18,6 +18,8 @@ At startup, [`detect_hardware_profile`](src/llm.py) automatically inspects avail
 
 ## 3. Quick Start
 
+Linux/SSH setup and inference on `List_distinct_query.txt`: [SSH_INFERENCE.md](SSH_INFERENCE.md).
+
 ```bash
 # 1. Run unit tests (Evaluator, Temporal/Lunar Calendar, In-Memory DuckDB Ingestion, SQL Guard)
 PYTHONPATH=. pytest -v

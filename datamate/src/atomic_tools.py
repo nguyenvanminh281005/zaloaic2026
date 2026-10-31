@@ -88,7 +88,12 @@ TOOLS: Dict[str, ToolSpec] = {
     "add_date": _f("frame", "col", doc="thêm cột `ngay` = YYYY-MM-DD của col ngày/giờ"),
     "add_hour": _f("frame", "col", doc="thêm cột `gio` = giờ 0-23 của col thời gian"),
     "add_weekday": _f("frame", "col", doc="thêm cột `thu` = 1 (Thứ Hai) .. 7 (Chủ nhật)"),
+    "add_age_days": _f("frame", "col", "value", doc="thêm tuoi_ngay = số ngày từ ngày đặt đến ngày hỏi YYYY-MM-DD; đơn hôm nay = 0, hôm qua = 1"),
     "add_product": _f("frame", "col", "col", doc="thêm cột `tich` = col_a * col_b"),
+    "calculate_column": _f("frame", "col", "op", "operand", "new_col", doc="thêm new_col = col op operand; op=+|-|*|/|floordiv|mod; operand là tên cột hoặc số/id SCALAR. Dùng cho còn thiếu, giá sau giảm, số hộp chẵn và phần lẻ"),
+    "filter_compare": _f("frame", "col", "op", "col", doc="so hai cột cùng dòng; op = =|!=|>|>=|<|<=. Ngày nên qua add_date trước để so theo ngày, không theo giờ"),
+    "latest_rows": _f("frame", "col", "col", "col", doc="dòng cuối mỗi key_col theo date_col rồi tie_col (mã thứ tự); tie_col='-' nếu không cần. Lọc <= ngày hỏi TRƯỚC tool; báo lỗi nếu mốc cuối không duy nhất"),
+    "attach_sum": _f("frame", "col", "frame", "col", "col", "new_col", doc="gắn SUM(value_col) của frame phải theo key phải vào frame trái: (trái,key_trái,phải,key_phải,value_col,new_col). Không nhân dòng; không có khoản trả/phát sinh khớp thì tổng=0. Lọc ngày frame phải trước khi gắn"),
     "attach_column": _f(
         "frame", "col", "table", "col", "col",
         doc="thêm cột value_col của bảng khác: (frame, key_col, bang, bang_key_col, bang_value_col); khoá phải duy nhất ở bảng đó",
@@ -112,6 +117,14 @@ TOOLS: Dict[str, ToolSpec] = {
     "group_min": _f("frame", "col", "col", doc="bảng [key_col, gia_tri = nhỏ nhất value_col]"),
     "group_count_rows": _f("frame", "col", doc="bảng [key_col, gia_tri = số dòng]"),
     "group_count_distinct": _f("frame", "col", "col", doc="bảng [key_col, gia_tri = số giá trị khác nhau của value_col]"),
+    "aggregate": _f(
+        "frame", "group_col", "agg", "col_a", "op", "col_b", returns="frame/scalar",
+        doc="tính biểu thức TỪNG DÒNG rồi tổng hợp: agg=sum|avg|min|max; op=+|-|*|/|value. "
+        "group_col='-' để ra SCALAR, hoặc tên cột nhóm để ra [group_col, gia_tri]. "
+        "op=value chỉ dùng col_a, col_b='-'. Ví dụ (s1, ten_hang, sum, so_luong, *, he_so) "
+        "= SUM(so_luong*he_so) theo hàng; KHÔNG phải SUM(so_luong)*SUM(he_so). "
+        "NULL không tham gia tổng hợp; chia cho 0 hoặc dữ liệu không phải số báo lỗi.",
+    ),
     # order: frame -> frame
     "sort_desc": _f("frame", "col", doc="sắp col giảm dần; bằng nhau thì theo cột đầu (mã) tăng dần"),
     "sort_asc": _f("frame", "col", doc="sắp col tăng dần; bằng nhau thì theo cột đầu tăng dần"),
@@ -123,6 +136,8 @@ TOOLS: Dict[str, ToolSpec] = {
     "div": _f("num", "num", returns=SCALAR, doc="a / b"),
     "pct": _f("num", "num", returns=SCALAR, doc="a * 100 / b"),
     "pct_change": _f("num", "num", returns=SCALAR, doc="(a - b) * 100 / b"),
+    "floordiv": _f("num", "num", returns=SCALAR, doc="floor(a/b): số đơn vị lớn nguyên"),
+    "mod": _f("num", "num", returns=SCALAR, doc="a - floor(a/b)*b: phần lẻ theo đơn vị cơ bản"),
 }
 
 AtomicToolName = Literal[tuple(TOOLS)]  # type: ignore[valid-type]
@@ -337,6 +352,59 @@ class AtomicRunner:
                 sql = f"SELECT * FROM {src} WHERE {where}{self._order_by(fr)}"
                 return self._materialize(st.id, sql, params, base=fr.base, ordered=fr.ordered)
 
+            if t == "filter_compare":
+                left, _ = self._col(fr, a[1])
+                right, _ = self._col(fr, a[3])
+                if a[2] not in ("=", "!=", ">", ">=", "<", "<="):
+                    raise AtomicError("filter_compare: op không hợp lệ.")
+                return keep(f"{left} {a[2]} {right}")
+
+            if t == "latest_rows":
+                key, _ = self._col(fr, a[1])
+                date, _ = self._col(fr, a[2])
+                order = f"{date} DESC NULLS LAST"
+                if a[3] != "-":
+                    tie, _ = self._col(fr, a[3])
+                    order += f", {tie} DESC NULLS LAST"
+                rank = f"DENSE_RANK() OVER (PARTITION BY {key} ORDER BY {order})"
+                sql = f"SELECT * FROM {src} QUALIFY {rank} = 1"
+                if self.conn.execute(f"SELECT 1 FROM ({sql}) GROUP BY {key} HAVING COUNT(*) > 1 LIMIT 1").fetchone():
+                    raise AtomicError("latest_rows: mốc cuối trùng; cần cột thứ tự duy nhất, không tự chọn tồn kho bất kỳ.")
+                return self._materialize(st.id, sql, params, base=fr.base)
+
+            if t in ("calculate_column", "attach_sum"):
+                new = a[-1].strip()
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", new) or new in fr.columns:
+                    raise AtomicError("Tên cột mới phải là định danh không dấu và chưa tồn tại.")
+                left, _ = self._col(fr, a[1])
+                if t == "attach_sum":
+                    other = self._frame(a[2])
+                    key, _ = self._col(other, a[3])
+                    val, _ = self._col(other, a[4])
+                    expr = (f"COALESCE((SELECT SUM(CAST(r.{val} AS DOUBLE)) FROM {_q(other.name)} r "
+                            f"WHERE CAST(r.{key} AS VARCHAR) = CAST(f.{left} AS VARCHAR)), 0)")
+                else:
+                    op = a[2]
+                    if op not in ("+", "-", "*", "/", "floordiv", "mod"):
+                        raise AtomicError("calculate_column: op không hợp lệ.")
+                    if a[3] in fr.columns:
+                        right, _ = self._col(fr, a[3])
+                        right = f"CAST({right} AS DOUBLE)"
+                    else:
+                        right = "?"
+                        params.append(self._num(a[3]))
+                    left = f"CAST({left} AS DOUBLE)"
+                    if op in ("/", "floordiv", "mod"):
+                        if self.conn.execute(f"SELECT 1 FROM {src} WHERE {right} = 0 LIMIT 1", params).fetchone():
+                            raise AtomicError("calculate_column: chia cho 0.")
+                    expr = (f"FLOOR({left}/{right})" if op == "floordiv" else
+                            f"({left} - FLOOR({left}/{right})*{right})" if op == "mod" else f"({left} {op} {right})")
+                    # A placeholder may occur more than once in the remainder expression.
+                    if op == "mod" and params:
+                        params *= 2
+                sql = f"SELECT f.*, {expr} AS {_q(new)} FROM {src} f{self._order_by(fr)}"
+                return self._materialize(st.id, sql, params, base=fr.base, ordered=fr.ordered)
+
             if t.startswith("filter_"):
                 expr, ctype = self._col(fr, a[1])
                 op = t[len("filter_"):]
@@ -388,6 +456,13 @@ class AtomicRunner:
                 }[t]
                 sql = f"SELECT *, {e} AS {_q(new)} FROM {src}{self._order_by(fr)}"
                 return self._materialize(st.id, sql, params, base=fr.base, ordered=fr.ordered)
+            if t == "add_age_days":
+                expr, _ = self._col(fr, a[1])
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", a[2]) or "tuoi_ngay" in fr.columns:
+                    raise AtomicError("add_age_days cần ngày YYYY-MM-DD và cột tuoi_ngay chưa tồn tại.")
+                sql = (f"SELECT *, DATE_DIFF('day', CAST(SUBSTR(CAST({expr} AS VARCHAR),1,10) AS DATE), "
+                       f"CAST(? AS DATE)) AS tuoi_ngay FROM {src}{self._order_by(fr)}")
+                return self._materialize(st.id, sql, [a[2]], base=fr.base, ordered=fr.ordered)
             if t == "add_product":
                 e1, t1 = self._col(fr, a[1])
                 e2, t2 = self._col(fr, a[2])
@@ -426,6 +501,42 @@ class AtomicRunner:
                     sql = f"SELECT {expr} AS v FROM {src}{self._order_by(fr)}"
                 r = self._materialize(st.id, sql, params)
                 return Result(LIST, name=r.name, columns={"v": r.columns["v"]}, ordered=True)
+
+            if t == "aggregate":
+                group, agg, left, op, right = [x.strip() for x in a[1:]]
+                if agg not in ("sum", "avg", "min", "max"):
+                    raise AtomicError("aggregate: agg phải là sum, avg, min hoặc max.")
+                if op not in ("+", "-", "*", "/", "value"):
+                    raise AtomicError("aggregate: op phải là +, -, *, / hoặc value; không nhận biểu thức SQL.")
+
+                def number_expr(column: str) -> str:
+                    expr, ctype = self._col(fr, column)
+                    if _is_num_type(ctype):
+                        return expr
+                    parsed = f"TRY_CAST({expr} AS DOUBLE)"
+                    if self.conn.execute(f"SELECT 1 FROM {src} WHERE {expr} IS NOT NULL AND {parsed} IS NULL LIMIT 1").fetchone():
+                        raise AtomicError(f"aggregate: cột `{column}` chứa giá trị không phải số; làm sạch dữ liệu trước.")
+                    return parsed
+
+                expr = number_expr(left)
+                if op == "value":
+                    if right != "-":
+                        raise AtomicError("aggregate: op=value chỉ dùng một cột; col_b phải là '-'.")
+                else:
+                    expr2 = number_expr(right)
+                    if op == "/" and self.conn.execute(f"SELECT 1 FROM {src} WHERE {expr2} = 0 LIMIT 1").fetchone():
+                        raise AtomicError("aggregate: chia cho 0 trong cột thứ hai.")
+                    expr = f"({expr} {op} {expr2})"
+                value = f"{agg.upper()}({expr})"
+                if group == "-":
+                    return Result(SCALAR, value=self.conn.execute(f"SELECT {value} FROM {src}").fetchone()[0])
+                key, _ = self._col(fr, group)
+                key_name = group.rsplit(".", 1)[-1].strip('"`')
+                if key_name == GROUP_VALUE_COL:
+                    raise AtomicError("aggregate: cột nhóm không được tên gia_tri (trùng cột kết quả).")
+                return self._materialize(
+                    st.id, f"SELECT {key} AS {_q(key_name)}, {value} AS gia_tri FROM {src} GROUP BY {key} ORDER BY 1", params
+                )
 
             if t in ("sum", "avg", "min", "max", "count_distinct", "first_value"):
                 expr, ctype = self._col(fr, a[1])
@@ -494,7 +605,7 @@ class AtomicRunner:
 
         if spec.returns == SCALAR and spec.args == ("num", "num"):
             x, y = self._num(a[0]), self._num(a[1])
-            if t in ("div", "pct", "pct_change") and y == 0:
+            if t in ("div", "pct", "pct_change", "floordiv", "mod") and y == 0:
                 raise AtomicError(f"{t}: chia cho 0 (b = {a[1]}).")
             val = {
                 "add": lambda: x + y,
@@ -503,6 +614,8 @@ class AtomicRunner:
                 "div": lambda: x / y,
                 "pct": lambda: x * 100.0 / y,
                 "pct_change": lambda: (x - y) * 100.0 / y,
+                "floordiv": lambda: x // y,
+                "mod": lambda: x % y,
             }[t]()
             return Result(SCALAR, value=val)
         raise AtomicError(f"tool `{t}` chưa hỗ trợ.")
@@ -556,7 +669,7 @@ def _jsonable(v: Any) -> Any:
 
 
 # tools whose output rows are (a subset of) the input frame's rows, so the frame still has its table's grain
-_ROW_PRESERVING = ("filter_", "valid_orders", "cancelled_orders", "returned_orders", "add_", "attach_column", "sort_", "top_k")
+_ROW_PRESERVING = ("filter_", "valid_orders", "cancelled_orders", "returned_orders", "add_", "attach_column", "attach_sum", "calculate_column", "latest_rows", "sort_", "top_k")
 
 
 def root_table(steps: Sequence[AtomicStep], ref: str, tables: Sequence[str]) -> Optional[str]:

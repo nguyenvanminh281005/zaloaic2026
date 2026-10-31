@@ -1031,6 +1031,9 @@ def ingest_business(business_dir: Union[str, Path]) -> BusinessDatabase:
     _propagate_partial_returns(db)
     _split_return_lines(db)
     _canonicalize_spellings(db)
+    from src.quantities import add_base_quantity_columns
+
+    add_base_quantity_columns(db)
     return db
 
 
@@ -1159,6 +1162,32 @@ def _propagate_partial_returns(db: BusinessDatabase) -> None:
     """
     conn = db.conn
     t_names = set(db.tables.keys())
+
+    # Workbook exports prefix sheet names with the workbook name (e.g.
+    # dulieuxuat_donhang_lo). Detect explicit return quantities by schema,
+    # not a fixed filename. A partial return invalidates EVERY sales line.
+    order_keys = ("ma_hoa_don", "ma_don_hang", "ma_don", "mahoadon")
+    for return_table, return_meta in db.tables.items():
+        return_qty = next((c for c in return_meta.column_types
+                           if re.fullmatch(r"so_luong_tra(?:_dvt_co_ban)?|sltraquydoi", c)), None)
+        if not return_qty:
+            continue
+        for target, target_meta in db.tables.items():
+            if target == return_table:
+                continue
+            key = next((c for c in order_keys if c in return_meta.column_types and c in target_meta.column_types), None)
+            status = next((c for c in target_meta.column_types if c in _STATUS_COL_NAMES), None)
+            if not key or not status:
+                continue
+            quote = lambda name: '"' + name.replace('"', '""') + '"'
+            conn.execute(
+                f"UPDATE {quote(target)} SET {quote(status)} = 'Đã trả hàng' "
+                f"WHERE {quote(key)} IN (SELECT {quote(key)} FROM {quote(return_table)} "
+                f"WHERE TRY_CAST({quote(return_qty)} AS DOUBLE) > 0) "
+                f"AND LOWER(COALESCE({quote(status)}, '')) NOT LIKE '%hủy%' "
+                f"AND LOWER(COALESCE({quote(status)}, '')) NOT LIKE '%huỷ%' "
+                f"AND LOWER(COALESCE({quote(status)}, '')) NOT LIKE '%cancel%'"
+            )
 
     # 1. Separate lot return table: danhsachhoadonchitietlo (so_luong_tra_dvt_co_ban > 0) -> danhsachhoadon
     if "danhsachhoadonchitietlo" in t_names and "danhsachhoadon" in t_names:

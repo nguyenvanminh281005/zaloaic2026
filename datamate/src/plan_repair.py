@@ -22,14 +22,14 @@ from src.query_tool import Filter, Metric, Step, _alias_of, _FN_RE
 from src.schema import strip_accents
 
 _DATE_COL_RE = re.compile(r"ngay|thoi_gian|date|time")
-_STATUS_COL_RE = re.compile(r"trang_thai|tinh_trang|status|xu_ly")
+_STATUS_COL_RE = re.compile(r"trang_thai|tinh_trang|tinhtrang|status|xu_ly|ghi_chu_tt|ket_qua|tien_do")
 _PAY_COL_RE = re.compile(r"phuong_thuc|hinh_thuc|pttt|thanh_toan|httt|tra_bang")
 _ROUND_COL_RE = re.compile(r"(lan|luot|dot)_giao$")
 _ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _MEASURE_COL_RE = re.compile(r"tien|gia|tong|doanh|so_luong|^sl|thanh|amount|qty|chiet_khau|giam|no$|con_lai|phi")
 ASKS_WHO_RE = re.compile(r"\bnao\b|\bai\b|\bten\b|la gi\b")
 
-DEBT_Q_RE = re.compile(r"\b(con|dang|cong|tong|khach) no\b|\bno (cua hang|shop|tiem|bao nhieu)\b")
+DEBT_Q_RE = re.compile(r"\b(con|dang|cong|tong|khach) no\b|\bcon thieu\b|\bno (cua hang|shop|tiem|bao nhieu)\b")
 DEBT_FLOW_RE = re.compile(r"\b(tra|thu) no\b|\bno them\b")
 PER_DAY_RE = re.compile(r"\bngay nao\b|\bmay ngay\b|\bbao nhieu ngay\b|\bnhung ngay\b")
 PER_MONTH_RE = re.compile(r"\bthang nao\b|\bmay thang\b|\bbao nhieu thang\b|\bnhung thang\b")
@@ -141,17 +141,35 @@ COUNT_GROUPS_RE = re.compile(
 )
 
 
+def asks_total_group_count(q_fold: str) -> bool:
+    """An explicit entity count, without a request to enumerate or break down counts.
+
+    'không bán được món nào' describes the unsold condition, not an enumeration.
+    """
+    if not COUNT_GROUPS_RE.search(q_fold):
+        return False
+    return not re.search(
+        r"\bliet ke\b|\bdanh sach\b|\bke ten\b|\btop\s*\d+|\blan luot\b|"
+        r"\b(?:moi|tung)\s+(?:ngay|thang|quy|nam|khach|mat hang|san pham|mon|nhom|loai)\b|"
+        r"\b(?:ngay|thang|khach|mat hang|san pham|nhom) nao\b|\bnhung\b",
+        q_fold,
+    )
+
+
 def repair_count_groups(turn: Any, q_fold: str) -> List[str]:
     """"có bao nhiêu khách còn nợ" / "mấy ngày doanh thu >= X": q1 groups (customer / day) with `having`, and the
     number answer reads q1's KEY column -> the answer is how many groups q1 has. A LIMIT on q1 would cut the count."""
-    if turn.answer_type != "number" or len(turn.answer_source) != 1 or not COUNT_GROUPS_RE.search(q_fold):
+    if turn.answer_type != "number" or len(turn.answer_source) != 1 or not asks_total_group_count(q_fold):
         return []
     sid, _, col = turn.answer_source[0].partition(".")
     st = next((x for x in turn.steps if x.id == sid and x.tool == "query"), None)
-    if st is None or not st.group_by or not col:
+    if st is None or not st.group_by:
         return []
     keys = {g.strip() for g in st.group_by} | {_alias_of(g) for g in st.group_by}
-    if col not in keys and _alias_of(col) not in keys:
+    # A threshold on the grouped metric asks for HOW MANY groups, even if the model
+    # points at that metric (or the whole frame) instead of its key.
+    threshold_count = bool(st.having) and (not col or col in _outputs(st))
+    if col not in keys and _alias_of(col) not in keys and not threshold_count:
         return []
     notes = []
     if st.limit and not re.search(r"\btop\b|\d+\s+(?:khach|mat hang|san pham|ngay)", q_fold):

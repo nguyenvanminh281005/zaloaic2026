@@ -30,7 +30,7 @@ from src.planner import (
     build_question_user_prompt,
     parse_agent_turn,
 )
-from src.plan_repair import COUNT_DAYS_RE, PER_DAY_RE, SHARE_Q_RE, repair_plan
+from src.plan_repair import COUNT_DAYS_RE, PER_DAY_RE, SHARE_Q_RE, asks_total_group_count, repair_plan
 from src.query_tool import Filter, RunOutcome, run_steps
 from src.rulebook_index import RulebookIndex, business_profile_text
 from src.rules import load_rulebook_text
@@ -67,21 +67,41 @@ OBS_PREVIEW_ROWS = 10
 
 
 def _align_answer_type(turn: AgentTurn, q_text: str) -> None:
-    """Align number vs percent answer_type deterministically from question text."""
+    """Align explicit scalar counts and percentages before repairing the plan."""
     has_pct = bool(_PCT_QUESTION_RE.search(q_text or ""))
     if has_pct and turn.answer_type == "number":
         turn.answer_type = "percent"
     elif not has_pct and turn.answer_type == "percent":
         turn.answer_type = "number"
+    if not has_pct and turn.answer_type in ("list", "string") and asks_total_group_count(_q_ascii(q_text)):
+        turn.answer_type = "number"
 
 
-_STATUS_REF_RE = re.compile(r"trang_thai|tinh_trang|status|xu_ly")
+_STATUS_REF_RE = re.compile(r"trang_thai|tinh_trang|tinhtrang|status|xu_ly|ghi_chu_tt|ket_qua|tien_do")
+_REVENUE_Q_RE = re.compile(
+    r"doanh thu|dthu|tien hang|tien ban|thu (duoc|ve)|"
+    r"\bban\b.*\b(?:bao nhieu|bnhiu|bn|nhieu) tien\b"
+)
+_SALES_Q_RE = re.compile(
+    r"\bban\b.*\b(?:duoc|dc|ra)\b|bao nhieu don|may don|so don|"
+    r"ban chay|hang chay|chay nhat|ban nhieu nhat|hot nhat|\bmua\b|\bxuat hien\b"
+)
+
+
+def _requires_valid_orders(qa: str) -> bool:
+    """Revenue/sales counts use §1; cancellation, return, price and debt questions do not.
+
+    This is a guard, not an automatic filter: cancelled-order counts and cancellation
+    rates must keep their own status selection and denominator.
+    """
+    exempt = re.search(r"gia ban|\bhuy\b|tra hang|doi tra|nhap|ton kho|\bno\b", qa)
+    return bool((_REVENUE_Q_RE.search(qa) or _SALES_Q_RE.search(qa)) and not exempt)
 # order-level totals and PAID amounts: neither is revenue (§1 "không phải tiền khách đã trả")
 _HEADER_TOTAL_RE = re.compile(r"(^|\.)(tong|tongtien)|tong_bill|sau_giam|khach_tra|can_tra|phai_tra|da_thu|thuc_thu|da_tra|tien_khach")
 _LINE_AMOUNT_RE = re.compile(r"thanh_tien|tien_ban|amount|(^|_)t_tien$")
 _ITEM_COL_RE = re.compile(r"^(ma_hang|ma_sp|ma_san_pham|ma_hh|sku|ma_sku|id_sp|ma_mon|ten_hang|ten_sp|ten_san_pham|san_pham|mat_hang|product)$")
 _PAY_COL_RE = re.compile(r"phuong_thuc|hinh_thuc|pttt|thanh_toan")
-_DEBT_Q_RE = re.compile(r"\b(con|dang|cong|tong|khach) no\b|\bno (cua hang|shop|tiem|bao nhieu)\b")
+_DEBT_Q_RE = re.compile(r"\b(con|dang|cong|tong|khach) no\b|\bcon thieu\b|\bno (cua hang|shop|tiem|bao nhieu)\b")
 _DEBT_FLOW_RE = re.compile(r"\b(tra|thu) no\b|\bno them\b")
 _MONEY_REF_RE = re.compile(r"thanh_tien|tien_ban|amount|tong|doanh_thu|tien_hang")
 
@@ -90,10 +110,51 @@ def _q_ascii(q_text: str) -> str:
     return re.sub(r"\s+", " ", strip_accents(q_text))
 
 
+def _top_k_plan_issues(turn: Any, q_text: str) -> List[str]:
+    """Check explicit top-K limits on the answer's source chain, not lookup branches.
+
+    Do not demand K result rows: a correctly limited query can have fewer eligible items.
+    """
+    match = re.search(r"\btop\s*(\d+)\b|\b(\d+)\s+(?:khach|mat hang|san pham|nhan vien)\b.*\bnhat\b", _q_ascii(q_text))
+    if not match or not turn.steps:
+        return []
+    k = int(match.group(1) or match.group(2))
+    if k <= 0:
+        return []
+    sources = turn.answer_source or [turn.steps[-1].id]
+    by_id = {step.id: step for step in turn.steps}
+    issues: List[str] = []
+    visited: set = set()
+    for source in sources:
+        sid = source.split(".", 1)[0]
+        nearest = True
+        while sid in by_id and sid not in visited:
+            visited.add(sid)
+            step = by_id[sid]
+            if step.tool == "query":
+                if step.limit is not None and (step.limit < k or (nearest and step.limit != k)):
+                    issues.append(f"Top {k}: step {sid} đặt limit={step.limit}; lấy đúng K={k}, không cắt sớm còn {step.limit}.")
+                elif nearest and step.order_by and step.limit is None:
+                    issues.append(f"Top {k}: step {sid} đã xếp hạng nhưng chưa có limit={k}.")
+                if step.limit is not None or step.order_by:
+                    nearest = False
+                sid = step.source or ""
+            elif step.tool == "top_k":
+                actual = step.args[1] if len(step.args) > 1 else ""
+                if str(actual) != str(k):
+                    issues.append(f"Top {k}: step {sid} dùng top_k={actual}; phải dùng K={k}.")
+                sid = step.args[0] if step.args else ""
+            elif hasattr(step, "args") and step.args:
+                sid = step.args[0]
+            else:
+                break
+    return issues
+
+
 def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List[str]:
     """Deterministic rulebook guards on the tool arguments (no SQL involved). Each issue is sent back
     to the agent; if it cannot fix it within the retry budget the question is abstained (0, not -1)."""
-    issues: List[str] = []
+    issues: List[str] = _top_k_plan_issues(turn, q_text)
     qa = _q_ascii(q_text)
     queries = [st for st in turn.steps if st.tool == "query"]
     metrics = [m for st in queries for m in st.metrics]
@@ -114,7 +175,7 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
             )
 
     # §1 revenue = sum of LINE amounts (not the order total after order-level discount / with shipping)
-    is_revenue_q = bool(re.search(r"doanh thu|dthu|tien hang|tien ban|ban (duoc|dc)? ?(tong cong )?(bao nhieu|bnhiu|bn|nhieu) tien|thu (duoc|ve)", qa))
+    is_revenue_q = bool(_REVENUE_Q_RE.search(qa))
     line_cols = sorted(
         f"{t}.{c}" for t, m in db.tables.items() for c in m.column_types if _LINE_AMOUNT_RE.search(c)
     )
@@ -140,10 +201,21 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
                 "Đếm đơn huỷ bằng metric có `where` contains_any ['hủy'] và chia cho tổng số đơn bằng compute pct."
             )
 
+    if re.search(r"\bhuy\b", qa) and re.search(r"bao nhieu don|may don|so don|ti le|ty le|%", qa):
+        if any(
+            _STATUS_REF_RE.search(f.column)
+            and f.op in ("not_contains_any", "not_in", "!=")
+            and any("huy" in _q_ascii(str(v)) or "cancel" in str(v).lower()
+                    for v in (f.values or [f.value]))
+            for st in queries for f in st.filters
+        ):
+            issues.append("Đếm đơn huỷ: không được loại đơn huỷ; lọc contains_any ['hủy'] và count_distinct mã đơn (§1).")
+
     if re.search(r"\bdon (co |dat )?(doanh thu|dthu|gia tri|tong tien)\b", qa):
+        previous_ids = {step.id for step in queries}
         if any(
             f.op in (">", ">=", "<", "<=", "between") and _MONEY_REF_RE.search(f.column)
-            for st in queries
+            for st in queries if st.source not in previous_ids
             for f in st.filters
         ):
             issues.append(
@@ -152,9 +224,23 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
             )
 
     if re.search(r"ban chay|chay nhat|chay hang|ban nhieu nhat|hot nhat|ban (duoc|dc) nhieu nhat", qa):
-        money_metrics = {m.name for m in metrics if m.column and _MONEY_REF_RE.search(m.column)}
+        money_metrics = {m.name for m in metrics if any(c and _MONEY_REF_RE.search(c) for c in (m.column, m.column2))}
         if any(o.key in money_metrics for st in queries for o in st.order_by):
             issues.append("Bán chạy (§3) xếp theo SỐ LƯỢNG quy về đơn vị cơ bản, không theo tiền.")
+        for st in queries:
+            ranked = {o.key for o in st.order_by}
+            for m in st.metrics:
+                if m.name not in ranked:
+                    continue
+                if m.agg in ("count", "count_distinct"):
+                    issues.append("Bán chạy (§3): COUNT đếm dòng/đơn, không phải số lượng; dùng SUM(so_luong_quy_doi).")
+                if m.agg == "sum" and m.column and "." in m.column and not m.op:
+                    table, col = m.column.split(".", 1)
+                    meta = db.tables.get(table)
+                    if meta and "so_luong_quy_doi" in meta.column_types and col in (
+                        "so_luong", "so_luong_san_pham", "so_luong_hang", "sl", "sl_ban", "slg", "sluong"
+                    ):
+                        issues.append(f"Bán chạy (§3): `{m.column}` chưa quy đổi đơn vị; dùng SUM({table}.so_luong_quy_doi), đã nhân hệ số từng dòng.")
 
     issues += _debt_issues(turn, qa, db)
 
@@ -186,10 +272,8 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
 
     issues += _shape_issues(turn, q_text, qa)
 
-    sells = re.search(r"doanh thu|dthu|tien hang|\bban (duoc|dc|ra)\b|bao nhieu don|may don|so don", qa)
-    exempt = re.search(r"gia ban|\bhuy\b|tra hang|nhap|ton kho|no\b", qa)
     has_status_col = any(_STATUS_REF_RE.search(c) for m in db.tables.values() for c in m.column_types)
-    if sells and not exempt and has_status_col and queries:
+    if _requires_valid_orders(qa) and has_status_col and queries:
         if not any(_STATUS_REF_RE.search(c) for c in filter_cols):
             issues.append(
                 "Thiếu lọc đơn hợp lệ (§1): thêm filter cột trạng thái của đơn `not_contains_any` ['hủy', 'trả'] "
@@ -202,15 +286,43 @@ _LIST_CUE_RE = re.compile(
     r"\bnao\b|\bnhung\b|liet ke|\bmoi\b|\btung\b|\btop\b|lan luot|thu tu|cac thang|hai so|2 so|\bva\b.+\bva\b|danh sach"
 )
 _TOTAL_CUE_RE = re.compile(r"\btong\b|tong cong|bao nhieu tien|thu (duoc|ve) .*bao nhieu|ban (duoc|ra) .*bao nhieu")
-_UNSOLD_RE = re.compile(r"\bế\b|không (ai )?(bán|mua) được|không ai mua|chưa bán được", re.IGNORECASE)
+# `_shape_issues` receives both the original question and its accent-folded form
+# (`qa`). Match the folded form so Telex/normalized Vietnamese and plain ASCII
+# use the same rule.
+_UNSOLD_RE = re.compile(
+    r"\be\b|khong (?:ai )?(?:ban|mua) duoc|khong ai mua|chua ban duoc|"
+    r"khong phat sinh (?:don )?ban|khong co (?:don )?ban",
+    re.IGNORECASE,
+)
 _DAY_KEY_RE = re.compile(r"^date\(|ngay|thoi_gian|date")
+
+
+def _multi_answer_issues(turn: Any, qa: str) -> List[str]:
+    if turn.answer_type in ("unanswerable", "abstain", "list", "table"):
+        return []
+    if re.search(r"\blan luot\b|\bno them\b.+\btra\b|\bdoanh thu\b.+\bla bao nhieu\b.+\bdoanh thu\b.+\bla bao nhieu\b", qa):
+        return ["Câu hỏi yêu cầu nhiều giá trị riêng theo thứ tự: answer_type list, answer_source đủ từng giá trị; không cộng gộp thành một tổng."]
+    return []
 
 
 def _shape_issues(turn: AgentTurn, q_text: str, qa: str) -> List[str]:
     """The SHAPE of the plan must match what is asked: per-day questions group by day, a total is one number,
     unsold items ('ế') compare the period with the time before it."""
-    issues: List[str] = []
+    issues: List[str] = _multi_answer_issues(turn, qa)
     queries = [st for st in turn.steps if st.tool == "query"]
+    if asks_total_group_count(qa):
+        if turn.answer_type not in ("number", "abstain", "unanswerable"):
+            issues.append("Câu hỏi hỏi tổng cộng bao nhiêu/mấy đối tượng: answer_type number, trả SỐ ĐẾM, không trả tên.")
+        sources = turn.answer_source or ([turn.steps[-1].id] if turn.steps else [])
+        for source in sources:
+            sid = source.split(".", 1)[0]
+            step = next((s for s in queries if s.id == sid), None)
+            if step is not None and step.group_by:
+                issues.append(
+                    f"Câu hỏi hỏi tổng SỐ ĐỐI TƯỢNG, nhưng nguồn {sid} vẫn là từng nhóm. "
+                    f"Thêm query source='{sid}' metric count, không group_by; answer_source trỏ số đếm này, "
+                    "không lấy tên hoặc số dòng bán của từng mặt hàng."
+                )
     per_day = PER_DAY_RE.search(qa) and not re.search(r"het han|han dung|\bhsd\b|\blo\b|can date|sinh nhat|nhap|giao", qa)
     if per_day and not any(_DAY_KEY_RE.search(g) for st in queries for g in st.group_by):
         tail = (
@@ -226,13 +338,15 @@ def _shape_issues(turn: AgentTurn, q_text: str, qa: str) -> List[str]:
             "Câu hỏi hỏi MỘT con số tổng (không hỏi danh sách): answer_type number, bỏ group_by theo mặt hàng/khách, "
             "metric sum trên toàn bộ các dòng thoả filter."
         )
-    if _UNSOLD_RE.search(q_text) and not any(
+    if _UNSOLD_RE.search(qa) and not any(
         f.op == "not_in_step" for st in queries for f in list(st.filters) + [w for m in st.metrics for w in m.where]
     ):
         issues.append(
-            "Mặt hàng ế (§): q1 = mã hàng có trong đơn hợp lệ TRONG kỳ (group_by mã hàng); q2 = mã hàng có trong đơn hợp lệ "
-            "TRƯỚC ngày đầu kỳ (filter ngày `<` start kỳ, group_by mã hàng) + filter `not_in_step` q1; q3 `source: \"q2\"` "
-            "metric `count` (hoặc answer_source q2.<mã/tên> nếu hỏi liệt kê)."
+            "Mặt hàng ế/không bán trong kỳ: dùng đúng kỳ đã resolve (range gồm cả hai đầu; N ngày gần nhất theo ngày bắt đầu/kết thúc đã resolve). "
+            "Tập nền = mã hàng có ít nhất một dòng bán hợp lệ TRƯỚC ngày đầu kỳ; tập bán kỳ = mã hàng có dòng bán hợp lệ TRONG kỳ. "
+            "Kết quả = tập nền trừ tập bán kỳ (`not_in_step`), không lấy hàng chưa từng bán từ danh mục. Loại đơn hủy/trả theo rulebook. "
+            "Nếu hỏi ‘bao nhiêu/mấy mặt hàng’ thì đếm số mã hàng duy nhất sau phép trừ, answer_type number; nếu ‘liệt kê/tên hàng nào’ "
+            "thì trả danh sách mã/tên, answer_type list. Không đếm số dòng bán hay số lần bán."
         )
     return issues
 
@@ -286,21 +400,11 @@ def _walkin_repairs(turn: AgentTurn, q_text: str, outcome: RunOutcome, db: Busin
 
 
 def _result_issues(turn: AgentTurn, q_text: str, outcome: RunOutcome) -> List[str]:
-    """Checks that need the step results."""
-    issues: List[str] = []
-    qa = _q_ascii(q_text)
-    for st in turn.steps:
-        r = outcome.results.get(st.id)
-        if r is None:
-            continue
-        # a share that comes out 100%: the total was filtered like the part
-        if st.tool == "compute" and st.op == "pct" and r.value is not None and abs(float(r.value) - 100.0) < 1e-9:
-            if SHARE_Q_RE.search(qa) and not re.search(r"\btang\b|\bgiam\b", qa):
-                issues.append(
-                    f"{st.id} = 100%: mẫu số {st.b} đang bị lọc giống tử số {st.a}. Mẫu số là TOÀN BỘ (cả shop / mọi khách) "
-                    "cùng kỳ: bỏ filter nhóm/khách khỏi step mẫu số, hoặc đặt filter đó trong `where` của metric tử số."
-                )
-    return issues
+    """Numeric values alone do not prove a semantic error: 0 and 100% are valid.
+
+    Denominator filters are checked/repaired structurally, not inferred from a value.
+    """
+    return []
 
 
 def _debt_issues(turn: AgentTurn, qa: str, db: BusinessDatabase) -> List[str]:
@@ -335,9 +439,15 @@ def _debt_issues(turn: AgentTurn, qa: str, db: BusinessDatabase) -> List[str]:
             cod = [v for v in vals if isinstance(v, str) and re.search(r"\bcod\b|thu ho", strip_accents(v))]
             if cod:
                 cod_cols.append(f"{t}.{c} {cod}")
-    if cod_cols and not any(
-        _PAY_COL_RE.search(f.column) and f.op in ("not_in", "!=", "not_contains_any") for f in filters
-    ):
+    excludes_cod = any(
+        _PAY_COL_RE.search(f.column) and (
+            f.op in ("not_in", "!=", "not_contains_any")
+            or f.op in ("=", "in") and all(
+                not re.search(r"\bcod\b|thu ho", strip_accents(v)) for v in (f.values or [f.value or ""])
+            )
+        ) for f in filters
+    )
+    if cod_cols and not excludes_cod:
         issues.append(f"Công nợ (§4): đơn COD không phải khách nợ — thêm filter `not_in` giá trị COD: {cod_cols[:2]}.")
     return list(dict.fromkeys(issues))
 
@@ -511,6 +621,13 @@ def _advance(
     new_obs = _run_lookups(st, toolbox, [(c.tool, c.arg) for c in turn.lookups])
     turn_log["lookup_observations"] = new_obs
 
+    if new_obs:
+        # This plan was generated BEFORE these lookup results were visible. Let
+        # the next turn consume the evidence before executing/finalizing a plan.
+        turn_log["awaiting_lookup_results"] = True
+        st.feedback, st.last_raw = None, None
+        return
+
     if turn.answer_type == "abstain":
         st.finish(make_abstain(st.qid), "abstain_by_agent")
         return
@@ -559,12 +676,6 @@ def _advance(
                 f"Nguồn đáp án {turn.answer_source or 'step cuối'} ra {len(outcome.rows)} dòng / NULL, "
                 f"không khớp answer_type='{turn.answer_type}' (vô hướng cần đúng 1 dòng 1 giá trị khác NULL)."
             )
-        elif pred.get("type") in ("number", "percent") and pred.get("answer") == 0:
-            if st.zero_seen:
-                st.finish(make_abstain(st.qid), "abstain_zero_after_retry")
-                return
-            st.zero_seen = True
-            errors.append("Kết quả = 0: có thể không có dòng nào khớp filter. Kiểm tra lại giá trị lọc, kỳ và join.")
         else:
             st.finish(pred, "answered")
             return
@@ -591,9 +702,16 @@ def _line_grain_order_col(db: BusinessDatabase, table: Optional[str]) -> Optiona
 
 def _atomic_issues(turn: AtomicTurn, q_text: str, db: BusinessDatabase, entities: Sequence[str] = ()) -> List[str]:
     """Rulebook guards for atomic plans (same intent as _semantic_issues for `query` plans)."""
-    issues: List[str] = []
+    issues: List[str] = _top_k_plan_issues(turn, q_text)
     qa = _q_ascii(q_text)
+    issues += _multi_answer_issues(turn, qa)
     tools = [st.tool for st in turn.steps]
+    if asks_total_group_count(qa):
+        sources = turn.answer_source or ([turn.steps[-1].id] if turn.steps else [])
+        for source in sources:
+            step = next((s for s in turn.steps if s.id == source), None)
+            if step is not None and step.tool in ("column_list", "first_value", "distinct"):
+                issues.append("Câu hỏi hỏi tổng cộng mấy đối tượng: dùng count_rows trên LIST distinct hoặc count_distinct cột mã/tên; không trả tên đối tượng.")
     tables = list(db.tables)
     asks_orders = bool(re.search(r"\bdon\b", qa)) and not re.search(r"don gia|don vi|\b(dot|lan|luot) giao\b", qa)
     for st in turn.steps:
@@ -651,7 +769,21 @@ def _atomic_issues(turn: AtomicTurn, q_text: str, db: BusinessDatabase, entities
         for st in turn.steps:
             if st.tool == "group_sum" and len(st.args) == 3 and _ATOMIC_MONEY_COL_RE.search(st.args[2]) and not _ATOMIC_QTY_COL_RE.search(st.args[2]):
                 issues.append("Bán chạy (§3) xếp theo SỐ LƯỢNG quy về đơn vị cơ bản: group_sum cột số lượng (quy đổi), không cột tiền.")
-    is_revenue_q = bool(re.search(r"doanh thu|dthu|tien hang|tien ban|ban (duoc|dc)? ?(tong cong )?(bao nhieu|bnhiu|bn|nhieu) tien|thu (duoc|ve)", qa))
+            if st.tool in ("group_count_rows", "group_count_distinct"):
+                issues.append("Bán chạy (§3): không xếp theo số dòng/đơn; cộng số lượng quy đổi bằng group_sum hoặc aggregate.")
+            if st.tool == "aggregate" and len(st.args) == 6:
+                operands = [st.args[3]] + ([st.args[5]] if st.args[4] != "value" else [])
+                if st.args[2] != "sum" or any(_ATOMIC_MONEY_COL_RE.search(c) and not _ATOMIC_QTY_COL_RE.search(c) for c in operands):
+                    issues.append("Bán chạy (§3): aggregate phải SUM(số lượng × hệ số), không cộng tiền hay lấy trung bình.")
+            raw_col = st.args[2] if st.tool == "group_sum" and len(st.args) == 3 else (
+                st.args[3] if st.tool == "aggregate" and len(st.args) == 6 and st.args[4] == "value" else ""
+            )
+            table = root_table(turn.steps, st.args[0], tables) if raw_col else None
+            if table and "so_luong_quy_doi" in db.tables[table].column_types and raw_col in (
+                "so_luong", "so_luong_san_pham", "so_luong_hang", "sl", "sl_ban", "slg", "sluong"
+            ):
+                issues.append("Bán chạy (§3): dùng cột so_luong_quy_doi đã nhân hệ số, không cộng lẫn đơn vị của cột số lượng gốc.")
+    is_revenue_q = bool(_REVENUE_Q_RE.search(qa))
     line_cols = {c for m in db.tables.values() for c in m.column_types if _LINE_AMOUNT_RE.search(c)}
     if is_revenue_q and line_cols:
         for st in turn.steps:
@@ -663,12 +795,13 @@ def _atomic_issues(turn: AtomicTurn, q_text: str, db: BusinessDatabase, entities
                         f"Cộng một trong {sorted(line_cols)[:4]} ở bảng chi tiết."
                     )
                     break
-    if re.search(r"\bti le\b|\bty le\b|%", qa) and re.search(r"\bhuy\b", qa) and "valid_orders" in tools:
-        issues.append("Tỉ lệ huỷ: mẫu số là MỌI đơn đặt trong kỳ — không dùng valid_orders; đếm huỷ bằng cancelled_orders.")
-    sells = re.search(r"doanh thu|dthu|tien hang|\bban (duoc|dc|ra)\b|bao nhieu don|may don|so don", qa)
-    exempt = re.search(r"gia ban|\bhuy\b|tra hang|nhap|ton kho|no\b", qa)
+    if re.search(r"\bhuy\b", qa) and "valid_orders" in tools:
+        if re.search(r"\bti le\b|\bty le\b|%", qa):
+            issues.append("Tỉ lệ huỷ: mẫu số là MỌI đơn đặt trong kỳ — không dùng valid_orders; đếm huỷ bằng cancelled_orders.")
+        elif re.search(r"bao nhieu don|may don|so don", qa):
+            issues.append("Đếm đơn huỷ: dùng cancelled_orders rồi count_distinct mã đơn, KHÔNG dùng valid_orders (§1).")
     has_status = any(_STATUS_REF_RE.search(c) for m in db.tables.values() for c in m.column_types)
-    if sells and not exempt and has_status and turn.steps and not any(t == "valid_orders" for t in tools):
+    if _requires_valid_orders(qa) and has_status and turn.steps and not any(t == "valid_orders" for t in tools):
         if not any(st.tool.startswith("filter_") and len(st.args) > 1 and _STATUS_REF_RE.search(st.args[1]) for st in turn.steps):
             issues.append("Thiếu lọc đơn hợp lệ (§1): thêm step `valid_orders` trên bảng có cột trạng thái đơn.")
     return issues
@@ -693,6 +826,10 @@ def _advance_atomic(
     turn_log["parsed"] = turn.model_dump()
     new_obs = _run_lookups(st, toolbox, [(c.tool, c.arg) for c in turn.lookups])
     turn_log["lookup_observations"] = new_obs
+    if new_obs:
+        turn_log["awaiting_lookup_results"] = True
+        st.feedback, st.last_raw = None, None
+        return
     if turn.answer_type == "abstain":
         st.finish(make_abstain(st.qid), "abstain_by_agent")
         return
@@ -739,12 +876,6 @@ def _advance_atomic(
                 f"Nguồn đáp án {srcs} ra {len(rows)} dòng / NULL, không khớp answer_type='{turn.answer_type}' "
                 f"(number/percent/string cần SCALAR hoặc 1 dòng; list cần LIST hoặc nhiều SCALAR)."
             )
-        elif pred.get("type") in ("number", "percent") and pred.get("answer") == 0:
-            if st.zero_seen:
-                st.finish(make_abstain(st.qid), "abstain_zero_after_retry")
-                return
-            st.zero_seen = True
-            errors.append("Kết quả = 0: có thể một filter loại hết dòng. Xem row_count từng step để tìm step làm rỗng.")
         else:
             st.finish(pred, "answered")
             return
@@ -839,9 +970,27 @@ def process_business_questions(
             if outside:
                 st.finish(make_unanswerable(st.qid, outside), "unanswerable_out_of_range")
                 continue
-            if rule_index is not None and rulebook_mode != "full":
-                skip = (in_system - rule_index.output_rule_ids(q_text)) | other_industries
-                ids = rule_index.question_rule_ids(q_text, exclude=skip)
+            # Evidence collection is mandatory and independent of the model's choice
+            # to call a lookup. Missing attributes cannot be replaced by arbitrary metrics.
+            capability = toolbox.standard.capability(q_text, rulebook_text)
+            st.log["question_capabilities"] = capability
+            st.observations.append({"tool": "check_question_capabilities", "arg": q_text, "result": capability})
+            if capability["unsupported"]:
+                st.finish(make_unanswerable(st.qid, "Dữ liệu không ghi: " + ", ".join(capability["missing"])),
+                          "unanswerable_missing_attribute")
+                continue
+            required_columns = sorted({col for item in capability["requirements"] for col in item["columns"]})
+            if required_columns:
+                st.log["required_attribute_lookups"] = _run_lookups(st, toolbox, [("distinct_values", col) for col in required_columns])
+            standard = toolbox.standard.solve(q_text, st.periods, st.q_rec.get("as_of_date") or "", rulebook_text)
+            if standard is not None:
+                st.log["standard_tool"] = standard.evidence
+                st.finish({"id": st.qid, **standard.answer}, "answered_by_standard_tool")
+                continue
+            if rule_index is not None:
+                # Core conventions must remain with the question if the duplicate
+                # full system rulebook is compacted to meet the context budget.
+                ids = sorted(set(rule_index.question_rule_ids(q_text, exclude=other_industries)) | rule_index.core_ids())
                 st.rules_text = rule_index.render(ids)
                 st.log["rulebook_rules"] = st.rules_text
 
@@ -850,8 +999,9 @@ def process_business_questions(
             if not active:
                 break
             msgs_batch = [_build_messages(s, system_prompt, schema_profile, cal) for s in active]
-            raws = llm_engine.generate_structured_batch(msgs_batch, turn_schema, max_tokens=1536 if tool_mode == "atomic" else 1024)
-            for st, msgs, raw in zip(active, msgs_batch, raws):
+            raws = llm_engine.generate_structured_batch(msgs_batch, turn_schema, max_tokens=3072 if tool_mode == "atomic" else 2048)
+            budgets = getattr(llm_engine, "last_prompt_metadata", [])
+            for active_index, (st, msgs, raw) in enumerate(zip(active, msgs_batch, raws)):
                 turn_log: Dict[str, Any] = {
                     "turn": turn_idx,
                     "retry": st.retries,
@@ -860,6 +1010,8 @@ def process_business_questions(
                     "raw_output": raw,
                 }
                 st.log["turns"].append(turn_log)
+                if active_index < len(budgets):
+                    turn_log["prompt_budget"] = budgets[active_index]
                 if raw is None and llm_engine.backend == "dry_run":
                     st.finish(make_abstain(st.qid), "abstain_dry_run")
                     continue

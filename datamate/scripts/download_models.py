@@ -13,13 +13,13 @@ def main() -> None:
     parser.add_argument(
         "--repo-id",
         type=str,
-        default="Qwen/Qwen3.5-9B",
+        default="Qwen/Qwen2.5-Coder-14B-Instruct-AWQ",
         help="HuggingFace model repo ID (must be <=15B total parameters and released before 2026-10-01)",
     )
     parser.add_argument(
         "--local-dir",
         type=Path,
-        default=Path("models/Qwen3.5-9B"),
+        default=Path("models/Qwen2.5-Coder-14B-Instruct-AWQ"),
         help="Local directory to save model weights",
     )
     parser.add_argument(
@@ -40,7 +40,6 @@ def main() -> None:
     snapshot_download(
         repo_id=args.repo_id,
         local_dir=str(args.local_dir),
-        local_dir_use_symlinks=False,
     )
     print(f"Successfully downloaded to {args.local_dir}")
 

@@ -8,7 +8,7 @@ import pytest
 from src.ingest import ingest_business
 from src.logging_utils import to_submission_record
 from src.main import _advance, _QuestionState
-from src.planner import parse_agent_turn
+from src.planner import build_business_system_prompt, parse_agent_turn
 from src.query_tool import Step, run_steps
 from src.schema import build_schema_profile
 from src.tools import ToolBox
@@ -63,6 +63,99 @@ def test_resolve_time_and_join_path(toolbox: ToolBox) -> None:
     j = toolbox.call("join_path", f"{NH},{CT}")
     assert j["ok"] and j["path"][0]["on"] == f"{NH}.ma_nhap_hang = {CT}.ma_nhap_hang"
     assert not toolbox.call("no_such_tool", "x")["ok"]
+
+
+def test_check_value_exists_distinguishes_missing_values_from_missing_columns(toolbox: ToolBox) -> None:
+    present = toolbox.call(
+        "check_value_exists",
+        json.dumps({"table": "san_pham", "column": "ten_hang", "value": "mì omachi sườn hầm"}, ensure_ascii=False),
+    )
+    assert present["ok"] and present["column_exists"] and present["value_exists"]
+    assert present["matched_value"] == "Mì Omachi sườn hầm"
+    assert present["match_count"] == 1
+
+    absent_value = toolbox.call(
+        "check_value_exists",
+        json.dumps({"table": "san_pham", "column": "ten_hang", "value": "Mì phở giả định"}, ensure_ascii=False),
+    )
+    assert absent_value["ok"] and absent_value["column_exists"] and not absent_value["value_exists"]
+
+    absent_column = toolbox.call(
+        "check_value_exists",
+        json.dumps({"table": "san_pham", "column": "gioi_tinh", "value": "nam"}, ensure_ascii=False),
+    )
+    assert absent_column["ok"] and not absent_column["column_exists"] and not absent_column["value_exists"]
+
+
+def test_system_prompt_explains_missing_data_and_domain_specific_plans(toolbox: ToolBox) -> None:
+    prompt = build_business_system_prompt("", toolbox.profile)
+    assert "check_value_exists" in prompt
+    assert "Không thay thuộc tính thiếu bằng cột gần nghĩa" in prompt
+    assert "Trả nợ/thu nợ trong kỳ" in prompt
+    assert '"A + B" là một tổ hợp' in prompt
+
+
+def test_find_value_changes_returns_target_date_for_entity(tmp_path) -> None:
+    biz = tmp_path / "biz_price_changes"
+    biz.mkdir()
+    (biz / "ban_hang.csv").write_text(
+        "Ngày,Tên hàng,Đơn giá\n"
+        "01/02/2026,Nước tương Maggi 700ml,30000\n"
+        "02/02/2026,Nước tương Maggi 700ml,30000\n"
+        "03/02/2026,Nước tương Maggi 700ml,31500\n"
+        "04/02/2026,Nước tương Maggi 700ml,31500\n"
+        "02/02/2026,Nước tương Maggi 500ml,31500\n",
+        encoding="utf-8",
+    )
+    db = ingest_business(biz)
+    box = ToolBox(db, build_schema_profile(db))
+
+    result = box.call(
+        "find_value_changes",
+        json.dumps(
+            {
+                "table": "ban_hang",
+                "date_column": "ngay",
+                "value_column": "don_gia",
+                "filters": [{"column": "ten_hang", "value": "Nước tương Maggi 700ml"}],
+                "target_value": "31.500đ",
+            },
+            ensure_ascii=False,
+        ),
+    )
+
+    assert result["ok"]
+    assert result["change_count"] == 1
+    assert result["changes"] == [
+        {"date": "2026-02-03", "previous_value": 30000, "current_value": 31500}
+    ]
+    db.close()
+
+
+def test_value_change_lookup_is_available_to_both_planner_modes(toolbox: ToolBox) -> None:
+    prompt = build_business_system_prompt("", toolbox.profile, tool_mode="query")
+    atomic_prompt = build_business_system_prompt("", toolbox.profile, tool_mode="atomic")
+    turn = parse_agent_turn(
+        json.dumps(
+            {
+                "answer_type": "date",
+                "time_periods": [],
+                "lookups": [
+                    {
+                        "tool": "find_value_changes",
+                        "arg": '{"table":"sales","date_column":"date","value_column":"price",'
+                        '"filters":[{"column":"product","value":"item"}],"target_value":31500}',
+                    }
+                ],
+                "steps": [],
+            }
+        )
+    )
+
+    assert "find_value_changes" in prompt
+    assert "find_value_changes" in atomic_prompt
+    assert "target_value" in prompt
+    assert turn is not None and turn.lookups[0].tool == "find_value_changes"
 
 
 def test_query_tool_compiles_parameterized_sql(toolbox: ToolBox) -> None:

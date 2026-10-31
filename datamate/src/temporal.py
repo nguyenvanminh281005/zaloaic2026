@@ -91,6 +91,16 @@ def get_month_bounds(year: int, month: int) -> Tuple[datetime.date, datetime.dat
     return (datetime.date(year, month, 1), datetime.date(year, month, last_day))
 
 
+QUARTER_DEFINITIONS = (
+    "- Quý dương lịch: quý 1 = 01/01–31/03; quý 2 = 01/04–30/06; "
+    "quý 3 = 01/07–30/09; quý 4 = 01/10–31/12. Quý 4 KHÔNG phải tháng 4.\n"
+    "- Quý có ghi năm: lấy quý của năm đó. Quý Q không ghi năm: dùng năm của `as_of_date` "
+    "nếu Q không sau quý hiện tại; nếu sau thì dùng năm trước (rulebook §2). "
+    "Quý này: từ đầu quý đến hết `as_of_date`; quý trước: toàn bộ quý liền trước. "
+    "Lọc theo start/end đã giải trong KỲ THỜI GIAN CỦA CÂU HỎI."
+)
+
+
 def get_quarter_bounds(year: int, quarter: int) -> Tuple[datetime.date, datetime.date]:
     start_month = (quarter - 1) * 3 + 1
     end_month = start_month + 2
@@ -203,6 +213,8 @@ def build_temporal_cheat_sheet(
         f"- Tháng này (từ đầu tháng đến hôm nay): `{w['thang_nay'][0]}` đến `{w['thang_nay'][1]}`",
         f"- So sánh 'tháng này với tháng trước' (cùng số ngày): tháng này (`{w['thang_nay'][0]}` .. `{w['thang_nay'][1]}`) so với (`{w['thang_truoc_cung_so_ngay'][0]}` .. `{w['thang_truoc_cung_so_ngay'][1]}`)",
         f"- Cả tháng trước (tháng {w['thang_truoc_ca_thang'][0][:7]}): `{w['thang_truoc_ca_thang'][0]}` đến `{w['thang_truoc_ca_thang'][1]}`",
+        f"- Quý này (từ đầu quý đến hôm nay): `{w['quy_nay'][0]}` đến `{w['quy_nay'][1]}`",
+        f"- Quý trước / quý rồi (cả quý liền trước): `{w['quy_truoc'][0]}` đến `{w['quy_truoc'][1]}`",
         f"- Từ đầu năm / năm nay: `{w['tu_dau_nam'][0]}` đến `{w['tu_dau_nam'][1]}`",
         f"- 7 ngày gần nhất: `{w['7_ngay_gan_nhat'][0]}` đến `{w['7_ngay_gan_nhat'][1]}`; 30 ngày gần nhất: `{w['30_ngay_gan_nhat'][0]}` đến `{w['30_ngay_gan_nhat'][1]}`",
     ]

@@ -35,6 +35,7 @@ FilterOp = Literal[
     "not_null",
     "in_step",
     "not_in_step",
+    "age_between",
 ]
 
 
@@ -44,6 +45,7 @@ class Filter(BaseModel):
     value: Optional[str] = Field(default=None, description="Giá trị cho =, !=, >, >=, <, <=.")
     values: List[str] = Field(default_factory=list, description="Danh sách giá trị cho in/not_in/contains_any/not_contains_any; between = [start, end].")
     step: Optional[str] = Field(default=None, description="id step cho in_step/not_in_step (lấy cột đầu tiên của step đó).")
+    column2: Optional[str] = Field(default=None, description="So sánh hai cột với = != > >= < <=; không đi kèm value/values/step.")
 
 
 class Metric(BaseModel):
@@ -52,6 +54,8 @@ class Metric(BaseModel):
     column: Optional[str] = Field(default=None, description="Cột 'bang.cot'. count không cần cột = COUNT(*).")
     op: Optional[Literal["*", "-", "+", "/"]] = Field(default=None, description="Biểu thức column op column2 trước khi tổng hợp.")
     column2: Optional[str] = Field(default=None, description="Cột thứ hai; với weighted_avg là cột trọng số.")
+    constant: Optional[float] = Field(default=None, description="Hằng số thay column2 cho biểu thức column op constant.")
+    column2_default: Optional[float] = Field(default=None, description="Giá trị khi column2 NULL; chỉ dùng 0 cho tổng khoản trả/phát sinh không khớp LEFT JOIN.")
     where: List[Filter] = Field(default_factory=list, description="Điều kiện riêng của metric (tổng hợp có điều kiện).")
 
 
@@ -65,6 +69,8 @@ class Step(BaseModel):
     tool: Literal["query", "compute"]
     source: Optional[str] = Field(default=None, description="query: tên bảng gốc hoặc id của step query trước đó.")
     joins: List[str] = Field(default_factory=list, description="query: điều kiện JOIN 'bang_a.cot = bang_b.cot' (lấy từ join_path).")
+    left_joins: List[str] = Field(default_factory=list, description="Nối giữ mọi dòng trái: 'bang.cot = q1.cot'; tổng hợp bảng phải theo khóa TRƯỚC khi nối để không nhân dòng.")
+    latest_by: List[str] = Field(default_factory=list, description="Lấy dòng cuối mỗi đối tượng SAU filters: [cột mã, cột ngày giờ, cột thứ tự nếu có]. Chỉ query lấy các cột value, không group/joins; bước sau mới tổng hợp.")
     filters: List[Filter] = Field(default_factory=list)
     group_by: List[str] = Field(default_factory=list)
     metrics: List[Metric] = Field(default_factory=list)
@@ -168,6 +174,8 @@ class CompiledQuery:
     sql: str
     params: List[Any]
     output_columns: List[str]
+    output_types: Dict[str, str] = field(default_factory=dict)
+    unique_columns: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -217,7 +225,7 @@ class QueryCompiler:
 
     def _unique(self, table: str, col: str) -> bool:
         if table not in self.db.tables:
-            return True  # step outputs (CTEs) are already aggregated
+            return table in self.compiled and col in self.compiled[table].unique_columns
         return is_unique_key(self.db, table, col, self._unique_cache)
 
     def _auto_path(self, joined: List[str], target: str) -> Optional[List[Tuple[str, str, str, str]]]:
@@ -308,15 +316,33 @@ class QueryCompiler:
     def _filter_sql(self, f: Filter, scope: _Scope, params: List[Any], ctes: List[str]) -> str:
         expr, col, ctype = self._resolve(f.column, scope)
         op = f.op
+        if f.column2 is not None:
+            if op not in ("=", "!=", ">", ">=", "<", "<=") or f.value is not None or f.values or f.step:
+                raise CompileError("So sánh hai cột chỉ nhận toán tử so sánh, không kèm literal/step.")
+            other, _, _ = self._resolve(f.column2, scope)
+            return f"{expr} {op} {other}"
         if op in ("is_null", "not_null"):
             return f"{expr} IS {'NOT ' if op == 'not_null' else ''}NULL"
+        if op == "age_between":
+            if not f.value or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", f.value) or len(f.values) not in (1, 2):
+                raise CompileError("age_between cần value=ngày hỏi YYYY-MM-DD, values=[tuổi tối thiểu, tối đa] (bỏ tối đa nếu không chặn trên).")
+            if not all(re.fullmatch(r"\d+", v) for v in f.values):
+                raise CompileError("age_between: tuổi nợ phải là số ngày nguyên không âm.")
+            params.extend([f.value, int(f.values[0])])
+            age = f"DATE_DIFF('day', CAST(SUBSTR(CAST({expr} AS VARCHAR),1,10) AS DATE), CAST(? AS DATE))"
+            if len(f.values) == 1:
+                return f"{age} >= ?"
+            if int(f.values[0]) > int(f.values[1]):
+                raise CompileError("age_between: cận dưới lớn hơn cận trên.")
+            params.append(int(f.values[1]))
+            return f"{age} BETWEEN ? AND ?"
         if op in ("in_step", "not_in_step"):
             if not f.step or f.step not in self.compiled:
                 raise CompileError(f"Filter {op}: step '{f.step}' chưa được định nghĩa ở trước.")
             self._add_dep(ctes, f.step)
             first = self.compiled[f.step].output_columns[0]
             neg = "NOT " if op == "not_in_step" else ""
-            return f"{expr} {neg}IN (SELECT {_q(first)} FROM {_q(f.step)})"
+            return f"{expr} {neg}IN (SELECT {_q(first)} FROM {_q(f.step)} WHERE {_q(first)} IS NOT NULL)"
         if op in ("=", "!=", ">", ">=", "<", "<="):
             if f.value is None:
                 raise CompileError(f"Filter '{f.column} {op}' thiếu `value`.")
@@ -370,12 +396,23 @@ class QueryCompiler:
             inner, _, ctype = self._resolve(m.column, scope)
             if m.agg in ("sum", "avg", "weighted_avg") and not self._is_numeric_type(ctype):
                 inner = f"TRY_CAST({inner} AS DOUBLE)"
-            if m.op or (m.column2 and m.agg != "weighted_avg"):
-                if not (m.op and m.column2):
-                    raise CompileError(f"Metric '{m.name}': `op` và `column2` phải đi cùng nhau.")
-                inner2, _, ctype2 = self._resolve(m.column2, scope)
-                if not self._is_numeric_type(ctype2):
-                    inner2 = f"TRY_CAST({inner2} AS DOUBLE)"
+            if m.op or m.constant is not None or (m.column2 and m.agg != "weighted_avg"):
+                if not m.op or (m.column2 is None) == (m.constant is None):
+                    raise CompileError(f"Metric '{m.name}': op cần đúng một trong column2 hoặc constant.")
+                if m.constant is not None:
+                    if not math.isfinite(m.constant):
+                        raise CompileError("constant phải là số hữu hạn.")
+                    params.append(m.constant)
+                    inner2 = "?"
+                else:
+                    inner2, _, ctype2 = self._resolve(m.column2, scope)
+                    if not self._is_numeric_type(ctype2):
+                        inner2 = f"TRY_CAST({inner2} AS DOUBLE)"
+                    if m.column2_default is not None:
+                        if not math.isfinite(m.column2_default):
+                            raise CompileError("column2_default phải là số hữu hạn.")
+                        inner2 = f"COALESCE({inner2}, ?)"
+                        params.append(m.column2_default)
                 if m.agg == "weighted_avg":
                     raise CompileError(f"Metric '{m.name}' weighted_avg: dùng column (giá trị) + column2 (trọng số), không dùng op.")
                 if m.op == "/":
@@ -410,7 +447,7 @@ class QueryCompiler:
             if name in self.db.tables:
                 scope.relations[name] = dict(self.db.tables[name].column_types)
             elif name in self.compiled:
-                scope.relations[name] = {c: "DOUBLE" for c in self.compiled[name].output_columns}
+                scope.relations[name] = dict(self.compiled[name].output_types) or {c: "DOUBLE" for c in self.compiled[name].output_columns}
                 self._add_dep(ctes, name)
             else:
                 raise CompileError(
@@ -422,19 +459,19 @@ class QueryCompiler:
         joined: List[str] = [step.source]
         fanned: set = set()  # tables whose rows are repeated by a one-to-many join
 
-        def attach(old_t: str, old_c: str, new_t: str, new_c: str) -> None:
+        def attach(old_t: str, old_c: str, new_t: str, new_c: str, left: bool = False) -> None:
             nonlocal from_sql
             add_relation(new_t)
             ea, _, _ = self._resolve(f"{old_t}.{old_c}", scope)
             eb, _, _ = self._resolve(f"{new_t}.{new_c}", scope)
-            from_sql += f" JOIN {_q(new_t)} ON CAST({ea} AS VARCHAR) = CAST({eb} AS VARCHAR)"
+            from_sql += f" {'LEFT JOIN' if left else 'JOIN'} {_q(new_t)} ON CAST({ea} AS VARCHAR) = CAST({eb} AS VARCHAR)"
             if not self._unique(new_t, new_c):
                 fanned.update(joined)  # every existing row repeats once per matching new row
             if not self._unique(old_t, old_c):
                 fanned.add(new_t)
             joined.append(new_t)
 
-        for j in step.joins:
+        for j, left_join in [(j, False) for j in step.joins] + [(j, True) for j in step.left_joins]:
             sides = [p.strip() for p in j.split("=")]
             if len(sides) != 2 or any("." not in p for p in sides):
                 raise CompileError(f"join '{j}' phải có dạng 'bang_a.cot = bang_b.cot'.")
@@ -446,14 +483,16 @@ class QueryCompiler:
                     f"join '{j}': mỗi join phải nối đúng 1 bảng mới vào {joined} (thứ tự joins theo chuỗi)."
                 )
             if ta in joined:
-                attach(ta, ca, tb, cb)
+                attach(ta, ca, tb, cb, left_join)
             else:
+                if left_join:
+                    raise CompileError("LEFT JOIN: phía trái phải có trong source trước; không tự đảo chiều.")
                 attach(tb, cb, ta, ca)
 
         # Automatic joins: any 'bang.cot' of a table not yet in scope is reached through verified keys
-        refs = list(step.group_by) + [f.column for f in step.filters]
+        refs = list(step.group_by) + [c for f in step.filters for c in (f.column, f.column2) if c]
         for m in step.metrics:
-            refs += [m.column, m.column2] + [f.column for f in m.where]
+            refs += [m.column, m.column2] + [c for f in m.where for c in (f.column, f.column2) if c]
         for ref in refs:
             t = _ref_table(ref)
             if not t or t in joined or t not in self.db.tables:
@@ -484,10 +523,12 @@ class QueryCompiler:
         params: List[Any] = []
         select_parts: List[str] = []
         out_cols: List[str] = []
+        out_types: Dict[str, str] = {}
         group_exprs: List[str] = []
         key_like: List[Tuple[str, str]] = []
         for g in step.group_by:
-            expr, col, _ = self._resolve(g, scope)
+            expr, col, ctype = self._resolve(g, scope)
+            out_types[col] = ctype
             group_exprs.append(expr)
             select_parts.append(f"{expr} AS {_q(col)}")
             out_cols.append(col)
@@ -497,12 +538,15 @@ class QueryCompiler:
         for m in step.metrics:
             if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", m.name):
                 raise CompileError(f"Tên metric '{m.name}' chỉ gồm chữ không dấu, số, gạch dưới.")
-            if not aggregated and m.agg == "value":
+            if not aggregated and m.agg == "value" and not m.op:
                 expr, _, _ = self._resolve(m.column or "", scope)
                 select_parts.append(f"{expr} AS {_q(m.name)}")
             else:
+                if not aggregated and m.agg == "value" and m.op:
+                    raise CompileError("Biểu thức từng dòng: dùng aggregate sum/min/max và group_by khóa dòng; value chỉ lấy cột.")
                 select_parts.append(f"{self._metric_sql(m, scope, metric_params, ctes)} AS {_q(m.name)}")
             out_cols.append(m.name)
+            out_types[m.name] = self._resolve(m.column, scope)[2] if m.agg in ("value", "min", "max") and m.column and not m.op else "DOUBLE"
         if not select_parts:
             raise CompileError("query cần ít nhất 1 metric hoặc group_by.")
         if len(set(out_cols)) != len(out_cols):
@@ -511,7 +555,7 @@ class QueryCompiler:
         where_params: List[Any] = []
         where = [self._filter_sql(f, scope, where_params, ctes) for f in step.filters]
 
-        out_scope = _Scope(relations={"__out__": {c: "DOUBLE" for c in out_cols}})
+        out_scope = _Scope(relations={"__out__": dict(out_types)})
         having_params: List[Any] = []
         having: List[str] = []
         for h in step.having:
@@ -541,6 +585,14 @@ class QueryCompiler:
         body = f"SELECT {', '.join(select_parts)} FROM {from_sql}"
         if where:
             body += " WHERE " + " AND ".join(where)
+        if step.latest_by:
+            if aggregated or step.joins or step.left_joins or len(scope.relations) != 1 or len(step.latest_by) not in (2, 3):
+                raise CompileError("latest_by: lấy cột value từ một bảng, filters ngày trước; cần [mã,ngày giờ,thứ tự tuỳ chọn]. Tổng hợp ở step sau.")
+            keys = [self._resolve(ref, scope)[0] for ref in step.latest_by]
+            rank = f"DENSE_RANK() OVER (PARTITION BY {keys[0]} ORDER BY " + ", ".join(f"{ref} DESC NULLS LAST" for ref in keys[1:]) + ")"
+            ties = "COUNT(*) OVER (PARTITION BY " + ", ".join(keys) + ")"
+            body += (f" QUALIFY CASE WHEN {rank} = 1 AND {ties} > 1 "
+                     f"THEN error('latest_by: ambiguous latest row; provide a unique sequence') ELSE {rank} = 1 END")
         if group_exprs:
             body += " GROUP BY " + ", ".join(group_exprs)
         if having:
@@ -561,7 +613,10 @@ class QueryCompiler:
         sql = ("WITH " + ", ".join(cte_sql) + " " if cte_sql else "") + body
         all_params = cte_params + metric_params + where_params + having_params
         # CTE bodies are inlined already-resolved: store the body only (deps re-attached by callers)
-        self.compiled[step.id] = CompiledQuery(sql=body, params=metric_params + where_params + having_params, output_columns=out_cols)
+        unique = [_alias_of(step.group_by[0])] if len(step.group_by) == 1 else []
+        if step.latest_by:
+            unique = [m.name for m in step.metrics if m.column == step.latest_by[0] and m.agg == "value"]
+        self.compiled[step.id] = CompiledQuery(sql=body, params=metric_params + where_params + having_params, output_columns=out_cols, output_types=out_types, unique_columns=unique)
         self.deps[step.id] = list(ctes)
         return CompiledQuery(sql=sql, params=all_params, output_columns=out_cols)
 
@@ -728,6 +783,8 @@ def _step_deps(step: Step) -> List[str]:
     if step.tool == "query":
         if step.source:
             refs.append(step.source)
+        for join in step.joins + step.left_joins:
+            refs.extend(side.strip().replace('"', '').rsplit('.', 1)[0] for side in join.split('=') if '.' in side)
         for f in list(step.filters) + [w for m in step.metrics for w in m.where]:
             if f.step:
                 refs.append(f.step)
