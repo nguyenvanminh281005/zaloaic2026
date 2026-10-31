@@ -1,0 +1,86 @@
+{
+  "time_price": [
+    "q_0c8f3e07768f",
+    "q_63501211fe59",
+    "q_0a8ec3050fe7",
+    "q_05b478fbe670"
+  ],
+  "status": [
+    "q_f15a518beadc",
+    "q_1b0010b8da08"
+  ],
+  "units": [
+    "q_5d9f6550bb9c",
+    "q_0c3c29045c1e",
+    "q_d282b4433107",
+    "q_2646a315a83f"
+  ],
+  "missing": [
+    "q_d345bddf40bc",
+    "q_1af6e691fc94",
+    "q_fcafb39ec35f",
+    "q_22f59bab1075",
+    "q_f7cbf061f59d",
+    "q_f895c5de92bd",
+    "q_04128078842a",
+    "q_e9455734edd3",
+    "q_ea69ed45df1c"
+  ],
+  "debt": [
+    "q_073aee886aef",
+    "q_59ababa26d62",
+    "q_1dffe8f178a3",
+    "q_e6c4184d2b83",
+    "q_08c12a0fd506",
+    "q_0a76d3680594",
+    "q_0bf0638eaa4d"
+  ],
+  "inventory": [
+    "q_0a6d039818f6",
+    "q_09ac426d8fa6",
+    "q_0ed6031586cc",
+    "q_14e3b0722461"
+  ],
+  "threshold": [
+    "q_1f99d93acad3",
+    "q_32f8d2aac7f9",
+    "q_076d6ba59076",
+    "q_0f7a713a9a4e",
+    "q_446a146d3418"
+  ],
+  "shares": [
+    "q_0beba71e5fd7",
+    "q_00e9f0bed567",
+    "q_64006dcec25e",
+    "q_f42871042dc7"
+  ],
+  "shape": [
+    "q_14ea21a5b6a1",
+    "q_e9930d87abdd",
+    "q_f448394fcfee",
+    "q_197487e4b9a2"
+  ],
+  "profit": [
+    "q_158b3b55e722"
+  ],
+  "unsold": [
+    "q_05aca83bd353",
+    "q_2149ebc2cb68",
+    "q_42aae0334857",
+    "q_65fe3145f067",
+    "q_238225519d3a"
+  ],
+  "language": [
+    "q_04f72e9f3a9e"
+  ],
+  "pharmacy": [
+    "q_29503ba420d0",
+    "q_3335fb31c17c",
+    "q_076dfb541ac4",
+    "q_00bb4edee433",
+    "q_08403edda3c7",
+    "q_22a623d3df73",
+    "q_27e70e72d2dc",
+    "q_0a14fc442eee"
+  ]
+}

@@ -24,7 +24,6 @@ from src.planner import (
 )
 from src.rules import load_rulebook_text
 from src.schema import BusinessSchemaProfile, build_schema_profile
-from src.temporal import SolarLunarCalendar
 
 
 def build_teacher_hint_prompt(
@@ -98,7 +97,6 @@ def distill_single_question(
     q_rec: Dict[str, Any],
     ref_rec: Dict[str, Any],
     schema_profile: BusinessSchemaProfile,
-    cal: Optional[SolarLunarCalendar],
     max_attempts: int = 2,
 ) -> Optional[Dict[str, Any]]:
     """Generate a QueryPlan for a training question using the teacher API, execute its SQL on DuckDB,
@@ -106,7 +104,7 @@ def distill_single_question(
     Returns an SFT training record in standard ShareGPT/ChatML messages format if verified (+1), else None.
     """
     qid = q_rec["id"]
-    user_prompt = build_question_user_prompt(q_rec, schema_profile, cal)
+    user_prompt = build_question_user_prompt(q_rec, schema_profile)
     schema_hint = (
         "\n\nLưu ý định dạng JSON bắt buộc:\n"
         '{"tables_needed": [...], "sql_template_id": "...", "reasoning": "...", '
@@ -221,8 +219,6 @@ def main() -> None:
         print(f"[Distill] Resuming: {len(done_ids)} verified examples already in {args.output_file}")
 
     rulebook_text = load_rulebook_text(args.train_dir / "rulebook.md")
-    cal = SolarLunarCalendar(args.train_dir / "calendar.csv")
-
     questions: List[Dict[str, Any]] = []
     with (args.train_dir / "questions.jsonl").open("r", encoding="utf-8") as f:
         for line in f:
@@ -267,7 +263,6 @@ def main() -> None:
                         q_rec=q_rec,
                         ref_rec=ref_rec,
                         schema_profile=schema_profile,
-                        cal=cal,
                         max_attempts=args.max_attempts,
                     )
                     if sft_item is not None:

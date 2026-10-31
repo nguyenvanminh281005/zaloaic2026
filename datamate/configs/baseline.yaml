@@ -8,7 +8,6 @@ model_path: "models/Qwen2.5-Coder-14B-Instruct-AWQ"
 lora_path: "models/datamate-qwen-lora"
 declared_params: 14770000000
 seed: 42
-sql_timeout_seconds: 10.0
 # Optional override: "local_16gb" | "server_64gb" | null (auto-detect via torch.cuda)
 hardware_profile: null
 # Max error-feedback retries per question when a tool call fails (execution error / empty / invalid)

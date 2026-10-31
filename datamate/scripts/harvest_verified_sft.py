@@ -22,7 +22,6 @@ from src.ingest import ingest_business
 from src.planner import build_business_system_prompt, build_question_user_prompt
 from src.rules import load_rulebook_text
 from src.schema import build_schema_profile
-from src.temporal import SolarLunarCalendar
 
 
 def main() -> None:
@@ -53,8 +52,6 @@ def main() -> None:
                 q_by_id[obj["id"]] = obj
 
     rulebook_text = load_rulebook_text(args.data_dir / "rulebook.md")
-    cal_path = args.data_dir / "calendar.csv"
-    cal = SolarLunarCalendar(cal_path) if cal_path.exists() else None
 
     existing_ids = set()
     existing_lines = []
@@ -103,7 +100,7 @@ def main() -> None:
                     if qid in existing_ids:
                         continue
                     q_rec = q_by_id[qid]
-                    user_prompt = build_question_user_prompt(q_rec, schema_profile, cal)
+                    user_prompt = build_question_user_prompt(q_rec, schema_profile)
                     # Align answer_type in plan with verified final_pred
                     chosen_plan["answer_type"] = final_pred["type"]
                     chosen_plan["confidence"] = "high"

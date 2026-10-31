@@ -27,6 +27,11 @@ def _spans(q, as_of):
         ("Tháng ba quán có bao nhiêu đơn bị huỷ", "2026-07-09", [("2026-03-01", "2026-03-31")]),
         ("tuần nayf dthu đươc bao nhiêu", "2026-07-09", [("2026-07-06", "2026-07-09")]),
         # comparisons are anchored on the main period
+        ("Doanh thu quý 4 là bao nhiêu", "2026-08-15", [("2025-10-01", "2025-12-31")]),
+        ("Doanh thu quý 4 là bao nhiêu", "2026-12-15", [("2026-10-01", "2026-12-31")]),
+        ("Doanh thu quý 4 năm 2025 là bao nhiêu", "2026-08-15", [("2025-10-01", "2025-12-31")]),
+        ("Doanh thu quý này là bao nhiêu", "2026-11-15", [("2026-10-01", "2026-11-15")]),
+        ("Doanh thu quý trước là bao nhiêu", "2026-01-15", [("2025-10-01", "2025-12-31")]),
         ("so vs th truoc do, dthu thang 3/2025 tang hay giam", "2026-06-16", [("2025-03-01", "2025-03-31"), ("2025-02-01", "2025-02-28")]),
         ("so cùng kỳ năm trước, doanh thu thangs 5/2026 tăng mấy %", "2026-07-01", [("2026-05-01", "2026-05-31"), ("2025-05-01", "2025-05-31")]),
         ("Tháng này tới giờ dthu so với tháng trước tăng mấy %", "2025-05-13", [("2025-05-01", "2025-05-13"), ("2025-04-01", "2025-04-13")]),
@@ -51,3 +56,15 @@ def test_dates_outside_periods():
     assert dates_outside_periods(['["2026-01-01", "2026-01-31", "2026-02-01"]'], ps) == []  # exclusive bound ok
     assert dates_outside_periods(['["2026-02-29"]'], question_periods("doanh thu 02/2026", "2026-09-30")) == ["2026-02-29"]
     assert dates_outside_periods(['["2000-01-01", "2026-09-30"]'], question_periods("còn nợ đến hết hôm nay", "2026-09-30")) == []
+
+
+def test_price_change_question_resolves_both_seven_day_windows():
+    question = (
+        "check giùm so số chai nước tương maggi 700ml bán ra trong 7 ngày kể từ ngày "
+        "17/02/2026, ngày tăng giá lên 31.500đ, vs 7 ngày ngay trước ngày đó: "
+        "tăng hay giảm bao nhiêu % đó"
+    )
+    assert _spans(question, "2026-07-09") == [
+        ("2026-02-17", "2026-02-23"),
+        ("2026-02-10", "2026-02-16"),
+    ]

@@ -1,30 +1,38 @@
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from rapidfuzz import fuzz
 
-from src.ingest import BusinessDatabase
+from src.ingest import BusinessDatabase, parse_clean_number
 from src.rulebook_index import RulebookIndex
 from src.schema import BusinessSchemaProfile, strip_accents
 from src.temporal import SolarLunarCalendar
 from src.time_resolver import extract_time_phrases, resolve_time_phrase  # noqa: F401  (re-exported)
+from src.standard_tools import StandardTools
 
 # Deterministic tools the LLM planner can call. Each tool takes a single string `arg`
 # and returns a JSON-serializable observation dict ({"ok": bool, ...}).
 
 TOOL_SPECS: Dict[str, str] = {
+    "check_question_capabilities": "arg = toàn bộ câu hỏi. Kiểm tra các thuộc tính bắt buộc (kênh bán, phương thức trả tiền, giới tính, địa chỉ, tay nghề) có được ghi trong schema/README không. unsupported=true là thiếu thuộc tính, không được thay bằng doanh thu/số đơn/cột khác.",
     "resolve_entity": "arg = cụm từ thực thể trong câu hỏi (tên hàng/khách/NCC/nhóm/hoạt chất/đơn vị...). "
     "Trả về giá trị CHÍNH XÁC trong DB (bảng.cột = giá trị) + MÃ khoá (ma_*) + các bảng chứa mã đó.",
     "resolve_time": "arg = cụm từ thời gian trong câu hỏi (vd 'tháng 1/2025', 'tuần rồi', 'Tết năm ngoái', 'hôm qua'). "
     "Trả về start/end dạng YYYY-MM-DD theo rulebook.",
     "distinct_values": "arg = 'bang.cot'. Trả về 10 giá trị phổ biến nhất kèm số dòng — dùng cho cột trạng thái/kênh/phương thức.",
+    "check_value_exists": "arg = JSON {table, column, value}. Kiểm tra giá trị có xuất hiện chính xác (không phân biệt hoa thường/khoảng trắng ngoài) trong cột hay không; trả riêng column_exists và value_exists. Không tìm gần đúng hay suy diễn đồng nghĩa.",
+    "check_unit": "arg = đơn vị cần hỏi, vd kg, m3, gói. Quét đầy đủ các cột đơn vị và bảng quy đổi; trả nơi xuất hiện và vai trò cơ bản/đơn vị bán/đơn vị lớn. Không suy hệ số từ tên hàng.",
     "join_path": "arg = 'bang_a,bang_b'. Trả về điều kiện JOIN đã kiểm chứng giữa 2 bảng (trực tiếp hoặc qua 1 bảng trung gian).",
     "describe_table": "arg = 'bang'. Trả về danh sách cột, kiểu và 3 dòng mẫu.",
     "rulebook": "arg = cụm từ khái niệm trong câu hỏi (vd 'khách sộp nhất', 'tuổi nợ', 'giờ cao điểm', 'đợt giao'). "
     "Trả về các dòng luật khớp nhất trong rulebook (định nghĩa, cách xếp hạng, cách làm tròn).",
+    "find_value_changes": "arg = JSON gồm table, date_column, value_column, filters=[{column,value}] và target_value (tuỳ chọn). "
+    "Trả về ngày mà giá trị của một thực thể đổi so với quan sát trước đó; lọc đúng mặt hàng và đơn vị bán nếu cần bằng filters. "
+    "target_value giới hạn vào các lần giá trị mới đạt giá trị đó.",
 }
 
 _MAX_ENTITY_MATCHES = 5
@@ -58,13 +66,13 @@ def join_key_columns(db: BusinessDatabase, table: str) -> List[str]:
 
 
 def is_unique_key(db: BusinessDatabase, table: str, col: str, cache: Dict[Tuple[str, str], bool]) -> bool:
-    """~unique (tolerates a few duplicated export rows): the table is the '1' side of a join on col."""
+    """Only exact uniqueness is safe for a many-to-one join (even one duplicate inflates sums)."""
     if (table, col) not in cache:
         try:
             n, nd = db.conn.execute(
                 f"SELECT COUNT({_q(col)}), COUNT(DISTINCT {_q(col)}) FROM {_q(table)}"
             ).fetchone()
-            cache[(table, col)] = bool(n) and nd >= 0.995 * n
+            cache[(table, col)] = bool(n) and nd == n
         except Exception:
             cache[(table, col)] = False
     return cache[(table, col)]
@@ -100,8 +108,8 @@ def find_direct_joins(
     return joins
 
 
-_SKIP_ENTITY_COL_RE = re.compile(r"trang_thai|tinh_trang|status|xu_ly|dvt|don_vi|ghi_chu|thoi_gian|ngay")
-_STATUS_COL_RE = re.compile(r"trang_thai|tinh_trang|status|xu_ly|loai_ban|kenh|hinh_thuc|phuong_thuc|thanh_toan")
+_SKIP_ENTITY_COL_RE = re.compile(r"trang_thai|tinh_trang|tinhtrang|status|xu_ly|ket_qua|tien_do|dvt|don_vi|ghi_chu|thoi_gian|ngay")
+_STATUS_COL_RE = re.compile(r"trang_thai|tinh_trang|tinhtrang|status|xu_ly|ghi_chu_tt|ket_qua|tien_do|loai_ban|kenh|hinh_thuc|phuong_thuc|thanh_toan")
 
 
 def _jsonable(v: Any) -> Any:
@@ -124,13 +132,18 @@ class ToolBox:
         self.profile = profile
         self.cal = cal
         self.rules = rules
+        self.standard = StandardTools(db)
         self._tools: Dict[str, Callable[[str, str], Dict[str, Any]]] = {
             "resolve_entity": self.resolve_entity,
             "resolve_time": self.resolve_time,
             "distinct_values": self.distinct_values,
+            "check_value_exists": self.check_value_exists,
+            "check_unit": self.check_unit,
+            "check_question_capabilities": self.check_question_capabilities,
             "join_path": self.join_path,
             "describe_table": self.describe_table,
             "rulebook": self.rulebook,
+            "find_value_changes": self.find_value_changes,
         }
         self._join_cache: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
 
@@ -184,6 +197,9 @@ class ToolBox:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
     # ------------------------------------------------------------------ helpers
+    def check_question_capabilities(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
+        return self.standard.capability(arg)
+
     def _split_table_col(self, arg: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         s = arg.replace('"', "").replace("`", "").strip()
         if "." not in s:
@@ -292,6 +308,137 @@ class ToolBox:
     def resolve_time(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
         return resolve_time_phrase(arg, as_of_date, self.cal)
 
+    def find_value_changes(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
+        try:
+            request = json.loads(arg)
+        except json.JSONDecodeError as exc:
+            return {"ok": False, "error": f"arg phải là JSON hợp lệ: {exc.msg}"}
+        if not isinstance(request, dict):
+            return {"ok": False, "error": "arg phải là object JSON."}
+        unexpected = set(request) - {"table", "date_column", "value_column", "filters", "target_value"}
+        if unexpected:
+            return {"ok": False, "error": f"Trường không hỗ trợ trong arg: {sorted(unexpected)}."}
+
+        table = request.get("table")
+        date_column = request.get("date_column")
+        value_column = request.get("value_column")
+        filters = request.get("filters")
+        if not all(isinstance(value, str) and value for value in (table, date_column, value_column)):
+            return {"ok": False, "error": "Cần table, date_column và value_column dạng chuỗi không rỗng."}
+        if table not in self.db.tables:
+            return {"ok": False, "error": f"Bảng không tồn tại: {table}. Bảng hợp lệ: {sorted(self.db.tables)}"}
+
+        columns = self.db.tables[table].column_types
+        for column in (date_column, value_column):
+            if column not in columns:
+                return {"ok": False, "error": f"Cột không tồn tại: {table}.{column}. Cột hợp lệ: {list(columns)}"}
+        if date_column == value_column:
+            return {"ok": False, "error": "date_column và value_column phải là hai cột khác nhau."}
+        if not isinstance(filters, list) or not filters:
+            return {"ok": False, "error": "filters phải có ít nhất một điều kiện {column, value} để xác định thực thể."}
+
+        conditions: List[str] = []
+        params: List[Any] = []
+        for item in filters:
+            if not isinstance(item, dict) or set(item) != {"column", "value"}:
+                return {"ok": False, "error": "Mỗi filter phải có đúng hai trường column và value."}
+            column, value = item["column"], item["value"]
+            if not isinstance(column, str) or column not in columns:
+                return {"ok": False, "error": f"Cột filter không tồn tại trong {table}: {column!r}."}
+            if column in (date_column, value_column):
+                return {"ok": False, "error": "filters chỉ dùng cột nhận diện thực thể, không dùng cột ngày hoặc cột đang theo dõi."}
+            if value is None or isinstance(value, (dict, list)):
+                return {"ok": False, "error": f"Giá trị filter không hợp lệ cho cột {column}."}
+            conditions.append(
+                f"LOWER(TRIM(CAST({_q(column)} AS VARCHAR))) = LOWER(TRIM(CAST(? AS VARCHAR)))"
+            )
+            params.append(str(value))
+
+        table_ref = _q(table)
+        date_ref = _q(date_column)
+        value_ref = _q(value_column)
+        filter_sql = " AND ".join(conditions)
+        invalid_date = self.db.conn.execute(
+            f"SELECT 1 FROM {table_ref} WHERE {filter_sql} AND {date_ref} IS NOT NULL "
+            f"AND {value_ref} IS NOT NULL AND TRY_CAST({date_ref} AS DATE) IS NULL LIMIT 1",
+            params,
+        ).fetchone()
+        if invalid_date:
+            return {
+                "ok": False,
+                "error": f"{table}.{date_column} có ngày không đọc được; không thể xác định thứ tự thay đổi.",
+            }
+
+        target = request.get("target_value")
+        target_sql = ""
+        query_params = list(params)
+        if "target_value" in request:
+            if target is None or isinstance(target, (dict, list)):
+                return {"ok": False, "error": "target_value phải là giá trị chuỗi hoặc số."}
+            value_type = columns[value_column].upper()
+            is_numeric = any(
+                token in value_type for token in ("INT", "DOUBLE", "DECIMAL", "FLOAT", "NUMERIC", "REAL")
+            )
+            if is_numeric:
+                numeric_target = parse_clean_number(target)
+                if numeric_target is None:
+                    return {"ok": False, "error": f"target_value không phải số hợp lệ: {target!r}."}
+                target_sql = " AND TRY_CAST(current_value AS DOUBLE) = ?"
+                query_params.append(float(numeric_target))
+            else:
+                target_sql = (
+                    " AND LOWER(TRIM(CAST(current_value AS VARCHAR))) = "
+                    "LOWER(TRIM(CAST(? AS VARCHAR)))"
+                )
+                query_params.append(str(target))
+
+        events_sql = f"""
+            WITH observations AS (
+                SELECT DISTINCT TRY_CAST({date_ref} AS DATE) AS change_date, {value_ref} AS observed_value
+                FROM {table_ref}
+                WHERE {filter_sql} AND {date_ref} IS NOT NULL AND {value_ref} IS NOT NULL
+                  AND TRY_CAST({date_ref} AS DATE) IS NOT NULL
+            ),
+            sequenced AS (
+                SELECT change_date, observed_value,
+                       LAG(observed_value) OVER (
+                           ORDER BY change_date, CAST(observed_value AS VARCHAR)
+                       ) AS previous_value
+                FROM observations
+            )
+            SELECT CAST(change_date AS VARCHAR) AS date, previous_value, observed_value AS current_value
+            FROM sequenced
+            WHERE previous_value IS NOT NULL AND previous_value IS DISTINCT FROM observed_value
+            {target_sql}
+        """
+        count = int(
+            self.db.conn.execute(
+                f"SELECT COUNT(*) FROM ({events_sql}) AS changes", query_params
+            ).fetchone()[0]
+        )
+        rows = self.db.conn.execute(
+            f"SELECT date, previous_value, current_value FROM ({events_sql}) AS changes "
+            "ORDER BY date, CAST(current_value AS VARCHAR) LIMIT ?",
+            [*query_params, _PREVIEW],
+        ).fetchall()
+        return {
+            "ok": True,
+            "table": table,
+            "date_column": date_column,
+            "value_column": value_column,
+            "target_value": target,
+            "change_count": count,
+            "changes": [
+                {
+                    "date": _jsonable(row[0]),
+                    "previous_value": _jsonable(row[1]),
+                    "current_value": _jsonable(row[2]),
+                }
+                for row in rows
+            ],
+            "truncated": count > len(rows),
+        }
+
     def distinct_values(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
         tname, col, err = self._split_table_col(arg)
         if err:
@@ -302,6 +449,78 @@ class ToolBox:
         ).fetchall()
         vals = [{"value": _jsonable(v), "rows": int(n)} for v, n in rows]
         return {"ok": True, "column": f"{tname}.{col}", "values": vals, "total_distinct": int(n_distinct)}
+
+    def check_value_exists(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
+        try:
+            request = json.loads(arg)
+        except json.JSONDecodeError as exc:
+            return {"ok": False, "error": f"arg phải là JSON hợp lệ: {exc.msg}"}
+        if not isinstance(request, dict):
+            return {"ok": False, "error": "arg phải là object JSON."}
+        unexpected = set(request) - {"table", "column", "value"}
+        if unexpected:
+            return {"ok": False, "error": f"Trường không hỗ trợ trong arg: {sorted(unexpected)}."}
+
+        table, column, value = request.get("table"), request.get("column"), request.get("value")
+        if not isinstance(table, str) or not table or not isinstance(column, str) or not column:
+            return {"ok": False, "error": "Cần table và column dạng chuỗi không rỗng."}
+        if value is None or isinstance(value, (dict, list)):
+            return {"ok": False, "error": "value phải là chuỗi hoặc số đơn; không nhận null, object hay list."}
+        if table not in self.db.tables:
+            return {"ok": False, "error": f"Bảng không tồn tại: {table}. Bảng hợp lệ: {sorted(self.db.tables)}"}
+
+        if column not in self.db.tables[table].column_types:
+            return {
+                "ok": True,
+                "table": table,
+                "column": column,
+                "column_exists": False,
+                "value": _jsonable(value),
+                "value_exists": False,
+                "matched_value": None,
+                "match_count": 0,
+            }
+
+        row = self.db.conn.execute(
+            f"SELECT COUNT(*), MIN(CAST({_q(column)} AS VARCHAR)) "
+            f"FROM {_q(table)} "
+            f"WHERE LOWER(TRIM(CAST({_q(column)} AS VARCHAR))) = LOWER(TRIM(CAST(? AS VARCHAR)))",
+            [str(value)],
+        ).fetchone()
+        count = int(row[0] or 0)
+        return {
+            "ok": True,
+            "table": table,
+            "column": column,
+            "column_exists": True,
+            "value": _jsonable(value),
+            "value_exists": count > 0,
+            "matched_value": _jsonable(row[1]),
+            "match_count": count,
+        }
+
+    def check_unit(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
+        unit = unicodedata.normalize("NFKC", arg).strip().lower()
+        if not unit:
+            return {"ok": False, "error": "Cần tên đơn vị không rỗng."}
+        matches = []
+        checked = []
+        for table, meta in self.db.tables.items():
+            for col in meta.column_types:
+                if not re.search(r"don_vi|dvt|dv_tinh|^dv$|^unit$|d_vi", col):
+                    continue
+                checked.append(f"{table}.{col}")
+                # NFKC handles m³/m3 and case without conflating kg with g.
+                values = self.db.conn.execute(f"SELECT DISTINCT CAST({_q(col)} AS VARCHAR) FROM {_q(table)} WHERE {_q(col)} IS NOT NULL").fetchall()
+                for (value,) in values:
+                    if unicodedata.normalize("NFKC", value).strip().lower() == unit:
+                        role = "base" if "co_ban" in col else "large" if re.search(r"quy_doi|lon", col) else "recorded_unit"
+                        matches.append({"table": table, "column": col, "value": value, "role": role})
+        readme = unicodedata.normalize("NFKC", self.db.readme_text).lower()
+        documented = bool(re.search(r"(?<!\w)" + re.escape(unit) + r"(?!\w)", readme))
+        return {"ok": True, "unit": arg, "unit_exists": bool(matches), "matches": matches,
+                "checked_columns": checked, "readme_mentions_unit": documented,
+                "note": "unit_exists chỉ kiểm tra giá trị cột; đọc README/rulebook để xác minh quy đổi và ý nghĩa đơn vị."}
 
     def _direct_joins(self, a: str, b: str) -> List[Dict[str, Any]]:
         return [

@@ -231,20 +231,7 @@ def format_sql_result(
             else:
                 out_list.append(str(cell).strip())
 
-        # In DataMate ground-truth, 1-element lists do not exist (0/193 in train); scalarize 1-item lists:
-        if len(out_list) == 1:
-            elem = out_list[0]
-            if isinstance(elem, (int, float)) and not isinstance(elem, bool):
-                return {"id": question_id, "type": "number", "answer": int(round(elem))}
-            if isinstance(elem, str):
-                if re.match(
-                    r"^(\d{4}-\d{2}(?:-\d{2})?|\d{1,2}[/-]\d{4}|\d{1,2}[/-]\d{1,2}[/-]\d{4})$",
-                    elem,
-                ):
-                    is_m = month_only_date or bool(re.match(r"^(\d{4}-\d{2}|\d{1,2}[/-]\d{4})$", elem))
-                    return {"id": question_id, "type": "date", "answer": format_date(elem, month_only=is_m)}
-                return {"id": question_id, "type": "string", "answer": elem}
-
+        # The requested answer type does not change when a list has one item (§9).
         return {"id": question_id, "type": "list", "answer": out_list}
 
     # Table answer type

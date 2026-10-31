@@ -314,7 +314,7 @@ def resolve_time_phrase(
     if m:
         quarter = int(m.group(1))
         st, en = get_quarter_bounds(resolve_unqualified_quarter(as_of, quarter), quarter)
-        return out(st, en, "quý không ghi năm")
+        return out(st, en, "quý không ghi năm", future=True)
     m = re.search(r"\bnam\s*(\d{4})\b", s)
     if m:
         y = int(m.group(1))
@@ -370,6 +370,22 @@ def question_periods(question: str, as_of_date: str, cal: Optional[SolarLunarCal
         if key not in seen:  # "từ 1/1 đến hết hôm nay" + "năm nay": one period
             seen.add(key)
             periods.append(r)
+    # A price change is an event anchor, not the center of a symmetric window.
+    # resolve_time_phrase already computes the N days immediately before D for
+    # "N ngày kể từ ngày D"; expose it as a real comparison period so the
+    # planner cannot reinterpret the request as D-N..D-1 vs D+1..D+N.
+    if _COMPARE_RE.search(normalize_time_text(question)):
+        event_periods = [p for p in periods if p.get("ok") and p.get("prev_start") and p.get("prev_end")]
+        for p in event_periods:
+            key = (p["prev_start"], p["prev_end"])
+            if key not in seen:
+                seen.add(key)
+                periods.append(_period(
+                    f"{p.get('mention', '')} — kỳ N ngày ngay trước mốc",
+                    datetime.date.fromisoformat(p["prev_start"]),
+                    datetime.date.fromisoformat(p["prev_end"]),
+                    "N ngày ngay trước D (D-N đến D-1; không gồm ngày tăng giá)",
+                ))
     this_period = [p for p in periods if p.get("ok") and p["start"] != "2000-01-01" and p["end"] == as_of_date.strip()
                    and p["start"] != p["end"]]
     if this_period and not re.search(r"\bcon\s*(?:no|lai|ton|hang)|\bton\b|chua\s*(?:tra|giao|dong)", s):

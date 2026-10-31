@@ -6,7 +6,7 @@ Offline agent for **Zalo AI Challenge 2026 — DataMate**, designed to maximize 
 
 | Component | Model ID | Official Parameters | Release Date | License |
 |---|---|---|---|---|
-| **Primary SQL & Reasoning LLM** | `Qwen/Qwen2.5-Coder-14B-Instruct-AWQ` *(or `Qwen/Qwen2.5-14B-Instruct-AWQ`)* | **14,770,003,072 (14.77B)** | Before 2026-10-01 | Apache-2.0 |
+| **Primary Data & Reasoning LLM** | `Qwen/Qwen2.5-Coder-14B-Instruct-AWQ` *(or `Qwen/Qwen2.5-14B-Instruct-AWQ`)* | **14,770,003,072 (14.77B)** | Before 2026-10-01 | Apache-2.0 |
 | **Entity / Value Linker** | `RapidFuzz` + Unicode Normalization | **0 (Deterministic)** | — | MIT |
 | **Total Inference Parameters** | — | **14.77B $\le$ 15.00B** | — | — |
 
@@ -17,6 +17,8 @@ At startup, [`detect_hardware_profile`](src/llm.py) automatically inspects avail
 - **`server_64gb` (2 × RTX 5090 64GB VRAM):** `tensor_parallel_size=1` (preserving 100% floating-point parity with local AWQ inference), `gpu_memory_utilization=0.90`, `max_model_len=16384`, `max_num_seqs=64`.
 
 ## 3. Quick Start
+
+Linux/SSH setup and inference on `List_distinct_query.txt`: [SSH_INFERENCE.md](SSH_INFERENCE.md).
 
 ```bash
 # 1. Run unit tests (Evaluator, Temporal/Lunar Calendar, In-Memory DuckDB Ingestion, SQL Guard)
@@ -37,3 +39,14 @@ PYTHONPATH=. python3 scripts/eval_hard.py --mode score --submission outputs/hard
 # 4. Official Docker entrypoint (/data -> /result/submission.jsonl)
 ./predict.sh /data /result
 ```
+
+## 4. ReAct Data Tool Contract
+
+The planner operates only through the dedicated data tools in [`src/tools.py`](src/tools.py):
+document/table inspection, row previews and value search, filtering, column selection, distinct keys,
+aggregation/counting, derived columns, sorting, and slicing. Transformations return a question-scoped
+`ref_id` for subsequent operations; the final answer is formatted from a result reference, not generated
+as an unsupported free-form value. The LLM infers time intent from the original question; no date
+phrases or ranges are extracted or precomputed. `as_of_date` is provided only as the question's current-time
+anchor. The exact argument names and operator rules are defined in
+[`src/planner.py`](src/planner.py).
