@@ -148,11 +148,24 @@ BUSINESS_CONCEPTS = r"""
 - Hàng không kê đơn = PHẦN BÙ của tập SKU có cờ kê đơn TRUE/1 trong TOÀN BỘ sản phẩm bán; gồm thực phẩm chức năng,
   vật tư, sản phẩm không có dòng trong bảng thuốc. Lọc các SKU kê đơn rồi loại chúng khỏi dòng bán (not_in_step /
   filter_not_in); không chỉ lọc FALSE ở bảng thuốc, không inner join bảng thuốc để tính toàn shop.
-- Hoạt chất A + B + C là một tổ hợp đầy đủ trên CÙNG sản phẩm. Lọc = toàn bộ giá trị danh mục, không contains A,
-  không cộng doanh thu mọi thuốc có riêng A/B/C. Không dùng lượng lấy từ lô để nhân thành tiền dòng bán lần nữa.
+- Nếu hỏi một hoạt chất A, tính mọi SKU có A kể cả khi thuốc có thêm hoạt chất khác. Nếu hỏi A + B + C,
+  phải khớp đủ tổ hợp trên CÙNG sản phẩm; không cộng các thuốc riêng lẻ chỉ có A, B hoặc C. Không dùng lượng lô
+  để nhân thành tiền dòng bán lần nữa.
 - Lời gộp = lãi gộp = doanh thu dòng hợp lệ − SUM(số lượng theo đơn vị BÁN × giá vốn một đơn vị BÁN trên dòng).
-  Số lượng cơ bản đã quy đổi KHÔNG nhân giá vốn của đơn vị lớn. revenue = doanh thu; giữ nguyên tên riêng/hoạt chất.
-- Đơn vị kg/m³/m3 có thể ở cột Đơn vị tính hoặc danh mục Đơn vị cơ bản; tra check_unit rồi nối đúng sản phẩm.
+  Số lượng cơ bản đã quy đổi KHÔNG nhân giá vốn của đơn vị lớn. “Lời/lãi nhất” xếp theo tổng lãi gộp,
+  không thay bằng doanh thu; thiếu cột giá vốn/chi phí sau khi kiểm tra schema và README thì trả unanswerable.
+  So sánh tăng trưởng phải tổng hợp thành đúng một doanh thu scalar cho mỗi kỳ trước khi pct_change; không group theo mã đơn.
+  “Doanh thu tăng liên tục qua các tháng” là boolean: true chỉ khi từng tháng sau lớn hơn tháng liền trước; bằng nhau là false.
+  revenue = doanh thu; giữ nguyên tên riêng/hoạt chất.
+- Giá nhập bình quân theo số lượng = SUM(đơn giá nhập × số lượng) / SUM(số lượng), cùng đúng mặt hàng và đơn vị nhập.
+  Ngày nhập thường nằm ở phiếu nhập (bảng cha), không phải dòng chi tiết; nối bằng mã phiếu rồi lọc kỳ trên ngày phiếu.
+- Chênh lệch “nhập trừ bán” phải quy đổi cả lượng nhập và lượng bán sang cùng đơn vị được hỏi theo hệ số riêng của mặt hàng.
+  Ngày nhập lấy từ phiếu nhập cha khi dòng chi tiết không có ngày. Không trừ trực tiếp số hộp với số gói;
+  nếu phép tính làm trên đơn vị cơ bản thì chia chênh lệch cho số đơn vị cơ bản trong một đơn vị được hỏi.
+- Tỉ trọng nhóm khách: lấy nhóm từ danh mục khách và mã khách trên đơn; chỉ lọc nhóm ở tử số.
+  Mẫu số là doanh thu hợp lệ toàn shop cùng kỳ, gồm đơn khách lẻ/đơn không có mã khách.
+- Tồn chẵn/lẻ tại ngày hỏi phải lấy tồn kho/snapshot đúng ngày, không lấy tổng đã giao hay tổng phát sinh lịch sử.
+  Đơn vị kg/m³/m3 có thể ở cột Đơn vị tính hoặc danh mục Đơn vị cơ bản; tra check_unit rồi nối đúng sản phẩm.
   Cộng so_luong_quy_doi của hàng có ĐƠN VỊ CƠ BẢN được hỏi, kể cả dòng bán theo thùng/xe; không chỉ lọc đơn vị dòng bán.
   Hệ số theo cả sản phẩm và đơn vị. Không đoán hệ số từ tên. Tồn chẵn/lẻ = [floor(tồn cơ bản / hệ số), tồn mod hệ số],
   không phải lọc số chẵn/số lẻ theo modulo 2. Ví dụ 61 gói, hộp 24: [2,13]; xe 4 m3 và tồn 9 m3: [2,1].
@@ -163,6 +176,7 @@ BUSINESS_CONCEPTS = r"""
   đồng nghĩa thực sự. Không đổi thành nhân viên doanh thu cao nhất, không đoán giới tính từ tên. Thuộc tính/khái niệm
   không có căn cứ sau kiểm tra schema, README và dữ liệu => unanswerable (unans); abstain chỉ khi chưa giải được.
   Giá trị không khớp ở một cột chưa chứng minh cả shop thiếu dữ liệu: kiểm tra các bảng ứng viên và cách viết thật.
+- Câu hỏi về số khách/tỷ lệ khách mua nhiều đơn phải dùng mã/tên khách thực có trong schema và đếm khách phân biệt; không thay mã khách bằng mã đơn. Nếu không có định danh khách thì unanswerable.
 - 'Mấy mặt hàng có từ N đơn trở lên': nhóm MẶT HÀNG -> count_distinct MÃ ĐƠN -> lọc >= N -> ĐẾM NHÓM.
   'Vượt/trên/hơn' dùng >; 'ít nhất/từ/trở lên' dùng >=; 'từ X đến Y' gồm cả hai đầu. Ngưỡng của tổng nhóm phải lọc
   SAU tổng hợp (having hoặc filter trên gia_tri), không lọc từng dòng trước. Không đặt limit khi đếm toàn bộ nhóm.
@@ -187,9 +201,14 @@ def question_concept_hints(question: str) -> str:
     q = strip_accents(question)
     patterns = [
         r"\bno\b|thieu", r"\bno\b|thieu", r"ke don|don bac si|mua thuoc", r"hoat chat",
-        r"loi|lai|gia von", r"don vi|\bkg\b|\bm3\b|\bm³\b|chan|le|so luong|ban chay|top|\bmay\b",
-        r"\be\b|khong ban|khong ai mua|van dang ban", r".*", r">=|<=|it nhat|tro len|vuot|tu .* den|don khac nhau",
-        r".*", r"%|phan tram|ti trong|ty trong|chiem|nhom khach|khach nhom|tang gia|doi gia",
+        r"loi|lai|gia von|tang|giam|so cung ky|lien tuc", r"gia nhap|nhap hang|binh quan",
+        r"chenh lech|nhap.*ban|don vi", r"nhom khach|khach nhom|ty trong|ti trong|chiem|dong gop|%",
+        r"ton|xe|chan|le|\bm3\b|\bkg\b|don vi|so luong|ban chay|top|\bmay\b",
+        r"\be\b|khong ban|khong ai mua|van dang ban",
+        r"khen|tay nghe|gioi tinh|dia chi|thanh toan|unanswerable|unans",
+        r">=|<=|it nhat|tro len|vuot|tu .* den|don khac nhau",
+        r"list|liet ke|top|\d+|tung|moi loai|ma khach|ten khach",
+        r"%|phan tram|ti trong|ty trong|chiem|nhom khach|khach nhom|tang gia|doi gia",
     ]
     paragraphs = re.split(r"\n(?=- )", BUSINESS_CONCEPTS.strip())[1:]
     return "\n".join(p for p, pattern in zip(paragraphs, patterns) if re.search(pattern, q))
