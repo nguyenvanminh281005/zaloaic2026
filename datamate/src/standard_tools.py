@@ -324,6 +324,10 @@ class StandardTools:
             return None
         start, end = valid[0]["start"], valid[0]["end"]
         try:
+            if re.search(r"khach", q) and re.search(r"%|phan tram|ti le|ty le", q):
+                result = self.customer_order_frequency(q, start, end)
+                if result is not None:
+                    return result
             if re.search(r"hoat chat", q) and re.search(r"doanh thu|dthu|ban duoc.*tien|tong cong.*tien", q):
                 result = self.active_ingredient_revenue(question, start, end)
                 if result is not None:
@@ -360,7 +364,7 @@ class StandardTools:
                 result = self.shift_revenue_change(q, start, end)
                 if result is not None:
                     return result
-            if re.search(r"ca sang", q) and re.search(r"doanh thu|dthu|tien ban|tien hang", q):
+            if re.search(r"ca sang", q) and re.search(r"doanh thu|dthu|tien ban|tien hang|\btien\b", q):
                 result = self.shift_revenue_total(q, start, end)
                 if result is not None:
                     return result
@@ -426,7 +430,11 @@ class StandardTools:
                 result = self.sales_channel_revenue(q, start, end)
                 if result is not None:
                     return result
-            if re.search(r"doanh thu|dthu", q) and not re.search(r"nhom|hang nao|mat hang|san pham|thuoc|ke don|cod|tien mat|\btm\b|chuyen khoan|vi dien tu", q):
+            if re.search(r"doanh thu|dthu", q) and not re.search(
+                r"nhom|hang nao|mat hang|san pham|thuoc|ke don|cod|tien mat|\btm\b|chuyen khoan|vi dien tu|"
+                r"dien thoai|d+ie+n+j?\s*thoai|zalo|tai quay|kenh ban|lan luot|moi loai",
+                q,
+            ):
                 result = self.daily_revenue(start, end)
                 if result is not None:
                     return result
@@ -567,12 +575,19 @@ class StandardTools:
                                "periods": [[p["start"], p["end"]] for p in periods]})
 
     def best_employee_by_revenue(self, start: str, end: str) -> Optional[StandardResult]:
-        """Rank seller IDs using the invoice-level net revenue recorded for each order."""
-        headers = self.candidates("order", "placed", "status", "employee", "revenue_total")
+        """Rank seller IDs using invoice revenue or summed order detail revenue."""
+        direct_headers = [(t, m) for t, m in self.candidates(
+            "order", "placed", "status", "employee", "revenue_total"
+        ) if not self.column(t, "product") and not self.column(t, "product_name")]
+        headers = direct_headers or [
+            (t, m) for t, m in self.candidates("order", "placed", "status", "employee")
+            if not self.column(t, "product") and not self.column(t, "product_name")
+        ]
         if len(headers) != 1:
             return None
         table, mapping = headers[0]
         totals: dict[str, Decimal] = defaultdict(Decimal)
+        order_owner: dict[str, str] = {}
         try:
             for row in self.rows(table, mapping):
                 employee = str(row["employee"] or "").strip()
@@ -581,7 +596,22 @@ class StandardTools:
                 ):
                     continue
                 if start <= day(row["placed"]) <= end:
-                    totals[employee] += decimal(row["revenue_total"])
+                    order_id = str(row["order"])
+                    if order_id in order_owner and order_owner[order_id] != employee:
+                        return None
+                    order_owner[order_id] = employee
+                    if "revenue_total" in row:
+                        totals[employee] += decimal(row["revenue_total"])
+            if "revenue_total" not in mapping:
+                details = [(t, m) for t, m in self.candidates("order", "amount")
+                           if t != table and not self.column(t, "placed") and not self.column(t, "status")]
+                if len(details) != 1:
+                    return None
+                detail_table, detail_map = details[0]
+                for row in self.rows(detail_table, detail_map):
+                    employee = order_owner.get(str(row["order"]))
+                    if employee:
+                        totals[employee] += decimal(row["amount"])
         except (ValueError, ArithmeticError, TypeError, KeyError):
             return None
         if not totals:
@@ -739,10 +769,13 @@ class StandardTools:
 
     def best_gross_profit_product(self, start: str, end: str) -> Optional[StandardResult]:
         """Rank products by line revenue minus unit cost times sold base quantity."""
-        details = [(t, m) for t, m in self.candidates("order", "product", "amount", "base_quantity", "cost")
+        # ``cost`` in sales data conventionally prices one unit in the sales unit.
+        # Prefer sales quantity; multiplying it by a converted base quantity can
+        # overstate COGS by a pack/unit conversion factor.
+        details = [(t, m) for t, m in self.candidates("order", "product", "amount", "sales_quantity", "cost")
                    if not self.column(t, "placed") and not self.column(t, "status")]
         if not details:
-            details = [(t, m) for t, m in self.candidates("order", "product", "amount", "sales_quantity", "cost")
+            details = [(t, m) for t, m in self.candidates("order", "product", "amount", "base_quantity", "cost")
                        if not self.column(t, "placed") and not self.column(t, "status")]
         if not details:
             details = [(t, m) for t, m in self.candidates("order", "product", "amount", "base_quantity")
@@ -786,7 +819,7 @@ class StandardTools:
                         catalog_cost[pid] = amount
             profit = defaultdict(Decimal)
             for dt, dm in details:
-                quantity_role = "base_quantity" if "base_quantity" in dm else "sales_quantity"
+                quantity_role = "sales_quantity" if "sales_quantity" in dm else "base_quantity"
                 for row in self.rows(dt, dm):
                     pid = str(row["product"])
                     if str(row["order"]) not in valid_orders or pid not in names:
@@ -806,10 +839,12 @@ class StandardTools:
                                "period": [start, end]})
 
     def gross_profit_total(self, start: str, end: str) -> Optional[StandardResult]:
-        details = [(t, m) for t, m in self.candidates("order", "amount", "base_quantity", "cost")
+        # Price and quantity must use the same unit. In this schema, unit cost
+        # is normally recorded per sales unit, so use sold sales-unit quantity.
+        details = [(t, m) for t, m in self.candidates("order", "amount", "sales_quantity", "cost")
                    if not self.column(t, "placed") and not self.column(t, "status")]
         if not details:
-            details = [(t, m) for t, m in self.candidates("order", "amount", "sales_quantity", "cost")
+            details = [(t, m) for t, m in self.candidates("order", "amount", "base_quantity", "cost")
                        if not self.column(t, "placed") and not self.column(t, "status")]
         if not details:
             details = [(t, m) for t, m in self.candidates("order", "product", "amount", "base_quantity")
@@ -845,7 +880,7 @@ class StandardTools:
                         catalog_cost[pid] = amount
             total = Decimal(0)
             for dt, dm in details:
-                quantity_role = "base_quantity" if "base_quantity" in dm else "sales_quantity"
+                quantity_role = "sales_quantity" if "sales_quantity" in dm else "base_quantity"
                 for row in self.rows(dt, dm):
                     if str(row["order"]) not in valid_orders:
                         continue
@@ -1796,8 +1831,10 @@ class StandardTools:
         Orders without a customer remain in the denominator; only the numerator is
         restricted to the requested group.
         """
-        catalogs = self.candidates("customer", "customer_group")
-        headers = self.candidates("order", "placed", "status", "customer")
+        catalogs = [(t, m) for t, m in self.candidates("customer", "customer_group")
+                    if not self.column(t, "order") and not self.column(t, "placed")]
+        headers = [(t, m) for t, m in self.candidates("order", "placed", "status", "customer")
+                   if not self.column(t, "product") and not self.column(t, "product_name")]
         details = [(t, m) for t, m in self.candidates("order", "amount", "product")
                    if not self.column(t, "placed") and not self.column(t, "status")]
         if len(catalogs) != 1 or len(headers) != 1 or len(details) != 1:
@@ -2176,8 +2213,8 @@ class StandardTools:
         if not match:
             return None
         minimum = int(match[1] or match[2])
-        flat = self.candidates("order", "placed", "status", "product_name")
-        flat = [(t, m) for t, m in flat if not self.column(t, "method")]
+        flat = (self.candidates("order", "placed", "status", "product")
+                or self.candidates("order", "placed", "status", "product_name"))
         details = [(t, m) for t, m in self.candidates("order", "product")
                    if not self.column(t, "placed") and not self.column(t, "status")]
         if not flat and len(details) != 1:
@@ -2228,6 +2265,35 @@ class StandardTools:
                               {"tool": "products_in_min_orders", "minimum_distinct_orders": minimum,
                                "products_meeting_threshold": count, "period": [start, end],
                                "tables": [t for t, _ in flat] if flat else [details[0][0]]})
+
+    def customer_order_frequency(self, q: str, start: str, end: str) -> Optional[StandardResult]:
+        match = re.search(r"(?:tu|it nhat)\s+(\d+)\s+don", q)
+        if not match:
+            return None
+        candidates = (self.candidates("order", "placed", "status", "customer")
+                      or self.candidates("order", "placed", "status", "customer_name"))
+        headers = [(t, m) for t, m in candidates
+                   if not self.column(t, "product") and not self.column(t, "product_name")]
+        candidates = headers or candidates
+        if len(candidates) != 1:
+            return None
+        table, mapping = candidates[0]
+        role = "customer" if "customer" in mapping else "customer_name"
+        orders = defaultdict(set)
+        for row in self.rows(table, mapping):
+            if row["order"] is None or _walkin(row[role]):
+                continue
+            if start <= day(row["placed"]) <= end and not re.search(
+                r"huy|cancel|tra hang|return|refund|hoan hang", fold(row["status"])
+            ):
+                identity = str(row[role]).strip() if role == "customer" else words(row[role])
+                orders[identity].add(str(row["order"]))
+        if not orders:
+            return None
+        count = sum(len(ids) >= int(match[1]) for ids in orders.values())
+        return StandardResult({"type": "percent", "answer": round(count * 100 / len(orders), 2)},
+                              {"tool": "customer_order_frequency", "table": table, "minimum": int(match[1]),
+                               "customers": len(orders), "qualifying_customers": count, "period": [start, end]})
 
     def order_count(self, q: str, start: str, end: str) -> Optional[StandardResult]:
         # Only an unqualified count; named products, customers, ranges and channels use the planner.

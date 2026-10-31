@@ -32,6 +32,14 @@ def _compact_schema(text: str) -> str:
     return "\n".join(lines)
 
 
+def _dense_schema(text: str) -> str:
+    """Retain every SQL column and its original label, without Markdown overhead."""
+    return re.sub(
+        r"^\|\s*`([^`]+)`\s*\|\s*([^|]+)\|\s*([^|]+)\|[^\n]*$",
+        lambda m: m[1] + "=" + m[2].strip() + " (" + m[3].strip() + ")", text, flags=re.M,
+    )
+
+
 def fit_messages(tokenizer: Any, messages: list[dict], max_input_tokens: int) -> tuple[str, dict]:
     current = [dict(message) for message in messages]
 
@@ -49,7 +57,7 @@ def fit_messages(tokenizer: Any, messages: list[dict], max_input_tokens: int) ->
         actions.append("schema_samples_and_duplicate_readme_columns")
         prompt, size = render()
     has_question_rules = any("### LUẬT RULEBOOK ÁP DỤNG" in m["content"] for m in current if m["role"] == "user")
-    if size > max_input_tokens and has_question_rules:
+    if has_question_rules:
         for message in current:
             if message["role"] != "system":
                 continue
@@ -78,8 +86,28 @@ def fit_messages(tokenizer: Any, messages: list[dict], max_input_tokens: int) ->
                 )
         actions.append("verbose_system_workflow")
         prompt, size = render()
-    metadata = {"original_input_tokens": original, "input_tokens": size, "limit": max_input_tokens,
-                "compactions": actions}
+    if size > max_input_tokens:
+        for message in current:
+            if message["role"] == "system":
+                message["content"] = _dense_schema(message["content"])
+                # The workflow below repeats the same instructions already in
+                # the question, tool contracts and error feedback. Keep lookups.
+                message["content"] = re.sub(
+                    r"\n1\. Hệ thống đã giải.*$", "", message["content"], flags=re.S,
+                )
+        actions.append("dense_column_labels")
+        prompt, size = render()
+    if size > max_input_tokens:
+        # Retry logs are advisory; retain the latest feedback, question, rules,
+        # schema and observations. Never cut the actual question or a column.
+        for message in current:
+            if message["role"] == "user" and "### CÂU HỎI CẦN TRẢ LỜI" not in message["content"]:
+                lines = message["content"].splitlines()
+                message["content"] = "\n".join(line for line in lines if len(line) < 1200)
+        actions.append("verbose_retry_log_lines")
+        prompt, size = render()
     if size > max_input_tokens:
         raise ValueError(f"Prompt still exceeds context ({size}>{max_input_tokens}); refusing to cut schema/tool/question tokens.")
+    metadata = {"original_input_tokens": original, "input_tokens": size, "limit": max_input_tokens,
+                "compactions": actions}
     return prompt, metadata

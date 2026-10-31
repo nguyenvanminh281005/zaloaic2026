@@ -229,6 +229,9 @@ class LocalLLMEngine:
         if self.backend == "dry_run":
             return [None for _ in messages_batch]
 
+        # Always reserve generation space inside the actual context window.
+        max_tokens = min(max_tokens, max(256, self.hw.max_model_len // 3))
+
         if self.backend == "vllm":
             from vllm import SamplingParams
 
@@ -261,13 +264,25 @@ class LocalLLMEngine:
                 sampling_params = [make_params(c or {}) for c in sampling]
 
             tokenizer = self._vllm_engine.get_tokenizer()
-            max_input_tokens = max(1024, self.hw.max_model_len - max_tokens - 64)
+            max_input_tokens = max(1, self.hw.max_model_len - max_tokens - 64)
             prompts: List[str] = []
+            prompt_indices = []
             self.last_prompt_metadata = []
-            for msgs in messages_batch:
-                prompt_str, budget = fit_messages(tokenizer, list(msgs), max_input_tokens)
+            for index, msgs in enumerate(messages_batch):
+                try:
+                    prompt_str, budget = fit_messages(tokenizer, list(msgs), max_input_tokens)
+                except ValueError as exc:
+                    self.last_prompt_metadata.append({"error": str(exc), "limit": max_input_tokens})
+                    continue
                 self.last_prompt_metadata.append(budget)
                 prompts.append(prompt_str)
+                prompt_indices.append(index)
+
+            results: List[Optional[str]] = [None] * len(messages_batch)
+            if not prompts:
+                return results
+            if isinstance(sampling_params, list):
+                sampling_params = [sampling_params[i] for i in prompt_indices]
 
             outputs = self._vllm_engine.generate(
                 prompts,
@@ -275,7 +290,9 @@ class LocalLLMEngine:
                 lora_request=self._vllm_lora_request,
                 use_tqdm=False,
             )
-            return [out.outputs[0].text.strip() if out.outputs else None for out in outputs]
+            for index, out in zip(prompt_indices, outputs):
+                results[index] = out.outputs[0].text.strip() if out.outputs else None
+            return results
 
         if self.backend == "transformers":
             import torch
@@ -283,7 +300,12 @@ class LocalLLMEngine:
             results: List[Optional[str]] = []
             self.last_prompt_metadata = []
             for msgs in messages_batch:
-                prompt_text, budget = fit_messages(self._hf_tokenizer, list(msgs), max(1024, self.hw.max_model_len - max_tokens - 64))
+                try:
+                    prompt_text, budget = fit_messages(self._hf_tokenizer, list(msgs), max(1, self.hw.max_model_len - max_tokens - 64))
+                except ValueError as exc:
+                    self.last_prompt_metadata.append({"error": str(exc)})
+                    results.append(None)
+                    continue
                 self.last_prompt_metadata.append(budget)
                 inputs = self._hf_tokenizer(prompt_text, return_tensors="pt")
                 if torch.cuda.is_available():
