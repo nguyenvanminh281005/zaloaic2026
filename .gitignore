@@ -16,3 +16,4 @@
 **/venv/
 **/env/
 **/.pytest_cache/
+*ref/

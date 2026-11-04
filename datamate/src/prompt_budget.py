@@ -6,7 +6,7 @@ are preserved. Large duplicated documentation can be compacted at section bounda
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Optional
 
 
 def _compact_schema(text: str) -> str:
@@ -40,11 +40,18 @@ def _dense_schema(text: str) -> str:
     )
 
 
-def fit_messages(tokenizer: Any, messages: list[dict], max_input_tokens: int) -> tuple[str, dict]:
+def fit_message_list(
+    tokenizer: Any, messages: list[dict], max_input_tokens: int, chat_kwargs: Optional[dict] = None
+) -> tuple[list[dict], str, dict]:
+    """Compact `messages` until the rendered prompt fits; returns (messages, prompt, metadata).
+
+    The returned message list is what the model actually sees, so the API teacher and the SFT data
+    use it too: teacher prompt == student training prompt == inference prompt."""
     current = [dict(message) for message in messages]
+    kwargs = dict(chat_kwargs or {})
 
     def render():
-        text = tokenizer.apply_chat_template(current, tokenize=False, add_generation_prompt=True)
+        text = tokenizer.apply_chat_template(current, tokenize=False, add_generation_prompt=True, **kwargs)
         return text, len(tokenizer.encode(text, add_special_tokens=False))
 
     prompt, original = render()
@@ -110,4 +117,18 @@ def fit_messages(tokenizer: Any, messages: list[dict], max_input_tokens: int) ->
         raise ValueError(f"Prompt still exceeds context ({size}>{max_input_tokens}); refusing to cut schema/tool/question tokens.")
     metadata = {"original_input_tokens": original, "input_tokens": size, "limit": max_input_tokens,
                 "compactions": actions}
+    return current, prompt, metadata
+
+
+def fit_messages(
+    tokenizer: Any, messages: list[dict], max_input_tokens: int, chat_kwargs: Optional[dict] = None
+) -> tuple[str, dict]:
+    _, prompt, metadata = fit_message_list(tokenizer, messages, max_input_tokens, chat_kwargs)
     return prompt, metadata
+
+
+def chat_template_kwargs(tokenizer: Any) -> dict:
+    """Qwen3.5 templates open a `<think>` block by default; the agent emits plain JSON, so thinking is
+    switched off at inference, in the teacher prompt and in the SFT data alike."""
+    template = getattr(tokenizer, "chat_template", None) or ""
+    return {"enable_thinking": False} if "enable_thinking" in template else {}

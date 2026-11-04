@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Type
 
 from pydantic import BaseModel
-from src.prompt_budget import fit_messages
+from src.prompt_budget import chat_template_kwargs, fit_messages
 
 
 def _preload_cuda_runtime_libs() -> None:
@@ -270,7 +270,7 @@ class LocalLLMEngine:
             self.last_prompt_metadata = []
             for index, msgs in enumerate(messages_batch):
                 try:
-                    prompt_str, budget = fit_messages(tokenizer, list(msgs), max_input_tokens)
+                    prompt_str, budget = fit_messages(tokenizer, list(msgs), max_input_tokens, chat_template_kwargs(tokenizer))
                 except ValueError as exc:
                     self.last_prompt_metadata.append({"error": str(exc), "limit": max_input_tokens})
                     continue
@@ -301,7 +301,10 @@ class LocalLLMEngine:
             self.last_prompt_metadata = []
             for msgs in messages_batch:
                 try:
-                    prompt_text, budget = fit_messages(self._hf_tokenizer, list(msgs), max(1, self.hw.max_model_len - max_tokens - 64))
+                    prompt_text, budget = fit_messages(
+                        self._hf_tokenizer, list(msgs), max(1, self.hw.max_model_len - max_tokens - 64),
+                        chat_template_kwargs(self._hf_tokenizer),
+                    )
                 except ValueError as exc:
                     self.last_prompt_metadata.append({"error": str(exc)})
                     results.append(None)
