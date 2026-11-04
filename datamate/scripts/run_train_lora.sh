@@ -8,9 +8,9 @@ cd "${ROOT_DIR}"
 export PYTHONPATH="${ROOT_DIR}"
 export TOKENIZERS_PARALLELISM=false
 
-BASE_MODEL="${BASE_MODEL:-models/Qwen2.5-Coder-14B-Instruct-AWQ}"
+BASE_MODEL="${BASE_MODEL:-Qwen/Qwen2.5-Coder-7B-Instruct}"
 TRAIN_DATA="${TRAIN_DATA:-outputs/sft_data/sft_train_verified.jsonl}"
-OUTPUT_LORA_DIR="${OUTPUT_LORA_DIR:-models/datamate-qwen-lora}"
+OUTPUT_LORA_DIR="${OUTPUT_LORA_DIR:-models/datamate-qwen-7b-lora}"
 
 echo "================================================================"
 echo "[Step 2] Huấn luyện LoRA SFT cho ${BASE_MODEL} trên RTX 5060 Ti 16GB"

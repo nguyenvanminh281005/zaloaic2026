@@ -1,0 +1,12 @@
+# Base model for the structured 15-tool agent. No legacy SQL/Python LoRA.
+model_path: models/Qwen2.5-Coder-14B-Instruct-AWQ
+lora_path: null
+declared_params: 14770000000
+seed: 42
+hardware_profile: null
+tool_mode: data_agent
+agent_preload_source_context: true
+source_timezones: {}
+agent_max_calls: 40
+agent_max_output_tokens: 4096
+agent_timeout_seconds: 600

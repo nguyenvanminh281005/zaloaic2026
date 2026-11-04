@@ -1,0 +1,66 @@
+{
+  "question_id": "demo_count_ratio",
+  "question": "Từ 2026-01-01 đến hết 2026-01-03, có bao nhiêu đối tượng trong danh mục đạt ít nhất 2 sự kiện khác nhau? Trả bảng một dòng gồm qualified_count, total_entities, qualified_pct, theo đúng thứ tự.",
+  "as_of_date": "2026-01-10",
+  "source_id": "demo_events",
+  "source_context": {
+    "description": "Danh mục hợp lệ và dòng chi tiết sự kiện; có dòng lặp mã sự kiện.",
+    "schema": [
+      {
+        "table_name": "entities",
+        "columns": [
+          {
+            "name": "entity_id",
+            "data_type": "string",
+            "source_type": null,
+            "description": null
+          }
+        ]
+      },
+      {
+        "table_name": "events",
+        "columns": [
+          {
+            "name": "event_id",
+            "data_type": "string",
+            "source_type": null,
+            "description": null
+          },
+          {
+            "name": "entity_id",
+            "data_type": "string",
+            "source_type": null,
+            "description": null
+          },
+          {
+            "name": "day",
+            "data_type": "date",
+            "source_type": null,
+            "description": null
+          }
+        ]
+      }
+    ],
+    "readme": "VÍ DỤ GIẢ LẬP. Không phải dữ liệu thật. Danh mục hợp lệ và dòng chi tiết sự kiện; có dòng lặp mã sự kiện.",
+    "business_rules": [
+      {
+        "kind": "rulebook",
+        "text": "Danh mục entity_id duy nhất là toàn bộ tổng thể. Đếm event_id khác nhau trong kỳ, chỉ tính entity thuộc danh mục. Nguồn đầy đủ từ 2026-01-01 tới 2026-01-03. Tỷ lệ trên toàn danh mục, gồm không hoạt động; phần trăm làm tròn 2 số lẻ."
+      }
+    ],
+    "timezone": null
+  },
+  "available_sources": [
+    {
+      "source_id": "demo_events",
+      "description": "Danh mục hợp lệ và dòng chi tiết sự kiện; có dòng lặp mã sự kiện."
+    }
+  ],
+  "reference_sources": {},
+  "submission_type_hint": "table",
+  "runtime_limits": {
+    "max_calls": 40,
+    "max_output_tokens": 4096,
+    "timeout_seconds": 600.0
+  }
+}

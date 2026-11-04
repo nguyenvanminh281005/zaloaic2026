@@ -1,0 +1,76 @@
+{
+  "question_id": "demo_balance",
+  "question": "Tính số dư điểm đến hết 2026-01-03 từ opening và hai nguồn tăng/giảm. Phân nhóm negative (<0), zero (=0), positive (>0). Trả bảng bucket, entity_count, balance_total, theo thứ tự negative, zero, positive; chỉ trả nhóm có đối tượng.",
+  "as_of_date": "2026-02-15",
+  "source_id": "demo_increases",
+  "source_context": {
+    "description": "Số dư mở đầu và nhiều dòng tăng cho mỗi đối tượng.",
+    "schema": [
+      {
+        "table_name": "opening",
+        "columns": [
+          {
+            "name": "entity_id",
+            "data_type": "string",
+            "source_type": null,
+            "description": null
+          },
+          {
+            "name": "opening",
+            "data_type": "integer",
+            "source_type": null,
+            "description": null
+          }
+        ]
+      },
+      {
+        "table_name": "increases",
+        "columns": [
+          {
+            "name": "entity_id",
+            "data_type": "string",
+            "source_type": null,
+            "description": null
+          },
+          {
+            "name": "day",
+            "data_type": "date",
+            "source_type": null,
+            "description": null
+          },
+          {
+            "name": "amount",
+            "data_type": "integer",
+            "source_type": null,
+            "description": null
+          }
+        ]
+      }
+    ],
+    "readme": "VÍ DỤ GIẢ LẬP. Không phải dữ liệu thật. Số dư mở đầu và nhiều dòng tăng cho mỗi đối tượng.",
+    "business_rules": [
+      {
+        "kind": "rulebook",
+        "text": "Đơn vị điểm. Opening là số dư ngay trước 2026-01-01. Số dư cutoff=opening+tổng tăng từ 2026-01-01 tới hết cutoff−tổng giảm cùng khoảng. Hai nguồn phát sinh đầy đủ, mỗi dòng là một phát sinh; đối tượng không có dòng trong một nguồn có tổng nguồn đó bằng 0. Danh mục opening đầy đủ, khóa entity_id duy nhất. Không có công thức tiền/đơn vị nào khác."
+      }
+    ],
+    "timezone": null
+  },
+  "available_sources": [
+    {
+      "source_id": "demo_increases",
+      "description": "Số dư mở đầu và nhiều dòng tăng cho mỗi đối tượng."
+    },
+    {
+      "source_id": "demo_decreases",
+      "description": "Nhiều dòng giảm; cùng khóa và đơn vị với nguồn tăng."
+    }
+  ],
+  "reference_sources": {},
+  "submission_type_hint": "table",
+  "runtime_limits": {
+    "max_calls": 40,
+    "max_output_tokens": 4096,
+    "timeout_seconds": 600.0
+  }
+}
