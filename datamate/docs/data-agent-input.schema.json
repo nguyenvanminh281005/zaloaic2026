@@ -1,0 +1,295 @@
+{
+  "$defs": {
+    "BusinessRule": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "title": "BusinessRule",
+      "type": "object"
+    },
+    "InputColumn": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "data_type": {
+          "enum": [
+            "null",
+            "boolean",
+            "integer",
+            "number",
+            "string",
+            "date",
+            "timestamp",
+            "array"
+          ],
+          "title": "Data Type",
+          "type": "string"
+        },
+        "source_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Type"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Description"
+        }
+      },
+      "required": [
+        "name",
+        "data_type",
+        "source_type",
+        "description"
+      ],
+      "title": "InputColumn",
+      "type": "object"
+    },
+    "InputTable": {
+      "additionalProperties": false,
+      "properties": {
+        "table_name": {
+          "title": "Table Name",
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/InputColumn"
+          },
+          "title": "Columns",
+          "type": "array"
+        }
+      },
+      "required": [
+        "table_name",
+        "columns"
+      ],
+      "title": "InputTable",
+      "type": "object"
+    },
+    "RuntimeLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_calls": {
+          "title": "Max Calls",
+          "type": "integer"
+        },
+        "max_output_tokens": {
+          "title": "Max Output Tokens",
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "title": "Timeout Seconds",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_calls",
+        "max_output_tokens",
+        "timeout_seconds"
+      ],
+      "title": "RuntimeLimits",
+      "type": "object"
+    },
+    "SourceContext": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Description"
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/InputTable"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Schema"
+        },
+        "readme": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Readme"
+        },
+        "business_rules": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/BusinessRule"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Business Rules"
+        },
+        "timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Timezone"
+        }
+      },
+      "required": [
+        "description",
+        "schema",
+        "readme",
+        "business_rules",
+        "timezone"
+      ],
+      "title": "SourceContext",
+      "type": "object"
+    },
+    "SourceInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {
+          "title": "Source Id",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "description"
+      ],
+      "title": "SourceInfo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "question_id": {
+      "title": "Question Id",
+      "type": "string"
+    },
+    "question": {
+      "title": "Question",
+      "type": "string"
+    },
+    "as_of_date": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "As Of Date"
+    },
+    "source_id": {
+      "title": "Source Id",
+      "type": "string"
+    },
+    "source_context": {
+      "$ref": "#/$defs/SourceContext"
+    },
+    "available_sources": {
+      "items": {
+        "$ref": "#/$defs/SourceInfo"
+      },
+      "title": "Available Sources",
+      "type": "array"
+    },
+    "reference_sources": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Reference Sources",
+      "type": "object"
+    },
+    "submission_type_hint": {
+      "anyOf": [
+        {
+          "enum": [
+            "number",
+            "percent",
+            "date",
+            "boolean",
+            "string",
+            "list",
+            "table"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Submission Type Hint"
+    },
+    "runtime_limits": {
+      "$ref": "#/$defs/RuntimeLimits"
+    }
+  },
+  "required": [
+    "question_id",
+    "question",
+    "as_of_date",
+    "source_id",
+    "source_context",
+    "available_sources",
+    "reference_sources",
+    "submission_type_hint",
+    "runtime_limits"
+  ],
+  "title": "AgentInput",
+  "type": "object"
+}

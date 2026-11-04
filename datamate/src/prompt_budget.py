@@ -57,6 +57,32 @@ def fit_message_list(
     prompt, original = render()
     size = original
     actions = []
+    if current and current[0].get("content", "").startswith("DATA_AGENT_STRUCTURED_V1\n"):
+        # The loop has already compacted history while retaining documentation,
+        # question, every live ID/schema and recent observations. Never erase a
+        # long JSON line here: it could be the only source of a rule or result ID.
+        if size > max_input_tokens:
+            raise ValueError(f"Structured data-agent context exceeds limit ({size}>{max_input_tokens}); increase model context or reduce source scope.")
+        return current, prompt, {"original_input_tokens": original, "input_tokens": size,
+                        "limit": max_input_tokens, "compactions": [], "sent_messages": current}
+    from src.answer_relevance import JUDGE_SYSTEM_PROMPT_VI
+    if current and current[0].get('content') == JUDGE_SYSTEM_PROMPT_VI:
+        if size > max_input_tokens:
+            raise ValueError(f"Answer relevance review exceeds context ({size}>{max_input_tokens}); refusing to drop its question or proposal.")
+        return current, prompt, {"original_input_tokens":original, "input_tokens":size,
+                        "limit":max_input_tokens, "compactions":[]}
+    if any(m["role"] == "user" and "### Câu hỏi\n" in m["content"] and "### Bảng được cấp" in m["content"] for m in current):
+        # Code-agent conversations contain tool observations, not legacy plans.
+        # Never apply line-length filters that can erase a question or JSON result.
+        while size > max_input_tokens and len(current) > 4:
+            del current[2]
+            actions.append("old_code_agent_message")
+            prompt, size = render()
+        if size > max_input_tokens:
+            raise ValueError(f"Code-agent question/latest observation exceeds context ({size}>{max_input_tokens}); reduce the requested preview or read range.")
+        return current, prompt, {"original_input_tokens":original, "input_tokens":size,
+                        "limit":max_input_tokens, "compactions":actions,
+                        "sent_messages":current}
     if size > max_input_tokens:
         for message in current:
             if message["role"] == "system":
@@ -79,6 +105,15 @@ def fit_message_list(
         # is redundant with the execution log and current observations.
         current = [m for m in current if m["role"] != "assistant"]
         actions.append("old_assistant_plan")
+        prompt, size = render()
+    if size > max_input_tokens:
+        # Result-tool recipes/examples repeat the argument contract. Preserve all
+        # tool definitions, expression syntax, answer-source rules and relation IDs.
+        for message in current:
+            if message["role"] == "system":
+                content = re.sub(r"\nCÔNG THỨC LẬP CHUỖI:.*?(?=\nVÍ DỤ ResultTurn)", "", message["content"], flags=re.S)
+                message["content"] = re.sub(r"\nVÍ DỤ ResultTurn.*?(?=\nNếu cần tra cứu,)", "", content, flags=re.S)
+        actions.append("result_tool_recipes_and_example")
         prompt, size = render()
     if size > max_input_tokens:
         for message in current:

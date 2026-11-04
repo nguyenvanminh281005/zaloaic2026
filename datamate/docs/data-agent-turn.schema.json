@@ -1,0 +1,4421 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DataAgentTurn",
+  "$defs": {
+    "expression": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "literal": {
+              "type": [
+                "null",
+                "boolean",
+                "number",
+                "string",
+                "array"
+              ],
+              "items": {
+                "type": [
+                  "null",
+                  "boolean",
+                  "number",
+                  "string"
+                ]
+              }
+            }
+          },
+          "required": [
+            "literal"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scalar": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "scalar"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "column": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "column"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "and"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "or"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "not"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "eq"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ne"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "lt"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "le"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "gt"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ge"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "like"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "contains"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "in"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "between"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "is_null"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "is_not_null"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "add"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "sub"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "mul"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "div"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "mod"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "round"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "abs"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "lower"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "upper"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "trim"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "if"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "coalesce"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 1,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "concat"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 1,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "replace"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "date_part"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            },
+            "unit": {
+              "enum": [
+                "year",
+                "month",
+                "day",
+                "weekday",
+                "hour",
+                "minute",
+                "second"
+              ]
+            },
+            "data_type": {
+              "enum": [
+                "date",
+                "timestamp"
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "args",
+            "unit",
+            "data_type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "date_add"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "unit": {
+              "enum": [
+                "year",
+                "month",
+                "day",
+                "hour",
+                "minute",
+                "second"
+              ]
+            },
+            "data_type": {
+              "enum": [
+                "date",
+                "timestamp"
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "args",
+            "unit",
+            "data_type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "date_diff"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "unit": {
+              "enum": [
+                "year",
+                "month",
+                "day",
+                "hour",
+                "minute",
+                "second"
+              ]
+            },
+            "data_type": {
+              "enum": [
+                "date",
+                "timestamp"
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "args",
+            "unit",
+            "data_type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "literal": {
+              "type": [
+                "null",
+                "boolean",
+                "number",
+                "string",
+                "array"
+              ],
+              "items": {
+                "type": [
+                  "null",
+                  "boolean",
+                  "number",
+                  "string"
+                ]
+              }
+            }
+          },
+          "required": [
+            "literal"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scalar": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "scalar"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "column": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "column"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "and"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 2,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "or"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 2,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "not"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "eq"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ne"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "lt"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "le"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "gt"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ge"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "like"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "contains"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "in"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "between"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "is_null"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "is_not_null"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "scalar_expression": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "literal": {
+              "type": [
+                "null",
+                "boolean",
+                "number",
+                "string",
+                "array"
+              ],
+              "items": {
+                "type": [
+                  "null",
+                  "boolean",
+                  "number",
+                  "string"
+                ]
+              }
+            }
+          },
+          "required": [
+            "literal"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scalar": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "scalar"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "and"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "or"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "not"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "eq"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ne"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "lt"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "le"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "gt"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ge"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "like"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "contains"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "in"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "between"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "is_null"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "is_not_null"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "add"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "sub"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "mul"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "div"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "mod"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "round"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "abs"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "lower"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "upper"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "trim"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "if"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "coalesce"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 1,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "concat"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 1,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "replace"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "date_part"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            },
+            "unit": {
+              "enum": [
+                "year",
+                "month",
+                "day",
+                "weekday",
+                "hour",
+                "minute",
+                "second"
+              ]
+            },
+            "data_type": {
+              "enum": [
+                "date",
+                "timestamp"
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "args",
+            "unit",
+            "data_type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "date_add"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "unit": {
+              "enum": [
+                "year",
+                "month",
+                "day",
+                "hour",
+                "minute",
+                "second"
+              ]
+            },
+            "data_type": {
+              "enum": [
+                "date",
+                "timestamp"
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "args",
+            "unit",
+            "data_type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "date_diff"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_expression"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "unit": {
+              "enum": [
+                "year",
+                "month",
+                "day",
+                "hour",
+                "minute",
+                "second"
+              ]
+            },
+            "data_type": {
+              "enum": [
+                "date",
+                "timestamp"
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "args",
+            "unit",
+            "data_type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "scalar_condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "literal": {
+              "type": [
+                "null",
+                "boolean",
+                "number",
+                "string",
+                "array"
+              ],
+              "items": {
+                "type": [
+                  "null",
+                  "boolean",
+                  "number",
+                  "string"
+                ]
+              }
+            }
+          },
+          "required": [
+            "literal"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scalar": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "scalar"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "and"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 2,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "or"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 2,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "not"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "eq"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ne"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "lt"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "le"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "gt"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ge"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "like"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "contains"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "in"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "between"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "is_null"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "is_not_null"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar_condition"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "join_condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "literal": {
+              "type": [
+                "null",
+                "boolean",
+                "number",
+                "string",
+                "array"
+              ],
+              "items": {
+                "type": [
+                  "null",
+                  "boolean",
+                  "number",
+                  "string"
+                ]
+              }
+            }
+          },
+          "required": [
+            "literal"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scalar": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "scalar"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "side": {
+              "enum": [
+                "left",
+                "right"
+              ]
+            },
+            "column": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "side",
+            "column"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "and"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 2,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "or"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 2,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "not"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "eq"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ne"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "lt"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "le"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "gt"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ge"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "like"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "contains"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "in"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "between"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "is_null"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "is_not_null"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/join_condition"
+              },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          },
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "tool_action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "inspect_source"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "source_id": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "source_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Read authorized README/rulebook, table schemas and column descriptions, at most 3 sample records/table. Never invent business definitions."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "load_list"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "source_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "table_name": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "source_id",
+                "table_name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Load an entire authorized table into an immutable list; retain source column names/types. Use returned ID in later calls."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "get_list"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "list_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "conditions": {
+                  "$ref": "#/$defs/condition"
+                },
+                "flag": {
+                  "enum": [
+                    0,
+                    1
+                  ]
+                }
+              },
+              "required": [
+                "list_id",
+                "conditions",
+                "flag"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Filter full list. flag 0 keeps TRUE, flag 1 keeps FALSE; both exclude UNKNOWN and report count. To retain NULL use explicit is_null."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "distinct_list"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "list_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "key_spec": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "const": "all"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "const": "columns"
+                        },
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "minItems": 1
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "columns"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "list_id",
+                "key_spec"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Stable deduplication, retain first full record; mode all or nonempty columns key. NULL keys compare equal."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "take_records"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "list_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "k": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "flag": {
+                  "enum": [
+                    0,
+                    1
+                  ]
+                }
+              },
+              "required": [
+                "list_id",
+                "k",
+                "flag"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "At most k first (flag 0) or last (flag 1) rows, preserving order. k=0 yields empty. Filter separately."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "sort_of_list"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "list_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sort_keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "direction": {
+                        "enum": [
+                          "asc",
+                          "desc"
+                        ]
+                      },
+                      "nulls": {
+                        "enum": [
+                          "first",
+                          "last"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "column",
+                      "direction",
+                      "nulls"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "list_id",
+                "sort_keys"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Stable sort using ordered keys, explicit asc/desc and first/last NULL placement. Equal keys preserve prior order."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "adjust_list"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "list_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 0
+                },
+                "flag": {
+                  "enum": [
+                    0,
+                    1
+                  ]
+                }
+              },
+              "required": [
+                "list_id",
+                "columns",
+                "flag"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "flag 0 drops columns; flag 1 retains nonempty columns in specified order. Unknown columns error."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "derive"
+            },
+            "arguments": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "const": "column"
+                    },
+                    "list_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "output_name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "expression": {
+                      "$ref": "#/$defs/expression"
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "list_id",
+                    "output_name",
+                    "expression"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "const": "scalar"
+                    },
+                    "output_name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "expression": {
+                      "$ref": "#/$defs/scalar_expression"
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "output_name",
+                    "expression"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "const": "date_range"
+                    },
+                    "start": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "end": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "step": {
+                      "enum": [
+                        "day",
+                        "month"
+                      ]
+                    },
+                    "output_name": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "start",
+                    "end",
+                    "step",
+                    "output_name"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "column: add computed column without overwriting; scalar: scalar/literal expression only; date_range: inclusive ISO dates, day/month (month endpoints first of month). Expression <=12 levels/200 nodes, no code. Arithmetic NULL propagates, zero divisor fails atomically. if/coalesce lazy after full static validation. Date ops require unit and data_type; date_add [date,integer], date_diff [start,end], date_part [date]. round [number,integer_digits]."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "window"
+            },
+            "arguments": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "partition_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    },
+                    "order_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          },
+                          "nulls": {
+                            "enum": [
+                              "first",
+                              "last"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "column",
+                          "direction",
+                          "nulls"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1
+                    },
+                    "operation": {
+                      "const": "lag"
+                    },
+                    "value_column": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "offset": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [
+                        "offset"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "output_column": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "list_id",
+                    "partition_by",
+                    "order_by",
+                    "operation",
+                    "value_column",
+                    "config",
+                    "output_column"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "partition_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    },
+                    "order_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          },
+                          "nulls": {
+                            "enum": [
+                              "first",
+                              "last"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "column",
+                          "direction",
+                          "nulls"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1
+                    },
+                    "operation": {
+                      "const": "lead"
+                    },
+                    "value_column": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "offset": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [
+                        "offset"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "output_column": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "list_id",
+                    "partition_by",
+                    "order_by",
+                    "operation",
+                    "value_column",
+                    "config",
+                    "output_column"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "partition_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    },
+                    "order_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          },
+                          "nulls": {
+                            "enum": [
+                              "first",
+                              "last"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "column",
+                          "direction",
+                          "nulls"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1
+                    },
+                    "operation": {
+                      "const": "running_sum"
+                    },
+                    "value_column": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {},
+                      "required": [],
+                      "additionalProperties": false
+                    },
+                    "output_column": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "list_id",
+                    "partition_by",
+                    "order_by",
+                    "operation",
+                    "value_column",
+                    "config",
+                    "output_column"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "partition_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    },
+                    "order_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          },
+                          "nulls": {
+                            "enum": [
+                              "first",
+                              "last"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "column",
+                          "direction",
+                          "nulls"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1
+                    },
+                    "operation": {
+                      "const": "rolling_sum"
+                    },
+                    "value_column": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "frame": {
+                          "const": "rows"
+                        },
+                        "preceding": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "following": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "min_periods": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "frame",
+                        "preceding",
+                        "following",
+                        "min_periods"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "output_column": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "list_id",
+                    "partition_by",
+                    "order_by",
+                    "operation",
+                    "value_column",
+                    "config",
+                    "output_column"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "partition_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    },
+                    "order_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          },
+                          "nulls": {
+                            "enum": [
+                              "first",
+                              "last"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "column",
+                          "direction",
+                          "nulls"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1
+                    },
+                    "operation": {
+                      "const": "rolling_sum"
+                    },
+                    "value_column": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "frame": {
+                          "const": "time"
+                        },
+                        "time_column": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "preceding_days": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "following_days": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "min_periods": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "frame",
+                        "time_column",
+                        "preceding_days",
+                        "following_days",
+                        "min_periods"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "output_column": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "list_id",
+                    "partition_by",
+                    "order_by",
+                    "operation",
+                    "value_column",
+                    "config",
+                    "output_column"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "partition_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    },
+                    "order_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          },
+                          "nulls": {
+                            "enum": [
+                              "first",
+                              "last"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "column",
+                          "direction",
+                          "nulls"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1
+                    },
+                    "operation": {
+                      "const": "rolling_avg"
+                    },
+                    "value_column": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "frame": {
+                          "const": "rows"
+                        },
+                        "preceding": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "following": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "min_periods": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "frame",
+                        "preceding",
+                        "following",
+                        "min_periods"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "output_column": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "list_id",
+                    "partition_by",
+                    "order_by",
+                    "operation",
+                    "value_column",
+                    "config",
+                    "output_column"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "partition_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    },
+                    "order_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          },
+                          "nulls": {
+                            "enum": [
+                              "first",
+                              "last"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "column",
+                          "direction",
+                          "nulls"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1
+                    },
+                    "operation": {
+                      "const": "rolling_avg"
+                    },
+                    "value_column": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "frame": {
+                          "const": "time"
+                        },
+                        "time_column": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "preceding_days": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "following_days": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "min_periods": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "frame",
+                        "time_column",
+                        "preceding_days",
+                        "following_days",
+                        "min_periods"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "output_column": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "list_id",
+                    "partition_by",
+                    "order_by",
+                    "operation",
+                    "value_column",
+                    "config",
+                    "output_column"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "partition_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    },
+                    "order_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          },
+                          "nulls": {
+                            "enum": [
+                              "first",
+                              "last"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "column",
+                          "direction",
+                          "nulls"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1
+                    },
+                    "operation": {
+                      "const": "rank"
+                    },
+                    "value_column": {
+                      "type": "null"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {},
+                      "required": [],
+                      "additionalProperties": false
+                    },
+                    "output_column": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "list_id",
+                    "partition_by",
+                    "order_by",
+                    "operation",
+                    "value_column",
+                    "config",
+                    "output_column"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "partition_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    },
+                    "order_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          },
+                          "nulls": {
+                            "enum": [
+                              "first",
+                              "last"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "column",
+                          "direction",
+                          "nulls"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1
+                    },
+                    "operation": {
+                      "const": "dense_rank"
+                    },
+                    "value_column": {
+                      "type": "null"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {},
+                      "required": [],
+                      "additionalProperties": false
+                    },
+                    "output_column": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "list_id",
+                    "partition_by",
+                    "order_by",
+                    "operation",
+                    "value_column",
+                    "config",
+                    "output_column"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "partition_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    },
+                    "order_by": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          },
+                          "nulls": {
+                            "enum": [
+                              "first",
+                              "last"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "column",
+                          "direction",
+                          "nulls"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 1
+                    },
+                    "operation": {
+                      "const": "row_number"
+                    },
+                    "value_column": {
+                      "type": "null"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {},
+                      "required": [],
+                      "additionalProperties": false
+                    },
+                    "output_column": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "list_id",
+                    "partition_by",
+                    "order_by",
+                    "operation",
+                    "value_column",
+                    "config",
+                    "output_column"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Per partition/order calculation, preserve input output order. lag/lead positive offset refer to records. running_sum includes current. rolling rows/time inclusive, min_periods counts non-NULL values. time_column must be date. lag/lead/row_number/rows frames require unique order; add tie breaker on error. Rank ties use all sort keys. No cross-partition calculations."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "match_records"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "left_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "right_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "conditions": {
+                  "$ref": "#/$defs/join_condition"
+                },
+                "mode": {
+                  "enum": [
+                    "inner",
+                    "left",
+                    "semi",
+                    "anti"
+                  ]
+                },
+                "cardinality": {
+                  "enum": [
+                    "one_to_one",
+                    "one_to_many",
+                    "many_to_one",
+                    "many_to_many"
+                  ]
+                },
+                "projection": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "side": {
+                        "enum": [
+                          "left",
+                          "right"
+                        ]
+                      },
+                      "column": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "as": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "side",
+                      "column",
+                      "as"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "left_id",
+                "right_id",
+                "conditions",
+                "mode",
+                "cardinality",
+                "projection"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Explicit left/right conditions/projection. inner/left emit every pair; semi/anti preserve each qualifying left row once, left projection only. Declare per-record partner cardinality; violation errors. many_to_many warns of multiplication. Order left then right. EQ NULL never matches."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "group_by"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "list_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 0
+                },
+                "aggregations": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "op": {
+                            "const": "count"
+                          },
+                          "column": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "as": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "op",
+                          "column",
+                          "as"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "op": {
+                            "enum": [
+                              "sum",
+                              "count_distinct",
+                              "avg",
+                              "min",
+                              "max"
+                            ]
+                          },
+                          "column": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "as": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "op",
+                          "column",
+                          "as"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "list_id",
+                "keys",
+                "aggregations"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Group by keys (empty = global). sum/count/count_distinct/avg/min/max, unique aliases. count(null) counts rows, count(column) non-NULL, distinct excludes NULL. Other aggregates ignore NULL; empty global counts 0, others NULL. Filter separately; aggregate independent branches before joining to avoid multiplication."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "concat_lists"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "list_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "list_ids"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Append >=1 complete lists in given order retaining duplicates. Exact names/order and compatible types, no implicit coercion."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "valid"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "conditions": {
+                  "$ref": "#/$defs/scalar_condition"
+                }
+              },
+              "required": [
+                "conditions"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Logical check of scalar/literal condition, no columns. Returns stored boolean scalar, value true/false/null, TRUE/FALSE/UNKNOWN. Not schema validation."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "valid_list"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "list_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "conditions": {
+                  "$ref": "#/$defs/condition"
+                }
+              },
+              "required": [
+                "list_id",
+                "conditions"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Check each full record. FALSE if any false, otherwise UNKNOWN if any unknown, TRUE if all true, EMPTY if empty. Counts and <=3 failing/unknown samples."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "answer"
+            },
+            "arguments": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "number",
+                        "string",
+                        "boolean",
+                        "list",
+                        "table"
+                      ]
+                    },
+                    "status": {
+                      "const": "answered"
+                    },
+                    "result": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "literal": {
+                              "oneOf": [
+                                {
+                                  "type": [
+                                    "null",
+                                    "boolean",
+                                    "number",
+                                    "string",
+                                    "array"
+                                  ],
+                                  "items": {
+                                    "type": [
+                                      "null",
+                                      "boolean",
+                                      "number",
+                                      "string"
+                                    ]
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "columns": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "minItems": 1
+                                    },
+                                    "rows": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": [
+                                            "null",
+                                            "boolean",
+                                            "number",
+                                            "string"
+                                          ]
+                                        },
+                                        "minItems": 0
+                                      },
+                                      "minItems": 0
+                                    }
+                                  },
+                                  "required": [
+                                    "columns",
+                                    "rows"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "literal"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "result_id": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "result_id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "status",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "number",
+                        "string",
+                        "boolean",
+                        "list",
+                        "table"
+                      ]
+                    },
+                    "status": {
+                      "enum": [
+                        "unanswerable",
+                        "ambiguous"
+                      ]
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "status",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "description": "Finish using literal or full registry result. Enforce requested type and existing submission format/precision; explicitly round in derive. Scalar answers may reference exactly 1 row x 1 column list. String referencing a typed date maps to existing submission date type. unanswerable requires reason; ambiguous maps to submission abstain. Never answer from preview."
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/tool_action"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "execution_note": {
+          "type": "object",
+          "properties": {
+            "plan": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 0,
+              "maxItems": 4
+            },
+            "conventions": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 0,
+              "maxItems": 4
+            }
+          },
+          "required": [
+            "plan",
+            "conventions"
+          ],
+          "additionalProperties": false
+        },
+        "action": {
+          "$ref": "#/$defs/tool_action"
+        }
+      },
+      "required": [
+        "execution_note",
+        "action"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

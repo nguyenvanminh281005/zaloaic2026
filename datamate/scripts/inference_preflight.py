@@ -4,8 +4,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
+import tempfile
 from pathlib import Path
 
 
@@ -21,7 +24,7 @@ def configuration(path: Path) -> tuple[dict, Path]:
     return cfg, Path(model).expanduser().resolve()
 
 
-def check_environment() -> None:
+def check_environment(tool_mode: str = "data_agent") -> None:
     import torch
     import vllm
     import duckdb
@@ -32,7 +35,87 @@ def check_environment() -> None:
     import sqlglot
     import yaml
 
+    if tool_mode == "code_agent":
+        bwrap = shutil.which("bwrap")
+        if not bwrap:
+            raise ValueError(
+                "Secure solver.py execution requires bubblewrap (bwrap). Ask the server administrator to install it."
+            )
+        sandbox_check = subprocess.run(
+            [bwrap, "--unshare-all", "--ro-bind", "/", "/", "/bin/true"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if sandbox_check.returncode:
+            raise ValueError(
+                "bubblewrap is installed but its namespaces are unavailable: "
+                + (sandbox_check.stderr.strip() or f"exit status {sandbox_check.returncode}")
+            )
+        if not Path("/var/tmp").is_dir():
+            raise ValueError("Secure solver.py execution requires a writable /var/tmp.")
+        with tempfile.TemporaryDirectory(prefix="datamate-sandbox-check-", dir="/var/tmp") as workspace_dir:
+            workspace = Path(workspace_dir)
+            output_dir = workspace / "output"
+            output_dir.mkdir()
+            if not (Path("/home").is_dir() and Path("/root").is_dir() and Path("/run").is_dir()):
+                raise ValueError("Secure solver.py execution requires /home, /root and /run mount points.")
+            if Path("/data").exists() and not Path("/data").is_dir():
+                raise ValueError("/data exists but is not a directory; cannot mask it in the solver sandbox.")
+            if Path("/data").is_dir():
+                workspace_data = Path("/data")
+            else:
+                workspace_data = None
+            sandbox_args = [
+                bwrap,
+                "--unshare-all",
+                "--die-with-parent",
+                "--new-session",
+                "--ro-bind",
+                "/",
+                "/",
+                "--ro-bind",
+                str(workspace),
+                "/tmp",
+                "--bind",
+                str(output_dir),
+                "/tmp/output",
+            ]
+            if workspace_data is not None:
+                sandbox_args.extend(["--tmpfs", "/data", "--remount-ro", "/data"])
+            for path in ("/home", "/root", "/run", "/var/tmp"):
+                sandbox_args.extend(["--tmpfs", path, "--remount-ro", path])
+            sandbox_args.extend(
+                [
+                    "--proc",
+                    "/proc",
+                    "--dev",
+                    "/dev",
+                    "--remount-ro",
+                    "/dev",
+                    "--clearenv",
+                    "--setenv",
+                    "PATH",
+                    "/usr/bin:/bin",
+                    "/bin/sh",
+                    "-c",
+                    "touch /tmp/output/probe && if touch /tmp/probe 2>/dev/null; then exit 8; fi "
+                    "&& if [ -d /data ] && [ -n \"$(find /data -mindepth 1 -print -quit)\" ]; then exit 9; fi",
+                ]
+            )
+            sandbox_probe = subprocess.run(
+                sandbox_args,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if sandbox_probe.returncode or not (output_dir / "probe").is_file():
+                raise ValueError(
+                    "bubblewrap could not enforce the required writable-output-only sandbox: "
+                    + (sandbox_probe.stderr.strip() or f"exit status {sandbox_probe.returncode}")
+                )
     print(f"Python: {sys.executable}\nTorch: {torch.__version__}, CUDA: {torch.version.cuda}\nvLLM: {vllm.__version__}")
+    print(f"Torch path: {torch.__file__}\nvLLM path: {vllm.__file__}")
     print(
         f"CUDA_DEVICE_ORDER: {os.environ.get('CUDA_DEVICE_ORDER', '(default)')}\n"
         f"CUDA_VISIBLE_DEVICES: {os.environ.get('CUDA_VISIBLE_DEVICES', '(all)')}\n"
@@ -40,6 +123,10 @@ def check_environment() -> None:
     )
     if not torch.cuda.is_available():
         raise ValueError("No CUDA GPU visible. Check allocation, nvidia-smi and CUDA_VISIBLE_DEVICES.")
+    # Torch arithmetic alone can pass while vLLM's compiled CUDA runtime fails.
+    from vllm.platforms import current_platform
+
+    current_platform.import_kernels()
     for i in range(torch.cuda.device_count()):
         props = torch.cuda.get_device_properties(i)
         print(f"GPU {i}: {props.name}, {props.total_memory / 1024**3:.1f} GiB, capability {props.major}.{props.minor}")
@@ -47,6 +134,45 @@ def check_environment() -> None:
         value = (torch.ones(1, device=f"cuda:{i}") + 1).item()
         if value != 2:
             raise ValueError(f"CUDA computation failed on GPU {i}")
+        try:
+            x = torch.ones((2, 16), device=f"cuda:{i}", dtype=torch.float16)
+            out = torch.empty((2, 8), device=x.device, dtype=x.dtype)
+            torch.ops._C.silu_and_mul(out, x)
+            torch.cuda.synchronize(i)
+            expected = torch.nn.functional.silu(x[:, :8]) * x[:, 8:]
+            if not torch.allclose(out, expected, rtol=1e-3, atol=1e-3):
+                raise ValueError("silu_and_mul returned incorrect values")
+        except Exception as exc:
+            raise ValueError(
+                f"vLLM CUDA kernel failed on GPU {i}: {exc}. "
+                "Check nvidia-smi, the vLLM/Torch CUDA builds and LD_LIBRARY_PATH. "
+                "For the project CUDA 12.8 stack, create a separate environment: "
+                "CUDA_VISIBLE_DEVICES=2 DATAMATE_VENV=.venv-data-agent-cu128 "
+                "bash scripts/setup_data_agent_server.sh --stack cu128. "
+                "A successful torch operation alone does not verify the vLLM kernel."
+            ) from exc
+        free, total = torch.cuda.mem_get_info(i)
+        print(f"  vLLM silu_and_mul OK; free {free / 1024**3:.2f}/{total / 1024**3:.2f} GiB")
+    if tool_mode == "code_agent":
+        check_code_sandbox()
+
+
+def check_code_sandbox() -> None:
+    from src.code_sandbox import LIMITS_BOOTSTRAP, SYSCALL_FILTER, sandbox_command
+
+    # Check real namespaces/seccomp before spending time loading LLM weights.
+    with tempfile.TemporaryDirectory(prefix="dm-preflight-") as directory:
+        workspace = Path(directory)
+        (workspace / "output").mkdir()
+        try:
+            command = sandbox_command(workspace, LIMITS_BOOTSTRAP + SYSCALL_FILTER + '\nprint("SANDBOX_OK")',
+                                      5, (), 64 * 1024 * 1024)
+            checked = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError(f"Python sandbox unavailable: {exc}. Install bubblewrap/libseccomp2 and enable user namespaces.") from exc
+        if checked.returncode or "SANDBOX_OK" not in checked.stdout:
+            raise ValueError(f"Python sandbox probe failed: {checked.stderr[-2000:]}. Check bubblewrap, libseccomp2 and namespace permissions.")
+    print("Python sandbox: namespaces + seccomp OK (model not loaded)")
 
 
 def check_model(cfg: dict, model: Path) -> None:
@@ -87,17 +213,22 @@ def main() -> None:
     parser.add_argument("--ids", type=Path, default=Path("List_distinct_query.txt"))
     args = parser.parse_args()
     if args.mode == "env":
-        check_environment()
+        import yaml
+        cfg = yaml.safe_load(args.config.read_text(encoding="utf-8")) if args.config.is_file() else {}
+        check_environment((cfg or {}).get("tool_mode", "data_agent"))
         return
     cfg, model = configuration(args.config)
     if args.mode == "download":
-        from huggingface_hub import snapshot_download
+        if __package__:
+            from .model_storage import download_snapshot
+        else:
+            from model_storage import download_snapshot
 
         repo = os.environ.get("MODEL_REPO", "Qwen/Qwen2.5-Coder-14B-Instruct-AWQ")
-        snapshot_download(repo_id=repo, local_dir=str(model))
+        download_snapshot(repo_id=repo, model_dir=model)
         check_model(cfg, model)
         return
-    check_environment()
+    check_environment(cfg.get("tool_mode", "data_agent"))
     check_model(cfg, model)
     if args.mode == "check":
         print("Preflight OK. Use eval --limit 5 to test loading the model and inference.")
@@ -144,5 +275,5 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, ImportError) as exc:
+    except (ValueError, ImportError, OSError) as exc:
         raise SystemExit(f"Preflight failed: {exc}") from exc

@@ -26,18 +26,18 @@ TEACHER_MODEL="${TEACHER_MODEL:-deepseek/deepseek-v4-flash}"
 SHARDS="${SHARDS:-1}"
 API_TAG="$(basename "${TEACHER_MODEL}")"
 
-run_api() {  # run_api <data_dir> <run_dir> [extra args for generate_sft_data.py]
+run_api() {  # run_api <data_dir> <run_dir> [extra args for teacher_generate_sft.py]
     local data_dir="$1" run_dir="$2"
     shift 2
     echo "[API] teacher=${TEACHER_MODEL} data=${data_dir} run_dir=${run_dir} shards=${SHARDS}"
     if [[ "${SHARDS}" == "1" ]]; then
-        "${API_PY}" scripts/generate_sft_data.py --data-dir "${data_dir}" --run-dir "${run_dir}" \
+        "${API_PY}" scripts/teacher_generate_sft.py --data-dir "${data_dir}" --run-dir "${run_dir}" \
             --teacher-model "${TEACHER_MODEL}" "$@"
     else
         mkdir -p "${run_dir}"
         local pids=() i
         for ((i = 0; i < SHARDS; i++)); do
-            "${API_PY}" scripts/generate_sft_data.py --data-dir "${data_dir}" --run-dir "${run_dir}" \
+            "${API_PY}" scripts/teacher_generate_sft.py --data-dir "${data_dir}" --run-dir "${run_dir}" \
                 --teacher-model "${TEACHER_MODEL}" --num-shards "${SHARDS}" --shard-index "${i}" "$@" \
                 > "${run_dir}/shard${i}.log" 2>&1 &
             pids+=($!)

@@ -2,7 +2,7 @@ import pytest
 
 from src.answer import format_sql_result
 from src.ingest import ingest_business
-from src.main import _align_answer_type, _shape_issues
+from src.main import _shape_issues
 from src.plan_repair import asks_total_group_count, repair_plan
 from src.planner import AgentTurn
 from src.query_tool import Step, run_steps
@@ -24,7 +24,7 @@ def test_unsold_count_repairs_a_name_source_to_number_of_groups(tmp_path):
     )
     db = ingest_business(tmp_path)
     try:
-        turn = AgentTurn(answer_type="list", time_periods=[], steps=[
+        turn = AgentTurn(answer_type="number", time_periods=[], steps=[
             Step(id="q1", tool="query", source="ban_hang", filters=[
                 {"column": "ban_hang.ngay", "op": "between", "values": ["2026-06-25", "2026-07-01"]},
             ], group_by=["ban_hang.ten_hang"], metrics=[{"name": "n", "agg": "count"}]),
@@ -33,8 +33,6 @@ def test_unsold_count_repairs_a_name_source_to_number_of_groups(tmp_path):
                 {"column": "ban_hang.ten_hang", "op": "not_in_step", "step": "q1"},
             ], group_by=["ban_hang.ten_hang"], metrics=[{"name": "so_luong", "agg": "count"}]),
         ], answer_source=["q2.ten_hang"])
-        _align_answer_type(turn, QUESTION)
-        assert turn.answer_type == "number"
         notes = repair_plan(turn, db, fold_question(QUESTION), [])
         assert notes and turn.answer_source == ["q_dem.n"]
         assert not _shape_issues(turn, QUESTION, fold_question(QUESTION))
@@ -44,7 +42,7 @@ def test_unsold_count_repairs_a_name_source_to_number_of_groups(tmp_path):
             "id": "q", "type": "number", "answer": 1,
         }
         turn.answer_source = ["q2.so_luong"]
-        assert any("từng nhóm" in e for e in _shape_issues(turn, QUESTION, fold_question(QUESTION)))
+        assert not _shape_issues(turn, QUESTION, fold_question(QUESTION))
     finally:
         db.close()
 
@@ -55,10 +53,9 @@ def test_unsold_count_repairs_a_name_source_to_number_of_groups(tmp_path):
     "Mỗi tháng có bao nhiêu mặt hàng ế?",
     "Ngày nào có mấy mặt hàng không bán được?",
 ])
-def test_enumeration_and_breakdowns_are_not_forced_to_a_total(question):
+def test_enumeration_and_breakdowns_keep_the_model_selected_format(question):
     assert not asks_total_group_count(fold_question(question))
     turn = AgentTurn(answer_type="list", time_periods=[], steps=[])
-    _align_answer_type(turn, question)
     assert turn.answer_type == "list"
 
 
