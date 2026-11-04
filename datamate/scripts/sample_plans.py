@@ -33,6 +33,7 @@ from src.evaluator import score_single_prediction  # noqa: E402
 from src.ingest import ingest_business  # noqa: E402
 from src.llm import LocalLLMEngine  # noqa: E402
 from src.main import process_business_questions  # noqa: E402
+from src.code_agent import process_code_agent_questions  # noqa: E402
 from src.rulebook_index import RulebookIndex  # noqa: E402
 from src.rules import load_rulebook_text  # noqa: E402
 from src.schema import build_schema_profile  # noqa: E402
@@ -68,6 +69,8 @@ class SamplingEngine:
         cfgs = []
         for msgs in messages_batch:
             m = _QID_RE.search(msgs[1]["content"]) if len(msgs) > 1 else None
+            if m is None and len(msgs) > 1:
+                m = re.search(r"QUESTION_ID:\s*(\S+)", msgs[1]["content"])
             cfgs.append(self.config_for(m.group(1) if m else "?"))
         return self.base.generate_structured_batch(messages_batch, schema_cls, max_tokens=max_tokens, sampling=cfgs)
 
@@ -78,6 +81,13 @@ _COLUMN_JOIN = ("không có trong", "cần ghi rõ", "Không tìm được cột
 
 def _turn_category(turn: Dict[str, Any]) -> Optional[str]:
     """Category of one answering turn, None for a lookup-only turn."""
+    if "result" in turn and "tool" in turn:
+        result = turn['result']
+        if result.get('ok'):
+            return 'accepted' if turn['tool'] == 'submit_answer' else None
+        return 'result_shape' if turn['tool'] == 'submit_answer' else 'exec_sql' if turn['tool'] == 'execute_sql' else 'exec_other'
+    if turn.get('error') and 'errors' not in turn:
+        return 'parse_fail'
     errors = turn.get("errors") or []
     if not errors:
         return "accepted" if turn.get("formatted") else None
@@ -126,7 +136,7 @@ def analyze(out_dir: Path, refs: Dict[str, Dict[str, Any]], passes: List[str]) -
             if not lp.exists():
                 continue
             log = json.loads(lp.read_text(encoding="utf-8"))
-            cats = [c for c in (_turn_category(t) for t in log.get("turns", [])) if c]
+            cats = [c for c in (_turn_category(t) for t in (log.get("tool_calls") or log.get("turns", []))) if c]
             pred = log.get("final_answer")
             outcome, _ = score_single_prediction(pred, ref)
             first_ok = cats[:1] == ["accepted"]
@@ -270,7 +280,7 @@ def main() -> None:
     ap.add_argument("--max-retries", type=int, default=1)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--no-greedy", action="store_true", help="skip the greedy reference pass")
-    ap.add_argument("--tool-mode", default=None, help="query | atomic (default: config tool_mode)")
+    ap.add_argument("--tool-mode", choices=["code_agent"], default="code_agent", help="Current SQL/Python agent")
     ap.add_argument("--no-lora", action="store_true", help="base model only (the LoRA was trained on the query format)")
     ap.add_argument("--analyze-only", action="store_true")
     args = ap.parse_args()
@@ -314,20 +324,14 @@ def main() -> None:
                 profile = build_schema_profile(db)
                 qs = sorted(by_biz[biz], key=lambda x: x["id"])
                 for p in passes:
-                    process_business_questions(
+                    process_code_agent_questions(
                         db=db,
-                        schema_profile=profile,
-                        rulebook_text=rulebook_text,
-                        cal=cal,
                         questions=qs,
                         llm_engine=wrappers[p],
                         submission_fh=fhs[p],
                         logs_dir=args.out_dir / p / "logs",
-                        sql_timeout=float(cfg.get("sql_timeout_seconds", 10.0)),
-                        max_retries=args.max_retries,
-                        rule_index=rule_index,
-                        rulebook_mode=str(cfg.get("rulebook_mode", "full_retrieve")),
-                        tool_mode=args.tool_mode or str(cfg.get("tool_mode", "query")),
+                        data_dir=args.data_dir,
+                        config=cfg,
                     )
                     fhs[p].flush()
                 db.close()

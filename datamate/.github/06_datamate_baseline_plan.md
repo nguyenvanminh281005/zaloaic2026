@@ -14,8 +14,8 @@
 | Ràng buộc | Quy định | Hiện trạng trong code |
 |---|---|---|
 | **Offline** | Không API, không mạng (`--network none`). | Weights nằm trong `models/`, được `COPY` vào image (`Dockerfile`). Lúc suy luận chỉ dùng vLLM/Transformers cục bộ. (Các script sinh dữ liệu SFT có gọi OpenRouter, nhưng chỉ chạy lúc phát triển, không nằm trong `predict.sh`.) |
-| **Ngân sách tham số** | **≤ 15B** tổng mọi model dùng khi suy luận. | Một LLM duy nhất `Qwen2.5-Coder-14B-Instruct-AWQ` (**14.77B**) + LoRA tuỳ chọn. Bộ truy hồi là RapidFuzz + BM25 (0 tham số). `verify_model_parameter_budget` (`src/llm.py`) chặn khi `declared_params > 15_000_000_000`. |
-| **Hạn phát hành model** | Trước 2026-10-01, giấy phép mở. | Qwen2.5 (Apache-2.0). |
+| **Ngân sách tham số** | **≤ 15B** tổng mọi model dùng khi suy luận. | Một LLM duy nhất `Qwen/Qwen2.5-Coder-14B-Instruct-AWQ` (AWQ 4-bit, **14.77B**) + LoRA tuỳ chọn. Bộ truy hồi là RapidFuzz + BM25 (0 tham số). `verify_model_parameter_budget` (`src/llm.py`) chặn khi `declared_params > 15_000_000_000`. |
+| **Hạn phát hành model** | Trước 2026-10-01, giấy phép mở. | Qwen2.5-Coder-14B-Instruct-AWQ (Apache-2.0). |
 | **Phần cứng & thời gian** | Server 2 × RTX 5090 (64 GB), ≤ 6 giờ. Máy dev 1 × RTX 5060 Ti 16 GB (Blackwell `sm_120`). | `detect_hardware_profile` tự chọn profile `local_16gb` / `server_64gb` / `cpu_only` (Mục 2). Câu hỏi được nhóm theo `business_id` và sinh theo batch trong vLLM với Prefix Caching. |
 | **Tái lập** | $\lvert \text{PA}_{\text{uploaded}} - \text{PA}_{\text{re-run}} \rvert \le 0.03$. | Greedy (`temperature=0`, `top_p=1`, `seed=42`), giữ TP=1 cho AWQ ở cả hai máy, sắp xếp business/câu hỏi cố định, tie-break `ORDER BY ... , mã ASC` do compiler tự thêm. `predict.sh` đặt `PYTHONHASHSEED=42`, `CUBLAS_WORKSPACE_CONFIG=:4096:8`. |
 | **Hệ thống file** | `/data` chỉ đọc, `/result` ghi được. | DuckDB in-memory, không ghi vào `/data`. Mỗi dòng đáp án được `flush` + `fsync` ngay (`append_submission_line`), log từng câu ở `/result/logs/<id>.json`. |
@@ -28,12 +28,12 @@
 
 ```yaml
 model_path: "models/Qwen2.5-Coder-14B-Instruct-AWQ"
-lora_path: "models/datamate-qwen-lora"   # chỉ nạp nếu thư mục tồn tại
+lora_path: "models/datamate-qwen-lora"   # adapter riêng cho model này, chỉ nạp nếu thư mục tồn tại
 declared_params: 14770000000
 seed: 42
 sql_timeout_seconds: 10.0
 hardware_profile: null                    # null = tự phát hiện
-max_retries: 3                            # số lần phản hồi lỗi tối đa mỗi câu
+max_retries: 1                            # số lần phản hồi lỗi tối đa mỗi câu
 rulebook_mode: "full_retrieve"            # full | full_retrieve | retrieve
 tool_mode: "query"                        # query | atomic
 ```
@@ -44,8 +44,8 @@ Có thể ghi đè bằng biến môi trường: `DATAMATE_MODEL_PATH`, `DATAMAT
 
 | Profile | Điều kiện | TP | `gpu_memory_utilization` | `max_model_len` | `max_num_seqs` (= batch câu hỏi) | `max_num_batched_tokens` | `enforce_eager` |
 |---|---|---|---|---|---|---|---|
-| `server_64gb` | VRAM ≥ 26 GB/GPU hoặc ≥ 2 GPU | 1 (lên 2 nếu model 14B không lượng tử hoá và có ≥ 2 GPU) | 0.90 | 24576 | 64 | 8192 | False |
-| `local_16gb` | ≥ 1 GPU còn lại | 1 | 0.90 | 16384 | 8 | 4096 (14B-AWQ chiếm 9.3 GiB, 8192 làm cuBLAS hết bộ nhớ) | True |
+| `server_64gb` | VRAM ≥ 26 GB trên GPU đầu tiên | 1 | 0.90 | 24576 | 64 | 8192 | False |
+| `local_16gb` | ≥ 1 GPU còn lại | 1 | 0.90 | 16384 | 8 | 4096 | True |
 | `cpu_only` | không có GPU | 1 | — | 4096 | 1 | 4096 | — |
 
 ### Backend LLM (`LocalLLMEngine`)
@@ -333,7 +333,7 @@ datamate/
 ├── tests/                       # test_evaluator, test_temporal, test_time_resolver, test_ingest_and_sql,
 │                                # test_agent_tools, test_atomic_tools, test_atomic_guards, test_plan_repair,
 │                                # test_question_normalizer, test_rulebook_index
-└── models/                      # Qwen2.5-Coder-14B-Instruct-AWQ (+ Qwen3.5-9B), LoRA nếu có
+└── models/                      # Qwen2.5-Coder-14B AWQ, LoRA nếu có
 ```
 
 ---
@@ -344,7 +344,7 @@ datamate/
 - **Tập câu khó:** `scripts/eval_hard.py --mode llm` (cần GPU). `--mode replay --replay-logs <dir>` chạy lại raw output cũ qua code hiện tại, để đo riêng tác dụng của thay đổi code (normalizer, periods, compiler, guard, repair, formatter) mà không cần GPU.
 - **Phân tích lỗi:** `scripts/sample_plans.py` tách hai loại lỗi: lỗi do model (JSON hỏng, cột không tồn tại, join không có, bị guard chặn) và lỗi lập plan (plan chạy được, qua mọi guard, nhưng tính sai đại lượng).
 - **Log từng câu** (`/result/logs/<id>.json`): system prompt, kỳ đã giải, lookup tự động, luật rulebook được chọn, mỗi lượt (messages, raw, parsed, repairs, SQL + kết quả từng step, lỗi), đáp án cuối, trạng thái, thời gian.
-- **Vòng SFT (tuỳ chọn):** chạy train → `harvest_verified_sft.py` (hoặc `generate_sft_data.py`) → `train_sft_lora.py` → đặt LoRA vào `models/datamate-qwen-lora` (vLLM tự nạp). Prompt lúc SFT dùng định dạng `rulebook_mode: full`.
+- **Vòng SFT (tuỳ chọn):** chạy train → `harvest_verified_sft.py` (hoặc `generate_sft_data.py`) → `train_sft_lora.py` → đặt LoRA tương thích vào `models/datamate-qwen-lora` (vLLM tự nạp). Prompt lúc SFT dùng định dạng `rulebook_mode: full`.
 
 ---
 
@@ -360,7 +360,7 @@ datamate/
 
 | Vấn đề | Chi tiết | Đề xuất |
 |---|---|---|
-| Model mặc định của `download_models.py` khác config | `scripts/download_models.py` mặc định `--repo-id Qwen/Qwen3.5-9B`, `--local-dir models/Qwen3.5-9B`, nhưng `--declared-params` vẫn là 14.77B; trong khi config/README dùng `Qwen2.5-Coder-14B-Instruct-AWQ`. `models/` đang chứa cả hai. | Chốt một model. Nếu đổi sang 9B thì cập nhật `model_path`, `declared_params`, README. Chỉ copy model được dùng vào image (model thừa làm image nặng hơn, và có thể bị hiểu là cũng được dùng khi suy luận). |
+| Model mặc định download/config | Đã khôi phục Qwen2.5-Coder-14B-Instruct-AWQ. Context model 32K; profile chạy giới hạn 16K local / 24K server. | Nếu đổi model lần nữa, cập nhật đồng thời `model_path`, `MODEL_REPO`, `declared_params`, README và adapter LoRA. |
 | Image chưa pin phiên bản | `Dockerfile` dùng `vllm/vllm-openai:latest`; `requirements.txt` để torch/vllm ở dạng comment; `install_env_cu128.sh` pin `vllm==0.26.0`. | Pin tag image và phiên bản vLLM đã test, để PA khi BTC chạy lại không bị lệch. |
 | Kiểm tra số tham số chỉ dựa vào khai báo | `verify_model_parameter_budget` chỉ so `declared_params` trong config, không đọc `config.json` của model. | Đọc số tham số chính thức từ metadata của model và assert. |
 | `template_id` chỉ là nhãn | `AgentTurn.template_id` có trong schema và prompt, nhưng không có code nào rẽ nhánh theo nó. | Hoặc dùng nó để chọn guard theo loại câu, hoặc bỏ đi để tiết kiệm token. |

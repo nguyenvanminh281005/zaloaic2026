@@ -1,0 +1,17 @@
+{
+  "inspect_source": "Read authorized README/rulebook, table schemas and column descriptions, at most 3 sample records/table. Never invent business definitions.",
+  "load_list": "Load an entire authorized table into an immutable list; retain source column names/types. Use returned ID in later calls.",
+  "get_list": "Filter full list. flag 0 keeps TRUE, flag 1 keeps FALSE; both exclude UNKNOWN and report count. To retain NULL use explicit is_null.",
+  "distinct_list": "Stable deduplication, retain first full record; mode all or nonempty columns key. NULL keys compare equal.",
+  "take_records": "At most k first (flag 0) or last (flag 1) rows, preserving order. k=0 yields empty. Filter separately.",
+  "sort_of_list": "Stable sort using ordered keys, explicit asc/desc and first/last NULL placement. Equal keys preserve prior order.",
+  "adjust_list": "flag 0 drops columns; flag 1 retains nonempty columns in specified order. Unknown columns error.",
+  "derive": "column: add computed column without overwriting; scalar: scalar/literal expression only; date_range: inclusive ISO dates, day/month (month endpoints first of month). Expression <=12 levels/200 nodes, no code. Arithmetic NULL propagates, zero divisor fails atomically. if/coalesce lazy after full static validation. Date ops require unit and data_type; date_add [date,integer], date_diff [start,end], date_part [date]. round [number,integer_digits].",
+  "window": "Per partition/order calculation, preserve input output order. lag/lead positive offset refer to records. running_sum includes current. rolling rows/time inclusive, min_periods counts non-NULL values. time_column must be date. lag/lead/row_number/rows frames require unique order; add tie breaker on error. Rank ties use all sort keys. No cross-partition calculations.",
+  "match_records": "Explicit left/right conditions/projection. inner/left emit every pair; semi/anti preserve each qualifying left row once, left projection only. Declare per-record partner cardinality; violation errors. many_to_many warns of multiplication. Order left then right. EQ NULL never matches.",
+  "group_by": "Group by keys (empty = global). sum/count/count_distinct/avg/min/max, unique aliases. count(null) counts rows, count(column) non-NULL, distinct excludes NULL. Other aggregates ignore NULL; empty global counts 0, others NULL. Filter separately; aggregate independent branches before joining to avoid multiplication.",
+  "concat_lists": "Append >=1 complete lists in given order retaining duplicates. Exact names/order and compatible types, no implicit coercion.",
+  "valid": "Logical check of scalar/literal condition, no columns. Returns stored boolean scalar, value true/false/null, TRUE/FALSE/UNKNOWN. Not schema validation.",
+  "valid_list": "Check each full record. FALSE if any false, otherwise UNKNOWN if any unknown, TRUE if all true, EMPTY if empty. Counts and <=3 failing/unknown samples.",
+  "answer": "Finish using literal or full registry result. Enforce requested type and existing submission format/precision; explicitly round in derive. Scalar answers may reference exactly 1 row x 1 column list. String referencing a typed date maps to existing submission date type. unanswerable requires reason; ambiguous maps to submission abstain. Never answer from preview."
+}

@@ -1,0 +1,209 @@
+﻿1. [q_001883280e83] tháng này tổng giá trị các phiếu nhập hàng là bao nhiu
+2. [q_00195e1e4049] Thuốc có hoạt chất Natri clorid tháng này bán được tổng cộng bao nhiêu tiền?
+3. [q_002d03ebbded] Tổng doanh thu trong ngày hôm nay là bao nhiêu?
+4. [q_00558c1410ef] tỉ lệ huỷ đơn tháng 6/2025 là nhiêu %
+5. [q_006c26c65d50] thang 7/2026 co bao nhiu don co dthu tu 55.000 dong tro len
+6. [q_0088f7a0afc5] Tháng 7/2025 mặt hàng Otrivin 0,1% xịt mũi chai 10ml bán được tổng cộng bao nhiêu chai?
+7. [q_00a6e23cbacf] Trong tháng 1/2025, Mì Omachi sườn hầm nhập vào giá bình quân một thùng là bao nhiêu ạ?
+8. [q_00bb4edee433] trong tổng doanh thu tháng 7/2025, phần của thuốc kê đơn là bao nhiêu phần trăm
+9. [q_00d4d6380d03] thang 6/2025 hang nao chay nhat
+10. [q_00e9f0bed567] dthu các đơn bán qua ddieenj thoại tháng 1/2025 bằng bnhiu % tổng doanh thu tháng 1/2025
+11. [q_0139627bccae] check gium hnay cua hang co bao nhiu don
+12. [q_0174cb13db2a] tháng này cửa hàng đã chở giao bao nhiêu đợt hàng cho khách nhỉ
+13. [q_0183529f9d61] dthu 3 tháng liền nhau kết thúc ở tháng 6/2025 là bao nhiêu mỗi tháng, từ tháng cũ đến tháng mới
+14. [q_0194d8d10f17] Tính đến hết ngày 19/08/2026, có bao nhiêu khách còn nợ cửa hàng?
+15. [q_019ec94d9799] 3 mặt hàng bán chạy nhất tuần này là những mặt hàng nào?
+16. [q_01a28f2233bd] gia ban mot ly soda chanh day (m) vao ngay 01/12/2025 la bn
+17. [q_01bba93199de] Doanh thu tháng 4/2026 bao nhiêu?
+18. [q_026fa17395ed] Tính đến hết ngày 25/05/2026, khách hàng còn nợ cửa hàng tổng cộng bao nhiêu tiền?
+19. [q_0279f675859e] thang 7/2025, cac khach thuoc nhom than thiet mua tong cong bao nhiu tien hang
+20. [q_0283688e44df] Cho hỏi tuần trước riêng ca chiều bán được tổng cộng bao nhiêu tiền?
+21. [q_0285dfd1bb28] Doanh thu trung bình trên một đơn tháng 3/2025 là bao nhiêu ạ?
+22. [q_028dcfb561ea] Tháng 6/2026 khách mua từ 4 đơn trở lên chiếm bao nhiêu % số khách đã mua nhỉ?
+23. [q_02b5f208ee57] Từ ngày 16/03/2025, Fugacar 500mg hộp 1 viên tăng giá lên 23.000đ. So 7 ngày kể từ ngày 16/03/2025 với 7 ngày ngay trước đó, số viên bán ra thay đổi bao nhiêu phần trăm nhỉ?
+24. [q_02b7cc8b174d] Xem giúp tháng 2/2026 nhóm hải sản chiếm bao nhiêu % doanh thu?
+25. [q_02ed16421456] tháng 8/2025 quán bán đc bn ly size m
+26. [q_02f8f6235ddb] coi gium trong thang 5 nam 2025 cua hang ban duoc may kg thep cuon phi 6 hoa phat
+27. [q_03d662023a15] trong thang 9/2025, cua hang co may don o trang thai huy
+28. [q_040ffbb6869a] cho hoi dem so don da huy trong thang 2/2026
+29. [q_04128078842a] cửa hàng có mấy khách nhà ở đường Hai Bà Trưng
+30. [q_044a0d4c3ff0] tieenf bán má heo nướng nước mắm tháng 9/2025 là nhiêu
+31. [q_046b262bd6a7] so cùng kỳ năm trước, doanh thu thangs 5/2026 tawng/giamr mấy %
+32. [q_046b75d6192e] xem giup ngay nao trong thang 2/2025 dthu cao nhat
+33. [q_047586efd4bf] Giúp mình đếm số đợt giao hàng trong tháng 1/2026.
+34. [q_0483a8398dfe] dthu 3 tháng liền nhau kết thúc ở tháng 12/2025 là bao nhiêu mỗi tháng, từ tháng cũ đến tháng mới?
+35. [q_049799837470] trong tong doanh thu thang nay, phan cua khach nhom than thiet la may %
+36. [q_04f72e9f3a9e] tong revenue trong ngay hom nay la bao nhiu
+37. [q_04f73179d0fe] thang 10/2025 cac mat hang nhom tra sua thu duoc total bn tien
+38. [q_0504f61cae69] e bua qua cua hang ban duoc may don
+39. [q_051bb0f610e4] tháng này, dthu các ddown trả bằng cod và các đơn trả bằng tm mỗi loại bao nhiêu
+40. [q_052517924e03] Tháng 6/2025 có mấy ngày doanh thu đạt 9.800.000 đồng trở lên?
+41. [q_057830855dd5] Trung bình mỗi đơn tuần trước mang về bao nhiêu dthu?
+42. [q_058e9b27fb45] gia ban mot goi mi hao hao tom chua cay vao ngay 21/04/2026 la bnhiu ta
+43. [q_05a8b30443a1] trong so khach da mua hang thang 7/2026, bnhiu % mua tu 8 don tro len
+44. [q_05aca83bd353] Trong giai đoạn từ 20/10/2025 đến hết 26/10/2025, bao nhiêu mặt hàng bị ế nhỉ?
+45. [q_05b478fbe670] cho hỏi so số viên magne-B6 corbière hộp 5 vỉ x 10 viên bán ra trong 7 ngày kể từ ngày 29/11/2025, ngày tăng giá lên 2.200đ, vs 7 ngày ngay trước ngày đó: tăng hay giảm bao nhiu %
+46. [q_05f70ec18809] cho hỏi số đơn quý 2/2026 là nhiêu
+47. [q_06340b45abc6] thang 5/2026 dthu cac don ban tai quay duoc bao nhieu
+48. [q_065aa2aac90c] thang 2/2026 ngay nao cua hang ban dc nhiu tien nhat
+49. [q_06adbccf5be5] trong thang 4/2025, nhom tieu hoa dong gop bnhiu % doanh thu ca cua hang
+50. [q_06de33fa21cc] sp bán dc nhiều nhất tuần rồi là gì
+51. [q_0711d68fb12f] trong các tháng 11/2025, 12/2025 và 1/2026, cửa hàng có dthu cao nhất vào tháng nào
+52. [q_073aee886aef] Xem giúp khách còn nợ cửa hàng tổng cộng bao nhiêu tính đến hết ngày 20/09/2025?
+53. [q_076d6ba59076] Trong tháng 7 năm 2026, số sản phẩm xuất hiện ở từ 140 đơn hàng khác nhau trở lên là bao nhiêu?
+54. [q_076dfb541ac4] tháng 2/2025 dthu hàng hông kê đơn là bao nhiêu
+55. [q_078fecc248e5] bua qua dthu duoc bao nhieu
+56. [q_0794a9a26cef] Cuối ngày hôm nay Bánh croissant còn mấy hộp chẵn, mấy cái lẻ?
+57. [q_07ff3e6ee3c7] tháng 2/2025 cửa hàng nhập Hạt nêm Knorr 400g bình quân bn tiền một thùng
+58. [q_082e5f45ee37] Đếm số đơn bán trong ca sáng tháng 9/2025.
+59. [q_08403edda3c7] coi gium thuoc co hoat chat Vitamin C thang 8/2026 ban duoc tong cong bao nhieu tien
+60. [q_0872d9f34f31] Cho mình hỏi so với tháng trước đó, doanh thu tháng 2/2026 tăng hay giảm mấy phần trăm?
+61. [q_08c12a0fd506] Đến hết ngày 23/06/2025, số khách còn công nợ với cửa hàng là bao nhiêu?
+62. [q_0946f3145fb4] Tồn kho Bisolvon 8mg hộp 3 vỉ x 10 viên cuối ngày hôm nay là bao nhiêu viên ạ?
+63. [q_09581d4bcf0b] Từ đầu tháng này đến hết hôm nay, doanh thu hơn hay kém cùng kỳ tháng trước mấy %?
+64. [q_09ac426d8fa6] Lô Oresol 245 DHG hộp 20 gói gần hết hạn nhất có hạn dùng ngày nào?
+65. [q_0a14fc442eee] check giùm doanh thu nhóm hàng giảm đau hạ sốt tháng 12 năm 2025 là bn
+66. [q_0a6d039818f6] tính theo giá vốn, tiền hàng nằm trong kho vào cuối ngày 14/09/2026 là bao nhieeu
+67. [q_0a76d3680594] cho hỏi tính đến hết ngày 12/07/2025, 5 khách nào đang nợ nhiều nhất, mỗi người còn nợ bao nhiu
+68. [q_0a8ec3050fe7] pin panasonic aa đổi giá từ 22.000đ lên 23.000đ vào ngày 02/06/2026. 30 ngày kể từ ngày đó bán được nhìu hay ít hơn 30 ngày liền trước bao nhiêu %, tính theo vỉ hả
+69. [q_0b576981b592] tháng 2/2025 mặt hàng naof lời nhất
+70. [q_0b6552ce1b0d] Tuần rồi khách nào mua nhiều tiền nhất?
+71. [q_0bcf0fcf8740] thang 6/2025 gia nhap binh quan mot thung bia tiger lon la bao nhiu
+72. [q_0beb25b8c099] thang 5/2025 cua hang thu duoc bao nhieu tien khach tra no
+73. [q_0beba71e5fd7] Cho tôi biết doanh thu các đơn của khách nhóm sỉ tháng 8/2025.
+74. [q_0bf0638eaa4d] khach con no cua hang tong cong bao nhieu tinh den het ngay 15/05/2026
+75. [q_0bf48a939a7e] Trong tháng 5/2025, doanh thu ca chiều hơn hay kém ca sáng bao nhiêu phần trăm vậy?
+76. [q_0c3c29045c1e] Tháng 4/2026 mặt hàng Nếp cái hoa vàng bán được tổng cộng bao nhiêu kg?
+77. [q_0c8f3e07768f] e so don hang quy 4/2025 la bao nhiu vay
+78. [q_0e3a436c60d7] coi gium thang 10/2025 nhap hang het bao nhieu tien
+79. [q_0e81c97f3e09] check gium thang 11/2025 quan ban ra total may ly size m, cong tat ca cac mon
+80. [q_0ed6031586cc] tiền vốn đang nằm ở các lô còn tồn có hạn dùng từ 28/06/2026 đến hết 26/09/2026 là bnhiu vậy
+81. [q_0eef1e74b13e] Cho mình hỏi theo tồn kho ngày 25/05/2026, lô Siro ăn ngon Ích Nhi Plus chai 100ml gần hết hạn nhất có hạn dùng là ngày nào?
+82. [q_0ef3574c2b44] So với tháng liền trước, doanh thu tháng 3 năm 2026 thay đổi bao nhiêu %?
+83. [q_0f6f50127e77] Top 3 khách hàng có công nợ lớn nhất đến hết ngày 28/07/2026 và số nợ của từng người?
+84. [q_0f7a713a9a4e] Cho hỏi trong tháng 1 năm 2026, số đơn có doanh thu ≥ 580.000 đồng là bao nhiêu?
+85. [q_0fbd522a4f2f] Dịp Tết âm lịch 2026 có doanh thu hơn hay kém 17 ngày trước Tết bao nhiêu %?
+86. [q_0fc33ac2add7] Từ tháng 4/2025 qua tháng 5/2025 rồi tháng 6/2025, doanh thu có tăng liên tục không?
+87. [q_106656934f8f] thang 4/2026 cua hang da cho giao bnhiu dot hang cho khach
+88. [q_110238617caa] từ đầu tháng này đến hết bữa nay, dthu hown hay kém cungf kỳ th trước mấy %
+89. [q_113b2548595f] coi gium ton kho bio-acimin gold men vi sinh hop 30 goi cuoi ngay hom nay la bn goi
+90. [q_117dc29c5798] so bill hnay la bnhiu
+91. [q_11d14818cbfc] mat hang hot nhat thang 7 nam 2025 la mat hang nao
+92. [q_11d72b8e4f6a] Tháng 1/2026 khách Vương Hạnh Chi ghi nợ thêm bao nhiêu và trả nợ đc bao nhiêu? Ghi hai số theo thứ tự: nợ thêm, trả được.
+93. [q_1295f18bd2fe] cho toi biet doanh thu bua qua
+94. [q_12bcf28ac9f0] nhan vien Bui Dung Lan thang 1/2026 ban duoc tong cong bao nhieu tien ha
+95. [q_1367a63a409f] tinh tu ngay 1/1 den het hom nay, doanh thu nam nay la bao nhieu do
+96. [q_13db1a0a7ea9] Liệt kê 3 khách chi tiêu nhiều nhất trong tháng 6 năm 2025.
+97. [q_141b4202edf8] Tháng 2/2026 nhân viên mã NV001 bán được bao nhiêu tiền?
+98. [q_14e3b0722461] ton kho gaviscon hop 24 goi x 10ml cuoi ngay hom nay dc may hop chan va may goi le
+99. [q_14ea21a5b6a1] Cho mình hỏi doanh thu các đơn bán qua Zalo OA và doanh thu các đơn bán tại quầy tháng này lần lượt là bao nhiêu?
+100. [q_158b3b55e722] tháng 10/2025 lời gộp của cửa hàng là bao nhiêu
+101. [q_15fd61233685] ngay 25/07/2025 cua hang ban otrivin 0,1% xit mui chai 10ml voi don gia bnhiu mot chai
+102. [q_16d431fce5d6] trong so khach da mua hang thang 5/q_117dc29c57982026, bn phan tram mua tu 4 don tro len nhi
+103. [q_1837da83c4a5] khach mua nhiu tien nhat thang 1/2026 la ai
+104. [q_189cb0ae43e6] dthu hqua cua cua hang la bn z
+105. [q_18e8c7f00fce] Tính đến hết ngày 08/10/2025, tổng số tiền khách còn nợ ở các đơn đã đặt quá 15 ngày là bao nhiêu?
+106. [q_18f8cdf43ae0] nam nay, tinh tu dau nam den het bua nay, dthu cua cua hang la bao nhiu
+107. [q_197487e4b9a2] cho tôi dthu của tháng 1/2026, tháng 2/2026 vaf tháng 3/2026, ghi lần luwowtj theo thứ tự đó
+108. [q_19ea6f41a869] so so dia Dau hu chien gion ban ra trong 30 ngay ke tu ngay 01/12/2025, ngay tang gia len 51.500đ, vs 30 ngay ngay truoc ngay do: tang hay giam bao nhiu % nhi
+109. [q_1af6e691fc94] Ai là người lành nghề nhất trong số nhân viên?
+110. [q_1b0010b8da08] so bo van day gas namilux ban duoc trong thang 12/2025 la bn
+111. [q_1dffe8f178a3] Trong tháng 11/2025, tiền khách trả bớt nợ các đơn mua chịu được bao nhiêu?
+112. [q_1f99d93acad3] Giúp mình tính đến hết ngày 26/07/2025, khách còn nợ bao nhiêu ở nhóm tuổi nợ 0–7 ngày, 8–15 ngày và trên 15 ngày?
+113. [q_2033f8c99c05] ton kho nuoc muoi sinh ly natri clorid 0,9% vinh phuc chai 500ml cuoi ngay hom nay la bnhiu chai
+114. [q_2149ebc2cb68] Giai đoạn từ 05/07/2025 đến hết 11/07/2025, cửa hàng có mấy mặt hàng ế hẳn, không ai mua cái nào ạ?
+115. [q_22066f683e43] Giá trị trung bình một đơn tháng 5/2025 là bao nhiêu vậy?
+116. [q_229f2e23c3c6] lay so nhap tru so ban cua salonpas cao dan hop 24 goi x 10 mieng trong thang 1/2026 thi dc bnhiu goi
+117. [q_22a623d3df73] thang 3/2026 ban hang khong can don bac si duoc bao nhieu tien z
+118. [q_22f59bab1075] Hết hôm nay trong kho còn bao nhiêu hộp Bánh croissant nguyên và bao nhiêu cái lẻ?
+119. [q_230963509814] Nhân viên bán giỏi nhất tháng 12/2025 là ai?
+120. [q_2345a0429e0d] coi giùm trong tháng 7 năm 2025 cuwar hàng bán đươc mấy kg nếp cái hoa vàng
+121. [q_235a381439c8] tinh den het ngay 01/02/2026, cac don dat da hon 7 ngay ma khach chua tra het con no bn tien
+122. [q_238225519d3a] giai đoạn từ 25/06/2026 đến heets 01/07/2026 có tổng cộng mấy mặt hàng ees, bán ko dc món nào hả
+123. [q_252acdcf54fb] Tháng 1/2025 cửa hàng nhập nhiều tiền hàng nhất từ nhà cung cấp nào?
+124. [q_25c012ee0fce] trong thang 8/2025, tien khach tra bot no cac don mua chiu duoc bao nhiu
+125. [q_2646a315a83f] Cho mình hỏi 7 ngày gần nhất cửa hàng bán ra tổng cộng mấy m3?
+126. [q_2673cb45d798] hnay cửa hangf có nhiêu ddown
+127. [q_27e70e72d2dc] Thuốc có hoạt chất Paracetamol + Phenylephrin + Clorpheniramin tháng 4/2025 bán đc tổng cộng bao nhiêu tiền?
+128. [q_29503ba420d0] tháng 5/2026 dthu hàng hok kê đơn là bn ta
+129. [q_2a79a2115ada] hàng nào hết hạn trong 120 ngày tới, từ 28/06/2026 đến hết 26/10/2026, mà hiện vẫn còn tồn kho
+130. [q_2bad0a17ac14] Doanh thu nhóm hàng ho cảm cúm tháng 11 năm 2025 là bao nhiêu?
+131. [q_2d6cd51e8c40] tháng 7/2025 có bao nhiêu mặt hàng xuaats hiện trong its nhất 202 đơn
+132. [q_2f603f3adc11] tháng 11/2025 cuwar hangf có bn % đơn bị huỷ nhỉ
+133. [q_32f8d2aac7f9] thang 3/2026 co may mat hang dc mua o 84 don khac nhau tro len do
+134. [q_3335fb31c17c] Tháng này nhà thuốc thu được bao nhiêu tiền từ các thuốc có hoạt chất Paracetamol?
+135. [q_34dc1ecd863a] Cho mình hỏi trong tháng 2/2025, xét theo doanh thu, ngày nào bán đắt nhất?
+136. [q_353d8057e573] Trung bình mỗi đơn tháng 4/2026 mang về bao nhiêu doanh thu?
+137. [q_35835bfa23d1] Đếm số ngày trong tháng 3 năm 2026 mà doanh thu cả ngày từ 7.900.000 đồng trở lên.
+138. [q_36d4c28e5079] so vs th truoc do, dthu thang 1/2026 tang hay giam may phan tram
+139. [q_37c963b963ef] dthu các đơn trả bằng chuyển khoản tháng 9/2025 là bao nhiêu?
+140. [q_3ad4ff264376] check giùm khách hay khen nhân viên nào nhất
+141. [q_3c3a0109c0b5] Hàng nào có tổng lãi gộp cao nhất tháng 4/2025 vậy?
+142. [q_3d6b67299c1d] tháng này khách quách bình anh ghi nợ thêm bao nhiu và trả nợ đươc bao nhiêu? ghi hai số theo thứ tự: nợ thêm, trả được
+143. [q_4028a7af692a] Cộng mọi mặt hàng tính theo bình, hôm qua bán ra đc mấy bình?
+144. [q_40995ec33f88] Doanh thu 3 tháng liền nhau kết thúc ở tháng 11/2025 là bao nhiêu mỗi tháng, từ tháng cũ đến tháng mới?
+145. [q_40de33fe6cdc] Xem giúp trừ hết chi phí rồi thì tháng 1/2025 còn lãi ròng bao nhiêu?
+146. [q_4192ef63e140] check gium thang 3/2026 co bao nhieu mat hang xuat hien trong it nhat 123 don
+147. [q_42aae0334857] đếm giúp tôi số mặt hàng ế đến mức trong giai đoạn từ 11/11/2025 đến hết 17/11/2025 không bans dc lần nào
+148. [q_42f415d692be] Tháng 6/2026 khách trả nợ cho các đơn đã mua chịu tổng cộng bao nhiêu tiền?
+149. [q_4336aa159e7c] quan ban duoc bn ly size l trong thang 4/2025, cong moi mon nhi
+150. [q_446a146d3418] thang 2/2025 co may mat hang dc mua o 61 don khac nhau tro len nhi
+151. [q_451992e04c6f] Đếm giúp tôi số mặt hàng bán chậm đến mức trong giai đoạn từ 06/05/2025 đến hết 12/05/2025 không bán được lần nào.
+152. [q_4632f7122d38] ddeems soos đợt giao hàng trong tháng 3/2025
+153. [q_4b6e3922f1b0] tháng 1/2025 cửa hàng bỏ ra bnhiu tiền nhập hàng
+154. [q_4befa8de665c] tháng 3/2026 có bao nhiêu bill bị huỷ
+155. [q_4c6b7e495690] check gium thang 5/2025 ban ra bao nhiu lon keo dan ong pvc binh minh 200g
+156. [q_4cca5b4efafc] Dịp Tết 2026, mặt hàng nào bán chạy nhất ạ?
+157. [q_4d8826848736] Trong tháng 12 năm 2025, số khách mua ít nhất 3 đơn là bao nhiêu?
+158. [q_548fbb9fc9e1] het hnay, banh croissant con lai may cai trong kho ha
+159. [q_54d8fd26fb46] e so kg Nep cai hoa vang ban dc trong thang 7/2025 la bn
+160. [q_57cfd4ad4045] Từ đầu tháng này đến hết hôm nay, doanh thu thay đổi bao nhiêu % so với cùng kỳ tháng trước?
+161. [q_57ee9805cd28] tien ban bo van day gas namilux thang 4/2025 la bao nhieu
+162. [q_59ababa26d62] Đến hết ngày 11/04/2025, số tiền khách còn thiếu là bao nhiêu?
+163. [q_5a1e29a88b63] hqua doanh thu dduwowcj bao nhieeu
+164. [q_5d5a5ffd5606] tháng này xe đã giao tổng cộng mấy đợt hàng
+165. [q_5d9f6550bb9c] tháng 12/2025 top 5 hàng chạy nhất là chi
+166. [q_5f1b604c20ad] check giùm bữa qua cuwar hàng có bao nhieeu bill
+167. [q_610e9642260b] dthu hnay laf bao nhiu
+168. [q_61c8691e0eae] tinh tu dau nam den het hom nay, cua hang da co total bao nhieu order
+169. [q_63501211fe59] check giùm so số chai nước tương maggi 700ml bán ra trong 7 ngày kể từ ngày 17/02/2026, ngày tăng giá lên 31.500đ, vs 7 ngày ngay trước ngày đó: tăng hay giảm bao nhiêu % đó
+170. [q_635440e343cc] tháng 3/2025, các khách thuoocj nhóm thân thiết mua total bao nhieeu tiền hàng
+171. [q_635a91eb5125] dthu hnay là bao nhiu
+172. [q_64006dcec25e] ti trong cua nhom sua trong dthu thang 1/2026 la bnhiu %
+173. [q_64d1626a754c] het ngay 25/05/2026, so hang con trong kho dang bao nhieu tien, tinh theo gia von do
+174. [q_65c8757b42cc] xem giup trong thang 9/2025, xe cho dc bao nhiu dot hang
+175. [q_65fe3145f067] co bao nhieu mat hang van dang ban ma trong 7 ngay gan nhat ko ban ra duoc cai nao
+176. [q_66f5440df47e] Tuần trước riêng ca sáng bán được tổng cộng bao nhiêu tiền?
+177. [q_68e09809a798] Xem giúp tháng 8/2026 nhập hàng hết bao nhiêu tiền?
+178. [q_6b4754b099c6] xem giúp dthu từ đầu tháng này đến hết hnay hơn hay kém cùng kỳ tháng rồi bn % vậy
+179. [q_6b5bc4607001] dthu nhom hang dien thang 5 nam 2025 la bao nhieu
+180. [q_6cb66fd47ab6] cộng mọi mặt hàng tính theo lon, bữa qua bán ra được mấy lon
+181. [q_7366dcb457a5] Xem giúp tỉ trọng doanh thu các đơn bán qua điện thoại trong tổng doanh thu tháng 2/2025 là bao nhiêu phần trăm?
+182. [q_fe8f9e79f8b5] Trừ thuốc kê đơn ra, tháng 4/2026 các mặt hàng còn lại bán đc bao nhiêu tiền
+183. [q_fcdacd705ef0] thang 12/2025 nhom hoan thien chiem bnhiu % dthu z
+184. [q_fcafb39ec35f] Tháng 2/2025, khách đường Lê Trọng Tấn và khách đường Trần Não, bên nào mua nhiều tiền hơn nhỉ?
+185. [q_f895c5de92bd] Có bao nhiêu khách hàng ở đường Trần Não?
+186. [q_f7cbf061f59d] nhân viên nào có tay nghề cao nhất tiệm
+187. [q_f6bb21e6ebb7] xem giúp số đơn từ đầu năm tới hết bữa nay là bao nhiêu
+188. [q_f519b57113e1] check giumf dthu tết năm nay so vs tết năm trc thay đổi mấy phần trăm
+189. [q_f4c328691e9b] dthu tu dau thang nay den het hom nay tang hay giam bn % so voi cung ky thang trc
+190. [q_f448394fcfee] thang 9/2025, dthu cac don ban qua dien thoai la bao nhieu, doanh thu cac don ban qua zalo oa la bao nhieu
+191. [q_f42871042dc7] thang 9/2025 nhom banh chiem bn % dthu z
+192. [q_f2fa231f8444] Trong số khách có mua tháng 1 năm 2026, tỉ lệ khách mua ít nhất 4 đơn là bao nhiêu %?
+193. [q_f241b877efe2] Giai đoạn từ 16/03/2026 đến hết 22/03/2026, cửa hàng có mấy mặt hàng ế hẳn, không ai mua cái nào?
+194. [q_f1fad9500cbd] Trung bình mỗi đơn tuần trước mang về bao nhiêu doanh thu?
+195. [q_f19c4e273491] quý 4/2025 cuwar hàng có bn order ddos
+196. [q_f15a518beadc] thang 12/2025 ban tuong ot chinsu 250g duoc bao nhieu tien
+197. [q_ea69ed45df1c] Tháng 11/2025 khách nam mua tổng cộng bao nhiêu tiền?
+198. [q_e9930d87abdd] cho bang 5 khach con no nhieu nhat tinh den het ngay 27/03/2026, kem so tien con no
+199. [q_e9455734edd3] Xem giúp tháng 4/2026 khách ở đường Nguyễn Văn Linh mua tổng cộng bao nhiêu tiền?
+200. [q_e6c4184d2b83] cho hoi khach Ha Anh Tam thang 8/2025 no them bao nhiu, tra dc bao nhieu do
+201. [q_e51ec308d964] cho hỏi tháng 11/2025 giá nhập bình quân một lốc efticol 0,9% lốc 10 lọ x 10ml là bn
+202. [q_e4af6840f35a] Khách nhóm thân thiết đóng góp bao nhiêu % tổng doanh thu tháng 6/2026 nhỉ?
+203. [q_e0feae509b24] Tháng 6/2025 cửa hàng thu được bao nhiêu tiền khách trả nợ?
+204. [q_e12fa5131e05] dthu hqua cua cua hang la bao nhieu
+205. [q_d99a85034d64] Chênh lệch nhập trừ bán của Smecta hộp 30 gói trong tháng 4 năm 2026 là bao nhiêu gói?
+206. [q_d693d4754025] đếm soos đơn ddax huỷ trong tháng 6/2025
+207. [q_d345bddf40bc] tháng này, dthu các đơn bán tại quầy là nhiêu, doanh thu các đơn bán qua zalo oa là bao nhiêu z
+208. [q_d282b4433107] cuoi ngay hom nay Da mi bui con may xe 4m3 chan, may m3 le
+209. [q_d25f14d700e2] từ đầu tháng này đến hết bữa nay, doanh thu thay đổi bao nhiu % so vs cùng kỳ th trước

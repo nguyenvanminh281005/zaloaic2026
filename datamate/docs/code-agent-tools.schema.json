@@ -1,0 +1,491 @@
+{
+  "title": "AgentAction",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "list_tables",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/StrictArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "list_tablesAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "describe_table",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/DescribeTableArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "describe_tableAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "preview_table",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/PreviewTableArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "preview_tableAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "search_values",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/SearchValuesArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "search_valuesAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "list_documents",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/StrictArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "list_documentsAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "search_documents",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/SearchDocumentsArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "search_documentsAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "read_document",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/ReadDocumentArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "read_documentAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "execute_sql",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/ExecuteSqlArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "execute_sqlAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "read_code",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/ReadCodeArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "read_codeAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "replace_code",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/ReplaceCodeArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "replace_codeAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "run_code",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/StrictArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "run_codeAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "submit_answer",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/SubmitAnswerArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "submit_answerAction",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "inspect_result",
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "#/$defs/InspectResultArgs"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "title": "inspect_resultAction",
+      "type": "object"
+    }
+  ],
+  "$defs": {
+    "StrictArgs": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "StrictArgs",
+      "type": "object"
+    },
+    "DescribeTableArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "table_name": {
+          "title": "Table Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "table_name"
+      ],
+      "title": "DescribeTableArgs",
+      "type": "object"
+    },
+    "PreviewTableArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "table_name": {
+          "title": "Table Name",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "table_name",
+        "limit"
+      ],
+      "title": "PreviewTableArgs",
+      "type": "object"
+    },
+    "SearchValuesArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "table_name": {
+          "title": "Table Name",
+          "type": "string"
+        },
+        "column_name": {
+          "title": "Column Name",
+          "type": "string"
+        },
+        "query": {
+          "title": "Query",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "table_name",
+        "column_name",
+        "query",
+        "limit"
+      ],
+      "title": "SearchValuesArgs",
+      "type": "object"
+    },
+    "SearchDocumentsArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "title": "Query",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "query",
+        "limit"
+      ],
+      "title": "SearchDocumentsArgs",
+      "type": "object"
+    },
+    "ReadDocumentArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "title": "Document Id",
+          "type": "string"
+        },
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "minimum": 1,
+          "title": "End Line",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "document_id",
+        "start_line",
+        "end_line"
+      ],
+      "title": "ReadDocumentArgs",
+      "type": "object"
+    },
+    "ExecuteSqlArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "sql": {
+          "title": "Sql",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sql"
+      ],
+      "title": "ExecuteSqlArgs",
+      "type": "object"
+    },
+    "ReadCodeArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "minimum": 1,
+          "title": "End Line",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start_line",
+        "end_line"
+      ],
+      "title": "ReadCodeArgs",
+      "type": "object"
+    },
+    "ReplaceCodeArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "minimum": 1,
+          "title": "End Line",
+          "type": "integer"
+        },
+        "replacement": {
+          "title": "Replacement",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start_line",
+        "end_line",
+        "replacement"
+      ],
+      "title": "ReplaceCodeArgs",
+      "type": "object"
+    },
+    "SubmitAnswerArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "result_id": {
+          "title": "Result Id",
+          "type": "string"
+        },
+        "answer_type": {
+          "enum": [
+            "number",
+            "percent",
+            "string",
+            "date",
+            "boolean",
+            "list",
+            "table",
+            "unanswerable",
+            "abstain"
+          ],
+          "title": "Answer Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result_id",
+        "answer_type"
+      ],
+      "title": "SubmitAnswerArgs",
+      "type": "object"
+    },
+    "InspectResultArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "result_id": {
+          "title": "Result Id",
+          "type": "string"
+        },
+        "offset": {
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "limit": {
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "result_id",
+        "offset",
+        "limit"
+      ],
+      "title": "InspectResultArgs",
+      "type": "object"
+    }
+  }
+}

@@ -106,8 +106,8 @@ TOOLS: Dict[str, ToolSpec] = {
     "avg": _f("frame", "col", returns=SCALAR, doc="trung bình cộng col"),
     "min": _f("frame", "col", returns=SCALAR, doc="nhỏ nhất"),
     "max": _f("frame", "col", returns=SCALAR, doc="lớn nhất"),
-    "count_rows": _f("frame", returns=SCALAR, doc="số dòng (của FRAME hoặc số phần tử LIST)"),
-    "count_distinct": _f("frame", "col", returns=SCALAR, doc="số giá trị khác nhau của col (vd số đơn = count_distinct mã đơn)"),
+    "count_rows": _f("frame", returns=SCALAR, doc="đếm mọi dòng/giá trị, CÓ tính trùng; muốn đếm thực thể duy nhất dùng count_distinct theo cột mã"),
+    "count_distinct": _f("frame", "col", returns=SCALAR, doc="đếm giá trị KHÁC NHAU của col, KHÔNG tính trùng (vd số đơn = count_distinct mã đơn)"),
     "weighted_avg": _f("frame", "col", "col", returns=SCALAR, doc="bình quân col_gia_tri theo trọng số col_trong_so"),
     "first_value": _f("frame", "col", returns=SCALAR, doc="giá trị col ở dòng đầu (sau sort_desc/sort_asc)"),
     # frame -> group table [key, gia_tri]
@@ -115,8 +115,8 @@ TOOLS: Dict[str, ToolSpec] = {
     "group_avg": _f("frame", "col", "col", doc="bảng [key_col, gia_tri = trung bình value_col]"),
     "group_max": _f("frame", "col", "col", doc="bảng [key_col, gia_tri = lớn nhất value_col]"),
     "group_min": _f("frame", "col", "col", doc="bảng [key_col, gia_tri = nhỏ nhất value_col]"),
-    "group_count_rows": _f("frame", "col", doc="bảng [key_col, gia_tri = số dòng]"),
-    "group_count_distinct": _f("frame", "col", "col", doc="bảng [key_col, gia_tri = số giá trị khác nhau của value_col]"),
+    "group_count_rows": _f("frame", "col", doc="bảng [key_col, gia_tri = số dòng, có tính trùng]"),
+    "group_count_distinct": _f("frame", "col", "col", doc="bảng [key_col, gia_tri = số giá trị khác nhau của value_col, không tính trùng]"),
     "aggregate": _f(
         "frame", "group_col", "agg", "col_a", "op", "col_b", returns="frame/scalar",
         doc="tính biểu thức TỪNG DÒNG rồi tổng hợp: agg=sum|avg|min|max; op=+|-|*|/|value. "

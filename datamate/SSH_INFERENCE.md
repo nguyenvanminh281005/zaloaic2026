@@ -1,3 +1,14 @@
+# Current structured data-agent server path
+
+Use [DATA_AGENT_SERVER.md](docs/DATA_AGENT_SERVER.md) for installation and prediction
+on `209_cau_hoi.txt`. The new entrypoints are `setup_data_agent_server.sh` and
+`run_predict_209.sh`; they preserve GPU allocation, select the new 15-tool agent
+and do not require reference answers for prediction. The older instructions below
+describe legacy entrypoints and datasets.
+
+
+---
+
 # Chạy DataMate qua SSH trên Linux + GPU NVIDIA
 
 Các lệnh dưới đây chạy từ thư mục `zaloaic2026/datamate`.
@@ -15,8 +26,15 @@ bash scripts/setup_inference.sh
 ```
 
 Script tạo `.venv-inference`, cài dependency và tải
-`Qwen/Qwen2.5-Coder-14B-Instruct-AWQ` đúng đường dẫn của `configs/baseline.yaml`.
-Không cần sudo. Cần Python 3.10–3.13 có hỗ trợ venv, khuyến nghị 3.11/3.12.
+`Qwen/Qwen2.5-Coder-14B-Instruct-AWQ` vào `models/Qwen2.5-Coder-14B-Instruct-AWQ`,
+đúng đường dẫn của `configs/baseline.yaml`. Model hỗ trợ tối đa 32,768 positions;
+profile mặc định dùng context 16,384 trên GPU khoảng 16GB và 24,576 trên GPU có
+tối thiểu 26GB, để dành VRAM cho weights và KV cache.
+Script cài môi trường không cần sudo. Cần Python 3.10–3.13 có hỗ trợ venv,
+khuyến nghị 3.11/3.12. Agent chạy `solver.py` trong sandbox bubblewrap nên máy
+chủ phải có `bwrap` và cho phép tạo namespace; preflight `check` xác minh cả hai.
+Nếu thiếu hoặc namespace bị chặn, nhờ quản trị viên cài/cấu hình; inference không
+chạy code theo phương án unsandboxed.
 Nếu Python mặc định không phù hợp: `PYTHON_BIN=python3.11 bash scripts/setup_inference.sh`.
 Nếu đã chép đủ model lên server: `bash scripts/setup_inference.sh --skip-download`.
 Script dùng cách cài uv với `--torch-backend auto` theo
@@ -36,10 +54,13 @@ bash scripts/run_inference.sh list_query \
   --output-dir outputs/list_query
 ```
 
+Agent dùng DuckDB SQL tự do (read-only) và `solver.py` riêng cho từng câu hỏi.
+Code Python có giới hạn thời gian/bộ nhớ/dung lượng, chỉ ghi vào thư mục output
+riêng, và không có network namespace. Ngân sách được đặt trong `configs/baseline.yaml`.
 Kết quả: `outputs/list_query/submission.jsonl`; log từng câu:
 `outputs/list_query/logs/`; log console: `outputs/run_logs/`.
 Cuối lệnh có điểm PA so với đáp án train. Đây là inference mới bằng LLM.
-Nếu model LoRA tại `models/datamate-qwen-lora` tồn tại, code tự nạp adapter đó.
+Nếu adapter LoRA tương thích với Qwen2.5-Coder tại `models/datamate-qwen-lora` tồn tại, code tự nạp adapter đó.
 Các script tự chọn venv, chạy offline và kiểm tra model/data trước khi inference.
 Lệnh `check` chưa nạp model vào VRAM; lần inference đầu mới xác nhận đủ bộ nhớ.
 Chạy lại thì dùng thư mục output mới, ví dụ `--output-dir outputs/list_query_v2`.
@@ -99,3 +120,44 @@ PYTHONPATH=. .venv-inference/bin/python scripts/eval_hard.py \
   --train-dir ../data/datamate/train \
   --submission outputs/list_query/submission.jsonl
 ```
+
+
+## SQL/Python agent runtime
+
+The current pipeline requires `bubblewrap >= 0.8` (tmpfs `--size` support) and `libseccomp2` on Linux, with user namespaces
+available. Install those host packages with your administrator, then check the complete
+DuckDB/Python path without loading the model:
+
+```bash
+.venv-inference-cu128-clean/bin/python scripts/check_code_runtime.py
+```
+
+Run the 209-question list with the same model environment after that check passes:
+
+```bash
+env -u LD_LIBRARY_PATH -u PYTHONPATH PYTHONNOUSERSITE=1 \
+  DATAMATE_VENV="$PWD/.venv-inference-cu128-clean" \
+  CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=2 \
+  bash scripts/run_inference.sh list_query --ids List_distinct_query.txt \
+  --train-dir train/train --output-dir outputs/code_agent_209
+```
+
+Each question log includes tool calls, RPC SQL, solver version, submission provenance and
+an artifact directory containing solver.py, question metadata, results and persisted output.
+Use a new output directory to compare with the previous run. Inference preflight checks a
+real namespace/seccomp probe; passing it does not substitute for the full smoke test above.
+
+
+For hosts with bubblewrap 0.6.x, install build prerequisites, then build the pinned
+upstream release into the project-local tool directory:
+
+```bash
+sudo apt-get install build-essential pkg-config libcap-dev meson ninja-build curl xz-utils libseccomp2
+bash scripts/setup_sandbox.sh
+.tools/bubblewrap/bin/bwrap --version
+.venv-inference-cu128-clean/bin/python scripts/check_code_runtime.py
+```
+
+DataMate selects `.tools/bubblewrap/bin/bwrap` automatically; `DATAMATE_BWRAP` can
+explicitly select another executable. This installer does not reinstall the inference env.
+The source archive is verified against the SHA256 published in the upstream release.

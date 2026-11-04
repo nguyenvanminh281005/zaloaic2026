@@ -69,7 +69,8 @@ class ReplayEngine:
             p = logs_dir / f"{qid}.json"
             if p.exists():
                 log = json.loads(p.read_text(encoding="utf-8"))
-                self.raws[qid] = [t.get("raw_output") for t in log.get("turns") or []]
+                records = log.get("tool_calls") or log.get("turns") or []
+                self.raws[qid] = [t.get("raw_output") for t in records]
         self.used: Dict[str, int] = defaultdict(int)
 
     def generate_structured_batch(self, messages_batch: Sequence[Sequence[Dict[str, str]]], *_: Any, **__: Any) -> List[Optional[str]]:
@@ -78,6 +79,12 @@ class ReplayEngine:
             m = next((_QID_IN_PROMPT_RE.search(x["content"]) for x in msgs if x["role"] == "user"
                       and _QID_IN_PROMPT_RE.search(x["content"])), None)
             qid = m.group(1) if m else ""
+            if not qid:
+                for message in msgs:
+                    match = re.search(r"QUESTION_ID:\s*(q_[0-9a-f]{12})", message["content"])
+                    if match:
+                        qid = match.group(1)
+                        break
             seq = self.raws.get(qid, [])
             i = self.used[qid]
             self.used[qid] += 1

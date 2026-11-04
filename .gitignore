@@ -1,5 +1,6 @@
 /data
 *__pycache__/
+*.pyc
 *models/
 *outputs/
 .pytest_cache/
@@ -11,8 +12,16 @@
 /datamate/list_query_cu128/
 /datamate/List_distinct_query.txt
 
-# Local Python environments and test caches
+# Local Python environments, tools, logs, and test caches
 **/.venv/
+**/.venv-*/
 **/venv/
 **/env/
+**/.test-deps/
+**/.tools/
 **/.pytest_cache/
+*.nohup.log
+**/run.lock
+
+*.nohup.log
+**/run.lock
