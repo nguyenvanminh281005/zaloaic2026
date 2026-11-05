@@ -1,10 +1,18 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
+import random
 
 from src.evaluator import evaluate_predictions
 from src.main import run_pipeline
+
+
+def sample_question_ids(questions_path: Path, size: int, seed: int) -> list[str]:
+    with questions_path.open("r", encoding="utf-8") as stream:
+        ids = [json.loads(line)["id"] for line in stream if line.strip()]
+    return random.Random(seed).sample(ids, size)
 
 
 def main() -> None:
@@ -28,17 +36,32 @@ def main() -> None:
         help="Path to YAML config",
     )
     parser.add_argument("--limit", type=int, default=None, help="Optional limit on number of questions")
+    parser.add_argument("--sample", type=int, default=None, help="Score N random questions instead of the first N")
+    parser.add_argument("--seed", type=int, default=42, help="Seed for --sample: same seed, same questions")
     args = parser.parse_args()
+    if args.sample is not None and args.limit is not None:
+        parser.error("use either --limit or --sample")
+
+    question_ids = None
+    if args.sample is not None:
+        question_ids = sample_question_ids(args.train_dir / "questions.jsonl", args.sample, args.seed)
 
     sub_path = run_pipeline(
         data_dir=args.train_dir,
         result_dir=args.output_dir,
         config_path=args.config,
         limit_questions=args.limit,
+        question_ids=question_ids,
     )
 
     ref_path = args.train_dir / "answers.jsonl"
-    if args.limit is not None:
+    if question_ids is not None:
+        wanted = set(question_ids)
+        subset_ref_path = args.output_dir / "answers_subset.jsonl"
+        with ref_path.open("r", encoding="utf-8") as fin, subset_ref_path.open("w", encoding="utf-8") as fout:
+            fout.writelines(line for line in fin if line.strip() and json.loads(line)["id"] in wanted)
+        ref_path = subset_ref_path
+    elif args.limit is not None:
         subset_ref_path = args.output_dir / "answers_subset.jsonl"
         with ref_path.open("r", encoding="utf-8") as fin, subset_ref_path.open("w", encoding="utf-8") as fout:
             for idx, line in enumerate(fin):
