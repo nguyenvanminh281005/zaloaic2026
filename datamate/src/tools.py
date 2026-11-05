@@ -3,12 +3,10 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from datetime import date
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from rapidfuzz import fuzz
 
-from src.business_context import business_context_toc, read_business_context_section
 from src.ingest import BusinessDatabase, parse_clean_number
 from src.rulebook_index import RulebookIndex
 from src.schema import BusinessSchemaProfile, strip_accents
@@ -20,8 +18,6 @@ from src.standard_tools import StandardTools
 # and returns a JSON-serializable observation dict ({"ok": bool, ...}).
 
 TOOL_SPECS: Dict[str, str] = {
-    "read_business_context": "arg = chính xác một mục trong MỤC LỤC BUSINESS_CONTEXT của business hiện tại. "
-    "Đọc và trả nội dung mục đó từ README/business_context; mục cha gồm cả các mục con.",
     "check_question_capabilities": "arg = toàn bộ câu hỏi. Kiểm tra các thuộc tính bắt buộc (kênh bán, phương thức trả tiền, giới tính, địa chỉ, tay nghề) có được ghi trong schema/README không. unsupported=true là thiếu thuộc tính, không được thay bằng doanh thu/số đơn/cột khác.",
     "resolve_entity": "arg = cụm từ thực thể trong câu hỏi (tên hàng/khách/NCC/nhóm/hoạt chất/đơn vị...). "
     "Trả về giá trị CHÍNH XÁC trong DB (bảng.cột = giá trị) + MÃ khoá (ma_*) + các bảng chứa mã đó.",
@@ -37,9 +33,6 @@ TOOL_SPECS: Dict[str, str] = {
     "find_value_changes": "arg = JSON gồm table, date_column, value_column, filters=[{column,value}] và target_value (tuỳ chọn). "
     "Trả về ngày mà giá trị của một thực thể đổi so với quan sát trước đó; lọc đúng mặt hàng và đơn vị bán nếu cần bằng filters. "
     "target_value giới hạn vào các lần giá trị mới đạt giá trị đó.",
-    "find_first_value_date": "arg = JSON gồm table, date_column, value_column, start_date, end_date, filters=[{column,value}] và target_value. "
-    "Lọc theo khoảng ngày bao gồm cả hai đầu, đối tượng/đơn vị qua filters và giá trị chính xác bằng target_value; "
-    "trả ngày sớm nhất có quan sát khớp. Không yêu cầu giá trị phải vừa thay đổi.",
 }
 
 _MAX_ENTITY_MATCHES = 5
@@ -141,7 +134,6 @@ class ToolBox:
         self.rules = rules
         self.standard = StandardTools(db)
         self._tools: Dict[str, Callable[[str, str], Dict[str, Any]]] = {
-            "read_business_context": self.read_business_context,
             "resolve_entity": self.resolve_entity,
             "resolve_time": self.resolve_time,
             "distinct_values": self.distinct_values,
@@ -152,7 +144,6 @@ class ToolBox:
             "describe_table": self.describe_table,
             "rulebook": self.rulebook,
             "find_value_changes": self.find_value_changes,
-            "find_first_value_date": self.find_first_value_date,
         }
         self._join_cache: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
 
@@ -244,24 +235,6 @@ class ToolBox:
         return hits
 
     # ------------------------------------------------------------------ tools
-    def read_business_context(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
-        if not self.db.readme_text.strip():
-            return {"ok": False, "business_id": self.db.business_id, "error": "Business context trống hoặc không có README."}
-        section = read_business_context_section(self.db.readme_text, arg)
-        if section is None:
-            return {
-                "ok": False,
-                "business_id": self.db.business_id,
-                "error": f"Mục không có trong business context: {arg!r}. Chọn một mục trong mục lục.",
-                "sections": business_context_toc(self.db.readme_text),
-            }
-        return {
-            "ok": True,
-            "business_id": self.db.business_id,
-            "section": section.path,
-            "content": section.content,
-        }
-
     def resolve_entity(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
         if not arg:
             return {"ok": False, "error": "arg rỗng"}
@@ -464,117 +437,6 @@ class ToolBox:
                 for row in rows
             ],
             "truncated": count > len(rows),
-        }
-
-    def find_first_value_date(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:
-        try:
-            request = json.loads(arg)
-        except json.JSONDecodeError as exc:
-            return {"ok": False, "error": f"arg phải là JSON hợp lệ: {exc.msg}"}
-        if not isinstance(request, dict):
-            return {"ok": False, "error": "arg phải là object JSON."}
-        allowed = {"table", "date_column", "value_column", "start_date", "end_date", "filters", "target_value"}
-        unexpected = set(request) - allowed
-        if unexpected:
-            return {"ok": False, "error": f"Trường không hỗ trợ trong arg: {sorted(unexpected)}."}
-
-        table = request.get("table")
-        date_column = request.get("date_column")
-        value_column = request.get("value_column")
-        start_date = request.get("start_date")
-        end_date = request.get("end_date")
-        filters = request.get("filters")
-        target = request.get("target_value")
-        if not all(isinstance(value, str) and value for value in (table, date_column, value_column)):
-            return {"ok": False, "error": "Cần table, date_column và value_column dạng chuỗi không rỗng."}
-        if not isinstance(start_date, str) or not isinstance(end_date, str):
-            return {"ok": False, "error": "Cần start_date và end_date dạng YYYY-MM-DD."}
-        try:
-            start = date.fromisoformat(start_date)
-            end = date.fromisoformat(end_date)
-        except ValueError:
-            return {"ok": False, "error": "start_date/end_date phải là ngày hợp lệ dạng YYYY-MM-DD."}
-        if start.isoformat() != start_date or end.isoformat() != end_date:
-            return {"ok": False, "error": "start_date/end_date phải có đúng định dạng YYYY-MM-DD."}
-        if start > end:
-            return {"ok": False, "error": "start_date không được sau end_date."}
-        if target is None or isinstance(target, (dict, list, bool)):
-            return {"ok": False, "error": "target_value phải là giá trị chuỗi hoặc số."}
-        if table not in self.db.tables:
-            return {"ok": False, "error": f"Bảng không tồn tại: {table}. Bảng hợp lệ: {sorted(self.db.tables)}"}
-
-        columns = self.db.tables[table].column_types
-        for column in (date_column, value_column):
-            if column not in columns:
-                return {"ok": False, "error": f"Cột không tồn tại: {table}.{column}. Cột hợp lệ: {list(columns)}"}
-        if date_column == value_column:
-            return {"ok": False, "error": "date_column và value_column phải là hai cột khác nhau."}
-        if not isinstance(filters, list) or not filters:
-            return {"ok": False, "error": "filters phải có ít nhất một điều kiện {column, value} để xác định đối tượng."}
-
-        conditions: List[str] = []
-        params: List[Any] = []
-        for item in filters:
-            if not isinstance(item, dict) or set(item) != {"column", "value"}:
-                return {"ok": False, "error": "Mỗi filter phải có đúng hai trường column và value."}
-            column, value = item["column"], item["value"]
-            if not isinstance(column, str) or column not in columns:
-                return {"ok": False, "error": f"Cột filter không tồn tại trong {table}: {column!r}."}
-            if column in (date_column, value_column):
-                return {"ok": False, "error": "filters chỉ dùng cột nhận diện đối tượng, không dùng cột ngày/giá trị."}
-            if value is None or isinstance(value, (dict, list, bool)):
-                return {"ok": False, "error": f"Giá trị filter không hợp lệ cho cột {column}."}
-            conditions.append(
-                f"LOWER(TRIM(CAST({_q(column)} AS VARCHAR))) = LOWER(TRIM(CAST(? AS VARCHAR)))"
-            )
-            params.append(str(value))
-
-        value_type = columns[value_column].upper()
-        is_numeric = any(token in value_type for token in ("INT", "DOUBLE", "DECIMAL", "FLOAT", "NUMERIC", "REAL"))
-        if is_numeric:
-            numeric_target = parse_clean_number(target)
-            if numeric_target is None:
-                return {"ok": False, "error": f"target_value không phải số hợp lệ: {target!r}."}
-            value_condition = f"TRY_CAST({_q(value_column)} AS DOUBLE) = ?"
-            target_param: Any = float(numeric_target)
-        else:
-            value_condition = (
-                f"LOWER(TRIM(CAST({_q(value_column)} AS VARCHAR))) = "
-                "LOWER(TRIM(CAST(? AS VARCHAR)))"
-            )
-            target_param = str(target)
-
-        where = " AND ".join(conditions)
-        date_ref = _q(date_column)
-        malformed_date = self.db.conn.execute(
-            f"SELECT 1 FROM {_q(table)} WHERE {where} AND {date_ref} IS NOT NULL "
-            f"AND TRY_CAST({date_ref} AS DATE) IS NULL LIMIT 1",
-            params,
-        ).fetchone()
-        if malformed_date:
-            return {
-                "ok": False,
-                "error": f"{table}.{date_column} có ngày không đọc được; không thể xác định ngày đầu tiên.",
-            }
-
-        result = self.db.conn.execute(
-            f"SELECT MIN(TRY_CAST({date_ref} AS DATE)), COUNT(*) FROM {_q(table)} "
-            f"WHERE {where} AND TRY_CAST({date_ref} AS DATE) BETWEEN ? AND ? "
-            f"AND {value_condition}",
-            [*params, start.isoformat(), end.isoformat(), target_param],
-        ).fetchone()
-        first_date, match_count = result
-        return {
-            "ok": True,
-            "table": table,
-            "date_column": date_column,
-            "value_column": value_column,
-            "period": [start.isoformat(), end.isoformat()],
-            "filters": filters,
-            "target_value": target,
-            "found": first_date is not None,
-            "first_date": _jsonable(first_date),
-            "match_count": int(match_count),
         }
 
     def distinct_values(self, arg: str, as_of_date: str = "") -> Dict[str, Any]:

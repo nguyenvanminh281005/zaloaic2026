@@ -1,26 +1,20 @@
 # DataMate Offline Baseline Configuration
 # Automatically switches between:
-# - local_16gb (RTX 5060 Ti 16GB VRAM): TP=1, max_num_seqs=8, max_model_len=16384
-# - server_64gb (2 x RTX 5090 64GB VRAM): TP=1, max_num_seqs=64, max_model_len=24576
+# - local_16gb (RTX 5060 Ti 16GB VRAM): TP=1, max_num_seqs=8, max_model_len=8192
+# - server_64gb (2 x RTX 5090 64GB VRAM): TP=1 (for AWQ parity) or TP=2, max_num_seqs=64, max_model_len=16384
 
 model_path: "models/Qwen2.5-Coder-14B-Instruct-AWQ"
-# Adapter trained for this Qwen2.5-Coder base; loaded only when present.
+# If models/datamate-qwen-lora exists (after running scripts/run_sft_lora.sh), vLLM loads it automatically!
 lora_path: "models/datamate-qwen-lora"
 declared_params: 14770000000
 seed: 42
 # Optional override: "local_16gb" | "server_64gb" | null (auto-detect via torch.cuda)
 hardware_profile: null
-# Structured data tools are the default. code_agent is a legacy opt-in.
-tool_mode: data_agent
-# Reuse source schema/README/rulebook already loaded by the backend.
-agent_preload_source_context: true
-# Optional per-source IANA timezone, required for timestamp calendar operations.
-source_timezones: {}
-# Agent runtime budgets.
-agent_max_calls: 40
-agent_max_output_tokens: 4096
-agent_timeout_seconds: 600
-sql_timeout_seconds: 12
-code_timeout_seconds: 30
-answer_judge_enabled: true
-answer_judge_max_calls: 3
+# Max error-feedback retries per question when a tool call fails (execution error / empty / invalid)
+max_retries: 3
+# Rulebook in the prompt: "full" (whole rulebook in system prompt, the SFT format) |
+# "full_retrieve" (full + the rules retrieved for each question in its user prompt) |
+# "retrieve" (system prompt = core + shop-industry rules only; question rules in the user prompt)
+rulebook_mode: "retrieve"
+# Agent tools: "query" (one compiled query per step, auto-join) | "atomic" (one simple operation per step, no join)
+tool_mode: "query"

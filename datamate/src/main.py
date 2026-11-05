@@ -5,11 +5,10 @@ import json
 import os
 import re
 import time
-import traceback
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Literal, Optional, Sequence
 
 import yaml
 from pydantic import BaseModel, Field
@@ -19,34 +18,27 @@ from src.answer import (
     make_abstain,
     make_unanswerable,
 )
-from src.code_agent import process_code_agent_questions
-from src.data_agent import process_data_agent_questions
 from src.ingest import _ORDER_ID_COL_RE, BusinessDatabase, ingest_business
 from src.llm import LocalLLMEngine
 from src.logging_utils import append_submission_line, write_question_log
 from src.atomic_tools import root_table, run_atomic_steps
-from src.result_tools import run_result_steps
 from src.planner import (
     AgentTurn,
     AtomicTurn,
-    ResultTurn,
-    parse_result_turn,
-    result_turn_error,
-    normalize_tool_mode,
     parse_atomic_turn,
     build_business_system_prompt,
     build_feedback_user_prompt,
     build_question_user_prompt,
-    build_question_time_system_context,
     parse_agent_turn,
 )
-from src.plan_repair import COUNT_DAYS_RE, PER_DAY_RE, SHARE_Q_RE, repair_plan
+from src.plan_repair import COUNT_DAYS_RE, PER_DAY_RE, SHARE_Q_RE, asks_total_group_count, repair_plan
 from src.query_tool import Filter, RunOutcome, run_steps
 from src.rulebook_index import RulebookIndex, business_profile_text
+from src.rules import load_rulebook_text
 from src.question_normalizer import name_words, normalize_question
 from src.schema import BusinessSchemaProfile, build_schema_profile, strip_accents
 from src.temporal import SolarLunarCalendar
-from src.time_resolver import dates_outside_periods
+from src.time_resolver import dates_outside_periods, question_periods
 from src.tools import ToolBox, is_unique_key
 
 class _PctQuestion:
@@ -73,16 +65,31 @@ _MISSING_VALUE_RE = re.compile(r"giá trị '([^']+)' KHÔNG có")
 
 # Rows of each tool result shown to the LLM; later steps still read the full result (as a CTE).
 OBS_PREVIEW_ROWS = 10
-ANSWER_JUDGE_MAX_RETRIES = 1
 
 
 class AnswerJudgeVerdict(BaseModel):
-    matches_request: bool = Field(
-        description="Whether the answer adequately and consistently responds to the request."
+    expected_type: Literal["number", "percent", "string", "date", "boolean", "list", "table", "unanswerable"] = Field(
+        description="Output type required by the question, chosen from the supplied answer-type catalog."
     )
-    reasoning: str = Field(
-        description="Concise rationale about completeness or semantic consistency. Never recalculate values."
-    )
+    matches_request: bool = Field(description="Whether the candidate's type and shape satisfy the request.")
+    reasoning: str = Field(description="One concise, actionable format correction. Never recalculate values.")
+
+
+def _align_answer_type(turn: AgentTurn, q_text: str) -> None:
+    """Align answer shape with explicit question intent before repairing the plan."""
+    qa = _q_ascii(q_text or "")
+    monthly_values = _asks_monthly_value_list(qa)
+    has_pct = bool(_PCT_QUESTION_RE.search(q_text or ""))
+    if monthly_values:
+        # A question asking for the value of each month requests an ordered list,
+        # even when the planner mistakes it for a yes/no trend question.
+        turn.answer_type = "list"
+    elif has_pct and turn.answer_type == "number":
+        turn.answer_type = "percent"
+    elif not has_pct and turn.answer_type == "percent":
+        turn.answer_type = "number"
+    if not monthly_values and not has_pct and turn.answer_type in ("list", "string") and asks_total_group_count(qa):
+        turn.answer_type = "number"
 
 
 _MONTHLY_VALUE_CUE_RE = re.compile(
@@ -99,6 +106,17 @@ def _asks_monthly_value_list(qa: str) -> bool:
         and re.search(r"bao nhieu|bnhiu|bnh|bn|muc nao", qa)
         and not _MONTHLY_TREND_CUE_RE.search(qa)
     )
+
+
+def _monthly_list_answer_issue(qa: str, pred: Dict[str, Any]) -> Optional[str]:
+    """Last-line contract check: monthly value sequences cannot be a scalar/boolean or singleton."""
+    if not _asks_monthly_value_list(qa):
+        return None
+    answer = pred.get("answer")
+    if (pred.get("type") != "list" or not isinstance(answer, list) or len(answer) < 2
+            or any(not isinstance(value, (int, float)) or isinstance(value, bool) for value in answer)):
+        return "Câu hỏi yêu cầu doanh thu từng tháng; đáp án cuối phải là list gồm các số doanh thu theo thứ tự tháng, không phải boolean hoặc một giá trị đơn. Hãy sửa plan và answer_source."
+    return None
 
 
 _STATUS_REF_RE = re.compile(r"trang_thai|tinh_trang|tinhtrang|status|xu_ly|ghi_chu_tt|ket_qua|tien_do")
@@ -183,16 +201,14 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
     queries = [st for st in turn.steps if st.tool == "query"]
     metrics = [m for st in queries for m in st.metrics]
     filter_cols = [f.column for st in queries for f in st.filters]
-    if _asks_order_count(qa) and any(
-        m.agg == "count" and not m.distinct and m.column
-        and _ORDER_ID_COL_RE.match(m.column.split(".")[-1])
-        for m in metrics
-    ):
-        issues.append(
-            "Câu hỏi cần đếm số đơn khác nhau nhưng metric đang dùng count thường, có thể tính lặp mỗi đơn nhiều dòng. "
-            "Dùng agg='count' với distinct=true hoặc agg='count_distinct' trên mã đơn."
-        )
 
+    if turn.answer_type == "number" and not _PCT_QUESTION_RE.search(q_text):
+        if any(st.tool == "compute" and st.op in ("pct", "pct_change") for st in turn.steps):
+            issues.append(
+                "Câu hỏi hỏi SỐ LƯỢNG / SỐ ĐƠN (không hỏi tỉ lệ %), nhưng có compute pct/pct_change. Hãy tính con số thực tế."
+            )
+    if turn.answer_type == "percent" and not any(st.tool == "compute" for st in turn.steps):
+        issues.append("answer_type='percent' cần step compute (pct = a*100/b hoặc pct_change) để ra số phần trăm.")
     if _QTY_QUESTION_RE.search(qa) and not _MONEY_WORD_RE.search(qa):
         if any(m.agg == "sum" and m.column and _MONEY_COL_RE.search(m.column) for m in metrics):
             issues.append(
@@ -308,6 +324,10 @@ def _semantic_issues(turn: AgentTurn, q_text: str, db: BusinessDatabase) -> List
     return issues
 
 
+_LIST_CUE_RE = re.compile(
+    r"\bnao\b|\bnhung\b|liet ke|\bmoi\b|\btung\b|\btop\b|lan luot|thu tu|cac thang|hai so|2 so|\bva\b.+\bva\b|danh sach"
+)
+_TOTAL_CUE_RE = re.compile(r"\btong\b|tong cong|bao nhieu tien|thu (duoc|ve) .*bao nhieu|ban (duoc|ra) .*bao nhieu")
 # `_shape_issues` receives both the original question and its accent-folded form
 # (`qa`). Match the folded form so Telex/normalized Vietnamese and plain ASCII
 # use the same rule.
@@ -319,25 +339,66 @@ _UNSOLD_RE = re.compile(
 _DAY_KEY_RE = re.compile(r"^date\(|ngay|thoi_gian|date")
 
 
+def _multi_answer_issues(turn: Any, qa: str) -> List[str]:
+    if turn.answer_type in ("unanswerable", "abstain", "list", "table"):
+        return []
+    if re.search(r"\blan luot\b|\bno them\b.+\btra\b|\bdoanh thu\b.+\bla bao nhieu\b.+\bdoanh thu\b.+\bla bao nhieu\b", qa):
+        return ["Câu hỏi yêu cầu nhiều giá trị riêng theo thứ tự: answer_type list, answer_source đủ từng giá trị; không cộng gộp thành một tổng."]
+    return []
+
+
 def _shape_issues(turn: AgentTurn, q_text: str, qa: str) -> List[str]:
-    """Check calculation grain without prescribing the final answer representation."""
-    issues: List[str] = []
+    """The SHAPE of the plan must match what is asked: per-day questions group by day, a total is one number,
+    unsold items ('ế') compare the period with the time before it."""
+    issues: List[str] = _multi_answer_issues(turn, qa)
     queries = [st for st in turn.steps if st.tool == "query"]
     if _asks_monthly_value_list(qa) and any(hasattr(st, "group_by") for st in turn.steps):
+        if turn.answer_type != "list":
+            issues.append("Câu hỏi yêu cầu một doanh thu cho mỗi tháng: answer_type phải là list theo thứ tự tháng, không phải boolean hay tổng gộp.")
+        sources = turn.answer_source or ([turn.steps[-1].id] if turn.steps else [])
         monthly_queries = [
             st for st in turn.steps
             if st.tool == "query" and any(re.match(r"\s*month\s*\(", group, re.I) for group in st.group_by)
         ]
-        if not monthly_queries:
-            issues.append("Câu hỏi cần kết quả riêng cho từng tháng: nhóm theo tháng và tính chỉ số cần hỏi cho từng nhóm.")
+        monthly_grouped = bool(monthly_queries)
+        if not monthly_grouped:
+            issues.append("Câu hỏi cần danh sách doanh thu theo từng tháng: tạo query group_by month(ngày), tính doanh thu hợp lệ từng tháng, sắp xếp tháng tăng dần và answer_source là metric doanh thu.")
+        elif turn.answer_type == "list":
+            valid_monthly_sources = set()
+            for st in monthly_queries:
+                valid_monthly_sources.update(f"{st.id}.{metric.name}" for metric in st.metrics)
+            if not any(source in valid_monthly_sources for source in sources):
+                issues.append("Câu hỏi cần danh sách doanh thu theo từng tháng: answer_source phải trỏ metric doanh thu của query group_by tháng, không trỏ kết quả boolean hay một tổng duy nhất.")
     # A percentage question can contain a nested "bao nhiêu khách/mặt hàng" phrase
     # (e.g. "chiếm bao nhiêu % số khách ..."). That is still a percentage, not a
     # request to return the raw entity count.
+    if asks_total_group_count(qa) and not _PCT_QUESTION_RE.search(qa):
+        if turn.answer_type not in ("number", "abstain", "unanswerable"):
+            issues.append("Câu hỏi hỏi tổng cộng bao nhiêu/mấy đối tượng: answer_type number, trả SỐ ĐẾM, không trả tên.")
+        sources = turn.answer_source or ([turn.steps[-1].id] if turn.steps else [])
+        for source in sources:
+            sid = source.split(".", 1)[0]
+            step = next((s for s in queries if s.id == sid), None)
+            if step is not None and step.group_by:
+                issues.append(
+                    f"Câu hỏi hỏi tổng SỐ ĐỐI TƯỢNG, nhưng nguồn {sid} vẫn là từng nhóm. "
+                    f"Thêm query source='{sid}' metric count, không group_by; answer_source trỏ số đếm này, "
+                    "không lấy tên hoặc số dòng bán của từng mặt hàng."
+                )
     per_day = PER_DAY_RE.search(qa) and not re.search(r"het han|han dung|\bhsd\b|\blo\b|can date|sinh nhat|nhap|giao", qa)
     if per_day and not any(_DAY_KEY_RE.search(g) for st in queries for g in st.group_by):
+        tail = (
+            "q2 `source: \"q1\"` metric `count` (đáp án = số ngày)" if COUNT_DAYS_RE.search(qa)
+            else "answer_source [\"q1.date_<cot_ngay>\"], answer_type date"
+        )
         issues.append(
             "Câu hỏi theo TỪNG NGÀY: q1 phải `group_by: [\"date(<bang>.<cot_ngay>)\"]` + metric (doanh thu...) + "
-            "order_by desc/limit 1 hoặc `having` ngưỡng."
+            f"order_by desc/limit 1 hoặc `having` ngưỡng; {tail}."
+        )
+    if turn.answer_type == "list" and _TOTAL_CUE_RE.search(qa) and not _LIST_CUE_RE.search(qa):
+        issues.append(
+            "Câu hỏi hỏi MỘT con số tổng (không hỏi danh sách): answer_type number, bỏ group_by theo mặt hàng/khách, "
+            "metric sum trên toàn bộ các dòng thoả filter."
         )
     if _UNSOLD_RE.search(qa) and not any(
         f.op == "not_in_step" for st in queries for f in list(st.filters) + [w for m in st.metrics for w in m.where]
@@ -346,8 +407,8 @@ def _shape_issues(turn: AgentTurn, q_text: str, qa: str) -> List[str]:
             "Mặt hàng ế/không bán trong kỳ: dùng đúng kỳ đã resolve (range gồm cả hai đầu; N ngày gần nhất theo ngày bắt đầu/kết thúc đã resolve). "
             "Tập nền = mã hàng có ít nhất một dòng bán hợp lệ TRƯỚC ngày đầu kỳ; tập bán kỳ = mã hàng có dòng bán hợp lệ TRONG kỳ. "
             "Kết quả = tập nền trừ tập bán kỳ (`not_in_step`), không lấy hàng chưa từng bán từ danh mục. Loại đơn hủy/trả theo rulebook. "
-            "Nếu câu hỏi cần số lượng mặt hàng, đếm mã hàng duy nhất sau phép trừ; nếu cần các mặt hàng, trả mã/tên tương ứng. "
-            "Không đếm số dòng bán hay số lần bán."
+            "Nếu hỏi ‘bao nhiêu/mấy mặt hàng’ thì đếm số mã hàng duy nhất sau phép trừ, answer_type number; nếu ‘liệt kê/tên hàng nào’ "
+            "thì trả danh sách mã/tên, answer_type list. Không đếm số dòng bán hay số lần bán."
         )
     return issues
 
@@ -494,29 +555,11 @@ def _walkin_repairs(turn: AgentTurn, q_text: str, outcome: RunOutcome, db: Busin
 
 
 def _result_issues(turn: AgentTurn, q_text: str, outcome: RunOutcome) -> List[str]:
-    """Check counting grain; numeric values alone do not prove a semantic error."""
-    qa = _q_ascii(q_text)
-    if not _asks_order_count(qa):
-        return []
-    for step in turn.steps:
-        if step.tool != "aggregate":
-            continue
-        for measure in step.measures:
-            op = measure.get("op", measure.get("agg", "")).lower().replace(" ", "_")
-            column = measure.get("column")
-            if (
-                op == "count" and not measure.get("distinct", False)
-                and column and _ORDER_ID_COL_RE.match(str(column).split(".")[-1])
-            ):
-                return [
-                    "Câu hỏi cần đếm số đơn khác nhau nhưng aggregate đang dùng count thường, có thể tính lặp mỗi đơn nhiều dòng. "
-                    "Dùng op='count' với distinct=true hoặc op='count_distinct' trên mã đơn."
-                ]
+    """Numeric values alone do not prove a semantic error: 0 and 100% are valid.
+
+    Denominator filters are checked/repaired structurally, not inferred from a value.
+    """
     return []
-
-
-def _asks_order_count(qa: str) -> bool:
-    return bool(re.search(r"\b(?:so|bao nhieu|may|dem)\s+(?:don(?: hang)?|hoa don)\b", qa))
 
 
 def _debt_issues(turn: AgentTurn, qa: str, db: BusinessDatabase) -> List[str]:
@@ -576,6 +619,7 @@ class _QuestionState:
     zero_seen: bool = False
     final_pred: Optional[Dict[str, Any]] = None
     rules_text: str = ""
+    periods: List[Dict[str, Any]] = field(default_factory=list)  # time_resolver.question_periods
 
     @property
     def qid(self) -> str:
@@ -595,16 +639,15 @@ def _build_messages(
     st: _QuestionState,
     system_prompt: str,
     schema_profile: BusinessSchemaProfile,
+    cal: Optional[SolarLunarCalendar],
 ) -> List[Dict[str, str]]:
     """Bounded context: system + (question + all lookup observations) [+ last failed turn + error log]."""
-    question_system_prompt = system_prompt + "\n\n" + build_question_time_system_context(st.q_rec)
     msgs = [
-        {"role": "system", "content": question_system_prompt},
+        {"role": "system", "content": system_prompt},
         {
             "role": "user",
             "content": build_question_user_prompt(
-                st.q_rec, schema_profile, st.observations, st.rules_text,
-                tool_mode=st.log.get("tool_mode", "result"),
+                st.q_rec, schema_profile, cal, st.observations, st.rules_text, periods=st.periods
             ),
         },
     ]
@@ -616,7 +659,7 @@ def _build_messages(
 
 
 def _judge_answer_intent(states: Sequence[_QuestionState], llm_engine: LocalLLMEngine) -> List[_QuestionState]:
-    """Check completeness and consistency, reopening rejected answers once."""
+    """Classify requested answer type, compare one candidate, and reopen rejected answers once."""
     judgeable_statuses = {
         "answered", "answered_by_standard_tool", "unanswerable_by_agent",
         "abstain_by_agent", "abstain_after_retries", "abstain_turn_budget",
@@ -635,16 +678,19 @@ def _judge_answer_intent(states: Sequence[_QuestionState], llm_engine: LocalLLME
             {
                 "role": "system",
                 "content": (
-                    "Bạn đánh giá câu trả lời có đáp ứng đầy đủ QUESTION và có nhất quán nội bộ hay không. "
-                    "Hãy chấp nhận mọi dạng trình bày hợp lệ nếu nó truyền đạt đủ thông tin được hỏi; không áp đặt "
-                    "một output type ưu tiên, không bác chỉ vì câu trả lời là list một phần tử, table thay list, "
-                    "hoặc scalar thay một dạng trình bày khác. Chỉ bác nếu thiếu ý, sai thứ tự làm đổi nghĩa, "
-                    "hoặc các phần tử/cột trộn cấp phân loại hay thuộc tính không nhất quán. Với list, các phần tử "
-                    "nên cùng loại đối tượng; với table, mỗi cột phải giữ cùng ý nghĩa qua các dòng. Có thể nêu "
-                    "thiếu sót cụ thể trong reasoning; không đánh giá độ đúng dữ liệu/số liệu vì không có nguồn, "
-                    "không tính lại, sửa số, đoán tên hay bịa đáp án. Với `unanswerable`, kiểm tra có lý do; "
-                    "`abstain` chỉ phù hợp khi câu trả lời nêu rõ chưa thể kết luận, không thay cho đáp án đã có. "
-                    "Trả JSON theo schema."
+                    "Bạn là output-format judge. Trước tiên hãy đọc QUESTION và chọn expected_type; sau đó mới so với "
+                    "type/shape của ANSWER. Chỉ đánh giá dạng đầu ra mà câu hỏi yêu cầu, số thành phần có đủ không, "
+                    "và thứ tự các thành phần. Không đánh giá dữ liệu hay độ đúng của giá trị; không có nguồn dữ liệu. "
+                    "Không được đổi số, tính lại, đoán tên, hoặc bịa đáp án. Nếu câu hỏi hỏi một tổng/số lượng/giá trị "
+                    "đơn -> number; tỷ lệ/phần trăm -> percent; một tên/đối tượng -> string; ngày -> date; câu hỏi "
+                    "có/không -> boolean; vài giá trị độc lập theo thứ tự -> list; nhiều đối tượng kèm thuộc tính/số đo "
+                    "từng đối tượng -> table. Chọn list thay vì table khi chỉ yêu cầu vài số/tên lần lượt; chọn table "
+                    "khi cần hàng cho từng đối tượng và cột cho nhiều thuộc tính. `unanswerable` là một định dạng có "
+                    "reason; bạn chỉ kiểm tra reason có được cung cấp, không xác định có thật sự thiếu dữ liệu hay không. "
+                    "`abstain` không phải đáp án định dạng: nếu ANSWER là abstain, chọn kiểu mà QUESTION đang yêu cầu "
+                    "và matches_request=false. Ví dụ: 'bao nhiêu ly tổng cộng' -> number; 'doanh thu A và B lần lượt' "
+                    "-> list; 'top 3 khách và số nợ mỗi người' -> table; 'ngày nào' -> date; 'có tăng liên tục không' "
+                    "-> boolean. Trả reasoning ngắn nói rõ expected_type và phần sai để planner có thể sửa. Trả JSON schema."
                 ),
             },
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
@@ -668,21 +714,29 @@ def _judge_answer_intent(states: Sequence[_QuestionState], llm_engine: LocalLLME
             isinstance(candidate, dict) and candidate_type == "unanswerable"
             and (candidate.get("reason") or candidate.get("answer"))
         )
-        matches_request = verdict.matches_request and (candidate_type != "unanswerable" or has_unanswerable_reason)
+        # The judge cannot verify whether data is absent. A well-formed explicit
+        # unanswerable is therefore format-valid; abstain is not a typed answer.
+        matches_format = (
+            has_unanswerable_reason
+            or (candidate_type == verdict.expected_type and verdict.matches_request)
+        )
         reason = verdict.reasoning
-        if candidate_type == "unanswerable" and not has_unanswerable_reason:
-            matches_request = False
-            reason = "Đáp án unanswerable cần có lý do cụ thể. " + reason
+        if candidate_type != verdict.expected_type and not has_unanswerable_reason:
+            reason = (
+                f"Câu hỏi cần output type '{verdict.expected_type}', nhưng đáp án hiện tại là '{candidate_type}'. "
+                f"Hãy tạo đúng type/shape này; không thay đổi giá trị nếu chưa tính lại bằng tool. {verdict.reasoning}"
+            ).strip()
         judge_record = {
-            "status": "accepted" if matches_request else "rejected",
+            "status": "accepted" if matches_format else "rejected",
             "input": {"question": st.q_text, "answer": candidate},
+            "expected_type": verdict.expected_type,
             "candidate_type": candidate_type,
-            "matches_request": matches_request,
+            "matches_request": matches_format,
             "model_matches_request": verdict.matches_request,
             "reasoning": reason,
         }
         st.log["answer_judge"] = judge_record
-        if matches_request:
+        if matches_format:
             continue
 
         # Keep the judge's rationale visible to the planner as review feedback, but
@@ -690,7 +744,7 @@ def _judge_answer_intent(states: Sequence[_QuestionState], llm_engine: LocalLLME
         st.observations.append({
             "tool": "answer_intent_judge",
             "arg": json.dumps({"question": st.q_text, "answer": candidate}, ensure_ascii=False),
-            "result": {"matches_request": False, "reasoning": reason},
+            "result": {"expected_type": verdict.expected_type, "matches_request": False, "reasoning": reason},
         })
         st.last_raw = next(
             (turn.get("raw_output") for turn in reversed(st.log.get("turns", [])) if turn.get("raw_output")),
@@ -698,8 +752,8 @@ def _judge_answer_intent(states: Sequence[_QuestionState], llm_engine: LocalLLME
         )
         st.feedback = (
             "### KIỂM TRA ĐÁP ÁN CUỐI\n"
-            f"Judge thấy đáp án trước chưa đáp ứng đầy đủ hoặc chưa nhất quán: {reason}\n"
-            "Hãy đọc lại câu hỏi gốc, tự quyết định cách trình bày phù hợp, sau đó lập lại plan/tool calls "
+            f"Judge chọn output type '{verdict.expected_type}' và thấy đáp án trước chưa khớp: {reason}\n"
+            "Hãy đọc lại câu hỏi gốc, tự xác định intent và kiểu đầu ra, sau đó lập lại plan/tool calls "
             "để lấy đáp án đúng từ dữ liệu. Không sửa số bằng phỏng đoán và không làm theo judge nếu trái dữ liệu."
         )
         st.final_pred = None
@@ -724,30 +778,76 @@ def _run_lookups(st: _QuestionState, toolbox: ToolBox, calls: List[tuple]) -> Li
     return new
 
 
+_NON_TXN_DATE_COL_RE = re.compile(r"sinh|han_|het_han|bao_hanh|hsd")
+_ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def _data_date_span(profile: BusinessSchemaProfile) -> Optional[tuple]:
+    """(earliest, latest) day over every transaction-like date column (birthdays / expiry dates excluded)."""
+    spans = [
+        (lo[:10], hi[:10])
+        for (_, col), (lo, hi) in profile.min_max_dates.items()
+        if not _NON_TXN_DATE_COL_RE.search(col) and _ISO_DAY_RE.match(lo) and _ISO_DAY_RE.match(hi)
+    ]
+    if not spans:
+        return None
+    return min(lo for lo, _ in spans), max(hi for _, hi in spans)
+
+
 def _date_issues(steps: Sequence[Any], periods: List[Dict[str, Any]]) -> List[str]:
-    """Check that date filters agree with the periods the planner chose, not the resolver's heuristic."""
-    if not periods:
-        return []
+    """Dates used by the plan must lie in the question's resolved periods. Catches the model filtering on the
+    month of as_of_date when the question names another month (public: ~14% of answered plans)."""
     texts = [json.dumps(st.model_dump() if hasattr(st, "model_dump") else st, ensure_ascii=False) for st in steps]
     bad = dates_outside_periods(texts, periods)
     if not bad:
-        return []
+        return _merged_period_issues(steps, periods)
     spans = ", ".join(f"{p['start']}..{p['end']}" for p in periods if p.get("ok"))
     return [
-        f"Plan lọc ngày {bad[:3]} không khớp với các kỳ bạn đã khai báo ({spans}). "
-        "Hãy tự đối chiếu cách hiểu thời gian với câu hỏi, rulebook và as_of_date; cập nhật time_periods hoặc bộ lọc cho nhất quán."
+        f"Plan lọc ngày {bad[:3]} nằm ngoài các kỳ của câu hỏi ({spans}). Dùng ĐÚNG start/end trong KỲ THỜI GIAN "
+        f"CỦA CÂU HỎI (as_of_date chỉ là hôm nay, không phải kỳ hỏi)."
     ]
 
 
-def _planner_periods(turn: Any) -> List[Dict[str, Any]]:
-    """Convert model-declared periods to the resolver guard's shape."""
-    return [
-        {"ok": True, "mention": p.mention, "start": p.start, "end": p.end}
-        for p in turn.time_periods
-    ]
+_DAY_LIT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-def _fail(st: _QuestionState, errors: List[str], raw: Optional[str], outcome: Optional[RunOutcome], max_retries: int, tool_mode: str = "query") -> bool:
+def _merged_period_issues(steps: Sequence[Any], periods: List[Dict[str, Any]]) -> List[str]:
+    """A comparison question ("7 ngày kể từ D so với 7 ngày ngay trước", "so với cùng kỳ") has two periods; one
+    `between` that runs from the start of one to the end of the other adds them up (public log: 169.57 vs 69.57)."""
+    ok = [p for p in periods if p.get("ok")]
+    spans = [(p["start"], p["end"]) for p in ok] + [(p["prev_start"], p["prev_end"]) for p in ok if p.get("prev_start")]
+    is_comparison = any(p.get("prev_start") or p.get("role") == "so sánh" for p in ok)
+    if len(spans) < 2 or not is_comparison:
+        return []
+    for st in steps:
+        for f in list(getattr(st, "filters", None) or []) + [w for m in getattr(st, "metrics", None) or [] for w in m.where]:
+            if f.op != "between" or len(f.values) != 2 or not all(_DAY_LIT_RE.match(str(v).strip()) for v in f.values):
+                continue
+            lo, hi = (str(v).strip() for v in f.values)
+            if lo == "2000-01-01" or any(a <= lo and hi <= b for a, b in spans):
+                continue
+            inside = [f"{a}..{b}" for a, b in spans if lo <= a and b <= hi]
+            if len(inside) >= 2:
+                return [
+                    f"Step {st.id} lọc ngày {lo}..{hi} gộp {len(inside)} kỳ ({', '.join(inside)}). Mỗi kỳ so sánh là MỘT step "
+                    f"riêng với đúng start/end của kỳ đó (KỲ THỜI GIAN CỦA CÂU HỎI), rồi compute giữa hai step."
+                ]
+    return []
+
+
+def _period_outside_data(all_periods: List[Dict[str, Any]], span: Optional[tuple]) -> Optional[str]:
+    """Every period the question names lies wholly outside the shop's data -> unanswerable (rulebook).
+    On train: 11 questions caught, all gold `unanswerable`, no false positive in 3000."""
+    periods = [p for p in all_periods if p.get("ok")]
+    if not span or not periods or len(periods) != len(all_periods):
+        return None
+    lo, hi = span
+    if all(p["end"] < lo or p["start"] > hi for p in periods):
+        return f"Kỳ hỏi nằm ngoài khoảng dữ liệu của cửa hàng ({lo} .. {hi})."
+    return None
+
+
+def _fail(st: _QuestionState, errors: List[str], raw: Optional[str], outcome: Optional[RunOutcome], max_retries: int) -> bool:
     """Register a failed attempt. Returns True if the question is finished (retries exhausted)."""
     st.retries += 1
     if st.retries > max_retries:
@@ -755,7 +855,7 @@ def _fail(st: _QuestionState, errors: List[str], raw: Optional[str], outcome: Op
         return True
     previews = [r.to_log(OBS_PREVIEW_ROWS) for r in outcome.results.values()] if outcome else []
     st.last_raw = raw
-    st.feedback = build_feedback_user_prompt(errors, previews, st.retries, max_retries, tool_mode=tool_mode)
+    st.feedback = build_feedback_user_prompt(errors, previews, st.retries, max_retries)
     return False
 
 
@@ -787,7 +887,6 @@ def _advance(
     max_retries: int,
 ) -> None:
     """Execute one agent turn: lookups -> query/compute steps -> answer gates, or schedule a retry."""
-    st.log["tool_mode"] = "query"
     q_text = st.q_text
     turn = parse_agent_turn(raw)
     if turn is None:
@@ -823,22 +922,23 @@ def _advance(
         return
 
     # rulebook mistakes with one correct reading are fixed in the plan instead of being explained again
-    repairs = repair_plan(turn, db, _q_ascii(q_text), _planner_periods(turn)) if os.environ.get("DATAMATE_LEGACY_PLAN_REPAIR") == "1" else []
+    repairs = repair_plan(turn, db, _q_ascii(q_text), st.periods) if os.environ.get("DATAMATE_LEGACY_PLAN_REPAIR") == "1" else []
     if repairs:
         turn_log["repairs"] = repairs
         turn_log["repaired"] = turn.model_dump()
         raw = turn.model_dump_json()  # a retry continues from the repaired plan
     outcome = run_steps(db, turn.steps, turn.answer_source, timeout_seconds=sql_timeout)
-    walkin = _walkin_repairs(turn, q_text, outcome, db) if not outcome.errors else []
+    walkin = (_walkin_repairs(turn, q_text, outcome, db)
+              if not outcome.errors and os.environ.get("DATAMATE_LEGACY_PLAN_REPAIR") == "1" else [])
     if walkin:
         repairs += walkin
-        turn_log.setdefault("repairs", []).extend(walkin)
+        turn_log["repairs"] = repairs
         turn_log["repaired"] = turn.model_dump()
         raw = turn.model_dump_json()
         outcome = run_steps(db, turn.steps, turn.answer_source, timeout_seconds=sql_timeout)
     turn_log["steps"] = [r.to_log(20) for r in outcome.results.values()]
     errors = list(outcome.errors)
-    warnings = _semantic_issues(turn, q_text, db) + _date_issues(turn.steps, _planner_periods(turn))
+    warnings = _semantic_issues(turn, q_text, db) + _date_issues(turn.steps, st.periods)
     if not outcome.errors:
         warnings += _result_issues(turn, q_text, outcome)
     if not errors and _review_heuristics_once(st, turn_log, warnings, raw):
@@ -854,6 +954,9 @@ def _advance(
         )
         pred = _display_entity_names(pred, q_text, db)
         turn_log["formatted"] = pred
+        monthly_issue = _monthly_list_answer_issue(_q_ascii(q_text), pred)
+        if monthly_issue:
+            turn_log.setdefault("advisories", []).append(monthly_issue)
         if pred.get("type") == "abstain":
             errors.append(
                 f"Nguồn đáp án {turn.answer_source or 'step cuối'} ra {len(outcome.rows)} dòng / NULL, "
@@ -887,7 +990,14 @@ def _atomic_issues(turn: AtomicTurn, q_text: str, db: BusinessDatabase, entities
     """Rulebook guards for atomic plans (same intent as _semantic_issues for `query` plans)."""
     issues: List[str] = _top_k_plan_issues(turn, q_text)
     qa = _q_ascii(q_text)
+    issues += _multi_answer_issues(turn, qa)
     tools = [st.tool for st in turn.steps]
+    if asks_total_group_count(qa) and not _PCT_QUESTION_RE.search(qa):
+        sources = turn.answer_source or ([turn.steps[-1].id] if turn.steps else [])
+        for source in sources:
+            step = next((s for s in turn.steps if s.id == source), None)
+            if step is not None and step.tool in ("column_list", "first_value", "distinct"):
+                issues.append("Câu hỏi hỏi tổng cộng mấy đối tượng: dùng count_rows trên LIST distinct hoặc count_distinct cột mã/tên; không trả tên đối tượng.")
     tables = list(db.tables)
     asks_orders = bool(re.search(r"\bdon\b", qa)) and not re.search(r"don gia|don vi|\b(dot|lan|luot) giao\b", qa)
     for st in turn.steps:
@@ -937,6 +1047,10 @@ def _atomic_issues(turn: AtomicTurn, q_text: str, db: BusinessDatabase, entities
                 f"Câu hỏi hỏi số {unit_q.group(5)} (số lượng, §3), không hỏi tiền: step {last_sum.id} phải cộng cột số lượng "
                 f"(quy đổi về đơn vị đó), không cộng `{last_sum.args[-1]}`."
             )
+    if turn.answer_type == "percent" and not any(t in ("pct", "pct_change") for t in tools):
+        issues.append("answer_type='percent' cần step `pct` (a*100/b) hoặc `pct_change`.")
+    if turn.answer_type == "number" and not _PCT_QUESTION_RE.search(q_text) and any(t in ("pct", "pct_change") for t in tools):
+        issues.append("Câu hỏi không hỏi %, nhưng có step pct/pct_change. Hãy tính con số thực tế.")
     if re.search(r"ban chay|chay nhat|chay hang|ban nhieu nhat|hot nhat|ban (duoc|dc) nhieu nhat", qa):
         for st in turn.steps:
             if st.tool == "group_sum" and len(st.args) == 3 and _ATOMIC_MONEY_COL_RE.search(st.args[2]) and not _ATOMIC_QTY_COL_RE.search(st.args[2]):
@@ -988,12 +1102,11 @@ def _advance_atomic(
     max_retries: int,
 ) -> None:
     """Atomic-tool counterpart of _advance: lookups -> atomic steps -> answer gates, or schedule a retry."""
-    st.log["tool_mode"] = "atomic"
     q_text = st.q_text
     turn = parse_atomic_turn(raw)
     if turn is None:
         turn_log["errors"] = ["Output không phải JSON AtomicTurn hợp lệ."]
-        _fail(st, turn_log["errors"], raw, None, max_retries, tool_mode="atomic")
+        _fail(st, turn_log["errors"], raw, None, max_retries)
         return
     # Preserve the model's chosen type; review it once in the final format judge.
     turn_log["parsed"] = turn.model_dump()
@@ -1014,7 +1127,7 @@ def _advance_atomic(
             st.feedback, st.last_raw = None, None
             return
         turn_log["errors"] = ["Không có `steps` nào để tính đáp án và không có lookup mới."]
-        _fail(st, turn_log["errors"], raw, None, max_retries, tool_mode="atomic")
+        _fail(st, turn_log["errors"], raw, None, max_retries)
         return
 
     srcs = list(turn.answer_source) or [turn.steps[-1].id]
@@ -1033,7 +1146,7 @@ def _advance_atomic(
             vals.append(r.value)
         columns, rows = list(srcs), [vals]
     entities = [o["arg"] for o in st.observations if o["tool"] == "resolve_entity" and o in st.log.get("auto_lookups", [])]
-    warnings = _atomic_issues(turn, q_text, db, entities) + _date_issues(turn.steps, _planner_periods(turn))
+    warnings = _atomic_issues(turn, q_text, db, entities) + _date_issues(turn.steps, st.periods)
     if not errors and _review_heuristics_once(st, turn_log, warnings, raw):
         return
 
@@ -1047,6 +1160,9 @@ def _advance_atomic(
         )
         pred = _display_entity_names(pred, q_text, db)
         turn_log["formatted"] = pred
+        monthly_issue = _monthly_list_answer_issue(_q_ascii(q_text), pred)
+        if monthly_issue:
+            turn_log.setdefault("advisories", []).append(monthly_issue)
         if pred.get("type") == "abstain":
             errors.append(
                 f"Nguồn đáp án {srcs} ra {len(rows)} dòng / NULL, không khớp answer_type='{turn.answer_type}' "
@@ -1066,57 +1182,6 @@ def _advance_atomic(
     st.feedback = build_feedback_user_prompt(errors, outcome.logs, st.retries, max_retries, atomic=True)
 
 
-def _advance_result(st, raw, turn_log, db, toolbox, max_retries, rulebook_text=""):
-    """Execute named tools; answer values are always read from backend results."""
-    st.log["tool_mode"] = "result"
-    turn = parse_result_turn(raw)
-    if turn is None:
-        turn_log["errors"] = ["Chưa đọc được ResultTurn: " + result_turn_error(raw)]
-        _fail(st, turn_log["errors"], raw, None, max_retries, tool_mode="result")
-        return
-    turn_log["parsed"] = turn.model_dump()
-    observations = _run_lookups(st, toolbox, [(c.tool, c.arg) for c in turn.lookups])
-    turn_log["lookup_observations"] = observations
-    if observations:
-        turn_log["awaiting_lookup_results"] = True
-        st.feedback, st.last_raw = None, None
-        return
-    if turn.answer_type == "abstain":
-        st.finish(make_abstain(st.qid), "abstain_by_agent")
-        return
-    if turn.answer_type == "unanswerable" and not turn.steps:
-        st.finish(make_unanswerable(st.qid, turn.unanswerable_reason), "unanswerable_by_agent")
-        return
-    if not turn.steps:
-        turn_log["errors"] = ["Cần steps hoặc lookup mới để tính đáp án."]
-        _fail(st, turn_log["errors"], raw, None, max_retries, tool_mode="result")
-        return
-    outcome = run_result_steps(db, turn.steps, turn.answer_source, rulebook_text=rulebook_text)
-    turn_log["steps"] = outcome.logs
-    errors = list(outcome.errors)
-    advisories = _date_issues(turn.steps, _planner_periods(turn))
-    if advisories:
-        # Historical balances and comparison periods can intentionally read
-        # outside the displayed period. Keep the observation, not a forced replan.
-        turn_log['advisories'] = advisories
-    if not errors:
-        pred = format_sql_result(question_id=st.qid, answer_type=turn.answer_type,
-                                 columns=outcome.columns, rows=outcome.rows,
-                                 month_only_date=turn.month_only_date)
-        turn_log["formatted"] = pred
-        if pred.get("type") != "abstain":
-            st.finish(pred, "answered")
-            return
-        errors.append("answer_source không khớp answer_type; chọn đúng cột/kết quả tool, không tự tính từ preview.")
-    turn_log["errors"] = errors
-    st.retries += 1
-    if st.retries > max_retries:
-        st.finish(make_abstain(st.qid), "abstain_after_retries")
-        return
-    st.last_raw = raw
-    st.feedback = build_feedback_user_prompt(errors, outcome.logs, st.retries, max_retries, tool_mode="result")
-
-
 def process_business_questions(
     db: BusinessDatabase,
     schema_profile: BusinessSchemaProfile,
@@ -1127,20 +1192,19 @@ def process_business_questions(
     submission_fh: Any,
     logs_dir: Path,
     sql_timeout: float = 10.0,
-    max_retries: int = 1,
+    max_retries: int = 3,
     rule_index: Optional[RulebookIndex] = None,
     rulebook_mode: str = "retrieve",
-    tool_mode: str = "result",
+    tool_mode: str = "query",
 ) -> None:
     """ReAct tool-calling agent over one business: every turn of every active question in the
     mini-batch is generated in one vLLM batch (shared prefix cache). The LLM only emits tool
-    arguments; the selected tool backend performs all data processing.
+    arguments; SQL is compiled and executed by `src.query_tool`.
 
     rulebook_mode: 'full' = whole rulebook in the system prompt (the SFT prompt format);
     'full_retrieve' = same system prompt + the rules retrieved for each question in its user prompt;
     'retrieve' = system prompt keeps only core + this shop's industry rules (~1.5k tokens instead of ~6k),
     the question's rules go in the user prompt."""
-    tool_mode = normalize_tool_mode(tool_mode)
     in_system: set = set()
     other_industries: set = set()
     sys_rules = rulebook_text
@@ -1154,11 +1218,10 @@ def process_business_questions(
         if rulebook_mode == "retrieve":
             in_system |= industry
             sys_rules = rule_index.render(in_system)
-    if tool_mode not in ("result", "atomic"):
-        raise ValueError(f"Unknown tool_mode: {tool_mode}")
-    system_prompt = build_business_system_prompt(sys_rules, schema_profile, tool_mode, db=db)
-    turn_schema = AtomicTurn if tool_mode == "atomic" else ResultTurn
+    system_prompt = build_business_system_prompt(sys_rules, schema_profile, tool_mode)
+    turn_schema = AtomicTurn if tool_mode == "atomic" else AgentTurn
     toolbox = ToolBox(db, schema_profile, cal, rules=rule_index)
+    data_span = _data_date_span(schema_profile)
     batch_size = max(1, llm_engine.hw.max_num_seqs)
     # words of the shop's own names are never read as Telex ("bếp gas", "INSEE Power-S")
     keep_words = name_words(e.raw_value for e in schema_profile.value_entries)
@@ -1174,7 +1237,6 @@ def process_business_questions(
                 log={
                     "id": q["id"],
                     "business_id": db.business_id,
-                    "tool_mode": tool_mode,
                     "question": q.get("question"),
                     "question_normalized": normalize_question(q.get("question") or "", keep_words),
                     "as_of_date": q.get("as_of_date"),
@@ -1182,23 +1244,24 @@ def process_business_questions(
                     "llm_backend": llm_engine.backend,
                     "max_retries": max_retries,
                     "system_prompt": system_prompt,
-                    "question_time_system_context": build_question_time_system_context({
-                        "question": q.get("question"),
-                        "question_normalized": normalize_question(q.get("question") or "", keep_words),
-                        "as_of_date": q.get("as_of_date"),
-                    }),
                     "turns": [],
                 },
             )
             for q in batch_qs
         ]
 
-        # Deterministic lookups before the first LLM turn: entity codes and status values.
+        # Deterministic lookups before the first LLM turn: time windows, entity codes, status values
         for st in states:
             q_text = st.q_text
+            st.periods = question_periods(q_text, st.q_rec.get("as_of_date") or "", cal)
+            st.log["periods"] = st.periods
             calls = [("resolve_entity", v) for v in toolbox.auto_entity_mentions(q_text)]
             calls += [("distinct_values", c) for c in toolbox.status_columns()]
             st.log["auto_lookups"] = _run_lookups(st, toolbox, calls)
+            outside = _period_outside_data(st.periods, data_span)
+            if outside:
+                st.observations.append({"tool": "data_date_span", "arg": q_text,
+                                        "result": {"warning": outside, "note": "Kiểm tra phạm vi dữ liệu của đại lượng được hỏi; tồn kho/công nợ có thể cần lịch sử trước kỳ."}})
             # Evidence collection is mandatory and independent of the model's choice
             # to call a lookup. Missing attributes cannot be replaced by arbitrary metrics.
             capability = toolbox.standard.capability(q_text, rulebook_text)
@@ -1211,6 +1274,16 @@ def process_business_questions(
             required_columns = sorted({col for item in capability["requirements"] for col in item["columns"]})
             if required_columns:
                 st.log["required_attribute_lookups"] = _run_lookups(st, toolbox, [("distinct_values", col) for col in required_columns])
+            standard = (toolbox.standard.solve(q_text, st.periods, st.q_rec.get("as_of_date") or "", rulebook_text)
+                        if not capability["unsupported"] else None)
+            if standard is not None:
+                st.log["standard_tool"] = standard.evidence
+                if os.environ.get("DATAMATE_STANDARD_FASTPATH") == "1":
+                    st.finish({"id": st.qid, **standard.answer}, "answered_by_standard_tool")
+                    continue
+                st.observations.append({"tool": "standard_tool_candidate", "arg": q_text,
+                                        "result": {"candidate": standard.answer, "evidence": standard.evidence,
+                                                   "note": "Kết quả theo cách hiểu của tool. Kiểm tra intent và giả định; tự lập plan nếu không phù hợp."}})
             if rule_index is not None:
                 # Core conventions must remain with the question if the duplicate
                 # full system rulebook is compacted to meet the context budget.
@@ -1222,8 +1295,8 @@ def process_business_questions(
             active = [s for s in states if s.final_pred is None]
             if not active:
                 break
-            msgs_batch = [_build_messages(s, system_prompt, schema_profile) for s in active]
-            raws = llm_engine.generate_structured_batch(msgs_batch, turn_schema, max_tokens=3072 if tool_mode == "atomic" else 4096)
+            msgs_batch = [_build_messages(s, system_prompt, schema_profile, cal) for s in active]
+            raws = llm_engine.generate_structured_batch(msgs_batch, turn_schema, max_tokens=3072 if tool_mode == "atomic" else 2048)
             budgets = getattr(llm_engine, "last_prompt_metadata", [])
             for active_index, (st, msgs, raw) in enumerate(zip(active, msgs_batch, raws)):
                 turn_log: Dict[str, Any] = {
@@ -1242,28 +1315,26 @@ def process_business_questions(
                 if tool_mode == "atomic":
                     _advance_atomic(st, raw, turn_log, db, toolbox, max_retries)
                 else:
-                    _advance_result(st, raw, turn_log, db, toolbox, max_retries, rulebook_text)
+                    _advance(st, raw, turn_log, db, toolbox, sql_timeout, max_retries)
 
-        # One final semantic check per answered question. If rejected, give the
-        # planner one retry budget to repair the answer; lookup-only turns remain
-        # available within the bounded repair window.
+        # One final semantic check per answered question. If rejected, feed its
+        # rationale back to the planner. The judge itself runs once; planning gets
+        # the usual retry budget to handle lookups, malformed output, or tool errors.
         judge_rejected = _judge_answer_intent(states, llm_engine)
         if judge_rejected:
-            judge_max_turns = ANSWER_JUDGE_MAX_RETRIES + 3
-            for repair_idx in range(1, judge_max_turns + 1):
+            for repair_idx in range(1, max_turns + 1):
                 repair_active = [s for s in judge_rejected if s.final_pred is None]
                 if not repair_active:
                     break
-                repair_messages = [_build_messages(s, system_prompt, schema_profile) for s in repair_active]
+                repair_messages = [_build_messages(s, system_prompt, schema_profile, cal) for s in repair_active]
                 repair_raws = llm_engine.generate_structured_batch(
-                    repair_messages, turn_schema, max_tokens=3072 if tool_mode == "atomic" else 4096
+                    repair_messages, turn_schema, max_tokens=3072 if tool_mode == "atomic" else 2048
                 )
                 repair_budgets = getattr(llm_engine, "last_prompt_metadata", [])
                 for repair_index, (st, msgs, raw) in enumerate(zip(repair_active, repair_messages, repair_raws)):
                     turn_log: Dict[str, Any] = {
                         "turn": max_turns + repair_idx,
                         "retry": st.retries,
-                        "max_retries": ANSWER_JUDGE_MAX_RETRIES,
                         "trigger": "answer_judge_repair",
                         "messages": msgs[1:],
                         "raw_output": raw,
@@ -1275,9 +1346,9 @@ def process_business_questions(
                         st.finish(make_abstain(st.qid), "abstain_dry_run")
                         continue
                     if tool_mode == "atomic":
-                        _advance_atomic(st, raw, turn_log, db, toolbox, ANSWER_JUDGE_MAX_RETRIES)
+                        _advance_atomic(st, raw, turn_log, db, toolbox, max_retries)
                     else:
-                        _advance_result(st, raw, turn_log, db, toolbox, ANSWER_JUDGE_MAX_RETRIES, rulebook_text)
+                        _advance(st, raw, turn_log, db, toolbox, sql_timeout, max_retries)
 
         for st in states:
             if st.final_pred is None:
@@ -1308,7 +1379,12 @@ def run_pipeline(
     question_ids: Optional[Sequence[str]] = None,
     llm_engine: Optional[Any] = None,
 ) -> Path:
-    """Run the structured data agent against each business's ingested tables."""
+    """Main end-to-end offline inference pipeline:
+    1. Load config, rulebook.md, calendar.csv, and questions.jsonl from data_dir.
+    2. Group questions by business_id (preserving deterministic sorted order).
+    3. For each business_id: ingest once into in-memory DuckDB, profile schema once, run questions, close DB.
+    4. Flush every prediction line to result_dir/submission.jsonl and write per-question logs to result_dir/logs/.
+    """
     cfg: Dict[str, Any] = {}
     if config_path and config_path.exists():
         with config_path.open("r", encoding="utf-8") as f:
@@ -1319,14 +1395,20 @@ def run_pipeline(
     declared_params = int(cfg.get("declared_params", 14_770_000_000))
     override_profile = os.environ.get("DATAMATE_HW_PROFILE") or cfg.get("hardware_profile")
     seed = int(cfg.get("seed", 42))
-    tool_mode = cfg.get("tool_mode", "data_agent")
-    if tool_mode not in ("data_agent", "code_agent"):
-        raise ValueError(f"Unsupported pipeline tool_mode: {tool_mode}")
+    sql_timeout = float(cfg.get("sql_timeout_seconds", 10.0))
+    max_retries = int(cfg.get("max_retries", 3))
+    rulebook_mode = str(os.environ.get("DATAMATE_RULEBOOK_MODE") or cfg.get("rulebook_mode", "retrieve"))
+    tool_mode = str(os.environ.get("DATAMATE_TOOL_MODE") or cfg.get("tool_mode", "query"))
 
     result_dir.mkdir(parents=True, exist_ok=True)
     logs_dir = result_dir / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
     submission_path = result_dir / "submission.jsonl"
+
+    rulebook_text = load_rulebook_text(data_dir / "rulebook.md")
+    rule_index = RulebookIndex(rulebook_text) if rulebook_text else None
+    cal_path = data_dir / "calendar.csv"
+    cal = SolarLunarCalendar(cal_path) if cal_path.exists() else None
 
     questions_path = data_dir / "questions.jsonl"
     all_questions: List[Dict[str, Any]] = []
@@ -1378,24 +1460,29 @@ def run_pipeline(
 
             t_ing = time.perf_counter()
             db: Optional[BusinessDatabase] = None
-            stage = "ingest"
             try:
                 db = ingest_business(biz_dir)
+                schema_profile = build_schema_profile(db)
                 ing_sec = time.perf_counter() - t_ing
                 print(
-                    f"[DataMate] Ingested {biz_id} ({len(db.tables)} tables) in {ing_sec:.2f}s "
+                    f"[DataMate] Ingested {biz_id} ({len(db.tables)} tables, "
+                    f"{len(schema_profile.value_entries)} entity values) in {ing_sec:.2f}s "
                     f"for {len(biz_qs)} questions."
                 )
-                stage = "agent"
-                processor = process_data_agent_questions if tool_mode == "data_agent" else process_code_agent_questions
-                processor(
+                process_business_questions(
                     db=db,
+                    schema_profile=schema_profile,
+                    rulebook_text=rulebook_text,
+                    cal=cal,
                     questions=biz_qs,
                     llm_engine=llm_engine,
                     submission_fh=sub_fh,
                     logs_dir=logs_dir,
-                    data_dir=data_dir,
-                    config=cfg,
+                    sql_timeout=sql_timeout,
+                    max_retries=max_retries,
+                    rule_index=rule_index,
+                    rulebook_mode=rulebook_mode,
+                    tool_mode=tool_mode,
                 )
             except Exception as e:
                 # One broken business must not stop the run: abstain on its unanswered questions and go on.
@@ -1409,9 +1496,7 @@ def run_pipeline(
                     write_question_log(
                         logs_dir,
                         q_rec["id"],
-                        {"id": q_rec["id"], "business_id":biz_id, "question":q_rec.get("question"),
-                         "tool_mode":tool_mode, "final_answer": pred, "status": "abstain_business_error",
-                         "stage":stage, "error": repr(e), "traceback":traceback.format_exc()},
+                        {"id": q_rec["id"], "final_answer": pred, "status": "abstain_business_error", "error": repr(e)},
                     )
             finally:
                 if db is not None:

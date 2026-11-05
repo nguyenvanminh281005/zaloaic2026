@@ -1,4 +1,4 @@
-"""Candidate time periods of a question (rulebook §2), resolved before planning.
+"""Time periods of a question (rulebook §2), resolved before planning.
 
 Why: shop owners write periods freely ("th1/2026", "T11/2025", "2-2026", "th 12/25", "Th2, th3, th4/2026",
 "tháng ni", "từ đầu tháng này đến hết hôm nay", "3 tháng liền nhau kết thúc ở tháng 6/2025"). A mention the
@@ -8,9 +8,9 @@ visible date in the prompt): "doanh thu th4/2026 và 3/2026" was answered for 20
 Pipeline:
   normalize_time_text  shorthand / dialect / 2-digit years / bare "M/YYYY" -> canonical ascii ("thang 4/2026")
   extract_time_phrases whole constructions first ("tu dau thang nay den het hom nay" is ONE phrase), then units
-  resolve_time_phrase  one phrase -> candidate start/end (same rules as the `resolve_time` tool)
-  question_periods     candidate periods for deterministic standard-tool evaluation and logging. These candidates
-                       are not included in the LLM prompt.
+  resolve_time_phrase  one phrase -> start/end (same rules as the `resolve_time` tool)
+  question_periods     every phrase of the question + derived comparison periods (cùng kỳ năm trước, tháng
+                       liền trước, tháng này vs tháng trước = cùng số ngày)
 """
 from __future__ import annotations
 

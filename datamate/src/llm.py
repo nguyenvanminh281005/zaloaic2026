@@ -59,8 +59,8 @@ class HardwareProfile:
 
 def detect_hardware_profile(override_profile: Optional[str] = None) -> HardwareProfile:
     """Auto-detect GPU count and VRAM to select between:
-    - 'local_16gb' (e.g. 1 x RTX 5060 Ti 16GB VRAM): TP=1, batch=8, max_model_len=16384
-    - 'server_64gb' (e.g. 2 x RTX 5090 32GBx2=64GB VRAM): TP=1, batch=64, max_model_len=24576
+    - 'local_16gb' (e.g. 1 x RTX 5060 Ti 16GB VRAM): TP=1, batch=8, max_model_len=8192
+    - 'server_64gb' (e.g. 2 x RTX 5090 32GBx2=64GB VRAM): TP=1 (for AWQ parity) or TP=2, batch=64, max_model_len=16384
     """
     try:
         import torch
@@ -76,12 +76,12 @@ def detect_hardware_profile(override_profile: Optional[str] = None) -> HardwareP
         gpu_count = 0
         vram_gb = 0.0
 
-    if override_profile == "server_64gb" or (override_profile is None and vram_gb >= 26.0):
+    if override_profile == "server_64gb" or (override_profile is None and (vram_gb >= 26.0 or gpu_count >= 2)):
         return HardwareProfile(
             profile_name="server_64gb",
             gpu_count=max(gpu_count, 1),
             vram_gb_per_gpu=vram_gb,
-            tensor_parallel_size=1,  # Keep inference on one GPU for consistent local/server behavior.
+            tensor_parallel_size=1,  # Keep TP=1 for AWQ/7B so floating-point kernels match local 16GB 100%!
             gpu_memory_utilization=0.90,
             max_model_len=24576,
             max_num_seqs=64,
@@ -98,6 +98,8 @@ def detect_hardware_profile(override_profile: Optional[str] = None) -> HardwareP
             gpu_memory_utilization=0.90,
             max_model_len=16384,
             max_num_seqs=8,
+            # 14B-AWQ weights take 9.3 GiB of 16 GiB: the default 8192-token profile run exhausts VRAM
+            # and cuBLAS fails with CUBLAS_STATUS_ALLOC_FAILED; 4096 leaves ~4 GiB (~22k tokens) of KV cache.
             max_num_batched_tokens=4096,
             dtype="auto",
         )
@@ -190,19 +192,11 @@ class LocalLLMEngine:
         # Fallback to HuggingFace Transformers
         try:
             import torch
-            from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
+            from transformers import AutoModelForCausalLM, AutoTokenizer
 
-            config = AutoConfig.from_pretrained(model_path, trust_remote_code=False)
-            if config.model_type == "qwen3_5":
-                from transformers import AutoModelForImageTextToText
-
-                model_class = AutoModelForImageTextToText
-            else:
-                model_class = AutoModelForCausalLM
             self._hf_tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=False)
-            self._hf_model = model_class.from_pretrained(
+            self._hf_model = AutoModelForCausalLM.from_pretrained(
                 model_path,
-                config=config,
                 dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
                 device_map="auto" if torch.cuda.is_available() else None,
                 trust_remote_code=False,

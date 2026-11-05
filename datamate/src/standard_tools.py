@@ -39,7 +39,7 @@ def ingredient_key(value: Any) -> str:
 
 
 ROLES = {
-    "order": ("mahoadon", "madonhang", "madon", "sohoadon", "mahd", "machungtu", "sohd", "soct", "sophieu", "maphieu", "orderid", "magiaodich", "mabill"),
+    "order": ("mahoadon", "madonhang", "madon", "sohoadon", "mahd", "machungtu", "soct", "sophieu", "maphieu", "orderid", "magiaodich", "mabill"),
     "placed": ("ngaydat", "ngaydathang", "ngaylap", "thoigian", "ngayban", "ngaythang", "ngayhoadon", "ngay", "ngaynhap", "ngaygiaodich"),
     "purchase_order": ("manhaphang", "maphieunhap", "sophieunhap", "sophieu"),
     "purchase_date": ("thoigian", "ngaynhap", "thoigiannhap", "ngaynhapkho"),
@@ -51,7 +51,7 @@ ROLES = {
     "purchase_unit": ("dvt", "dvtnhap", "donvi", "donvitinh"),
     "created_at": ("gio", "thoigiandat", "thoigianlap", "thoigiantao", "ngaygio"),
     "status": ("trangthaidonhang", "trangthai", "tinhtrang", "tinhtrangdonhang", "tinhtrangdon", "ketqua", "ghichutt", "xuly", "status"),
-    "total": ("tongsaugiamgia", "tongthanhtoan", "canthanhtoan", "tongphaitra", "phaithu", "tongdon", "tongbill", "tongtienhang", "tongtien"),
+    "total": ("tongsaugiamgia", "tongthanhtoan", "canthanhtoan", "tongphaitra", "phaithu", "tongdon", "tongtienhang", "tongtien"),
     "revenue_total": ("tongsaugiamgia", "tongtienhang", "tongtienban", "doanhthu", "tienhang"),
     "method": ("phuongthucthanhtoan", "phuongthuctt", "hinhthucthanhtoan", "hinhthuctt", "pttt", "trabang"),
     "sales_channel": ("kenhban", "kenhbanhang", "kenh", "saleschannel", "channel", "nguondon", "nguonban"),
@@ -59,10 +59,10 @@ ROLES = {
     "customer": ("makhachhang", "makh", "makhach", "makhachmua", "makhachlesi", "customerid", "sokh"),
     "customer_name": ("tenkhachhang", "khachhang", "khachhangten", "tenkhach", "tengoi"),
     "customer_group": ("nhomkhachhang", "nhom", "loaikhach", "loaikhachhang", "tier"),
-    "paid_at": ("ngaygiothu", "thoigianthu", "ngaythanhtoan", "ngaytra", "thoigian", "thoidiem", "ngaythu", "ngay"),
+    "paid_at": ("ngaygiothu", "ngaythanhtoan", "ngaytra", "thoigian", "thoidiem", "ngaythu", "ngay"),
     "amount": ("sotienthu", "sotientra", "tienthu", "sotien", "tien", "tienban", "giatri", "amount", "thanhtien", "tongtien", "ttien", "t_tien"),
     "product": ("mahang", "mahanghoa", "mahh", "mavachean", "masku", "masanpham", "masp", "mamathang", "masanphamban", "idsp", "mamon"),
-    "product_name": ("tenhang", "tensanpham", "sanpham", "tenhanghoa", "tensp", "tenhh", "tengoi", "product", "hang", "mon"),
+    "product_name": ("tenhang", "tensanpham", "tenhanghoa", "tensp", "tenhh", "tengoi", "product", "hang", "mon"),
     "product_group": ("nhomhanghoa", "nhomhang", "loaihang", "loaithucpham", "productgroup", "category", "danhmuc", "danhmucsanpham"),
     "base_quantity": ("soluongquydoi", "slquydoi", "soluongcoban", "slcoban", "soluongle", "slcoban", "slthucgiao"),
     "base_unit": ("donvicoban", "donvicosoban", "donvicoso", "donvicogoc", "donvichuan", "dvnho", "donvi", "dvt", "donvitinh"),
@@ -242,10 +242,9 @@ class StandardTools:
                 return bool(column and self.db.tables[table].column_types.get(column, "").upper().strip('"') != "NULL")
             linked = self.candidates("order", "placed", "status", "customer") + self.candidates(
                 "order", "placed", "status", "customer_name")
-            # Flattened exports carry customer identity on every order line too.
-            # The planner can count distinct orders/customers from those rows.
             linked = [(t, m) for t, m in linked
-                      if any(has_values(t, role) for role in ("customer", "customer_name"))]
+                      if not self.column(t, "product") and not self.column(t, "product_name")
+                      and any(has_values(t, role) for role in ("customer", "customer_name"))]
             evidence.append({"required": "customer identity linked to sales orders",
                              "columns": [f"{t}.{m['customer']}" if "customer" in m
                                          else f"{t}.{m['customer_name']}" for t, m in linked],
@@ -254,11 +253,15 @@ class StandardTools:
         # A general rule saying how to group by channel/payment is not evidence
         # that THIS shop records that attribute. Only its own README can map fields.
         documentation = fold(self.db.readme_text)
+        # Evidence items added outside `requirements` (e.g. customer identity linked
+        # to sales orders) still need a README pattern; a bare next() here raised
+        # StopIteration and aborted the whole business.
+        patterns = dict(requirements)
+        patterns.setdefault("customer identity linked to sales orders",
+                            r"ma.?khach|ten.?khach|customer.?id|customer.?name|khach.?hang")
         for item in evidence:
             if item["state"] == "unrecorded":
-                # Some evidence describes a relationship rather than a direct
-                # attribute regex (e.g. customer identity linked to orders).
-                pattern = dict(requirements).get(item["required"])
+                pattern = patterns.get(item["required"])
                 if pattern is None:
                     continue
                 docs = documentation

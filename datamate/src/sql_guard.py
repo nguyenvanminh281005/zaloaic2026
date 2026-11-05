@@ -1,44 +1,16 @@
 from __future__ import annotations
 
 import re
-from typing import Optional, Set, Tuple
+from typing import Tuple
 
 import sqlglot
 from sqlglot import exp
-from sqlglot.optimizer.scope import traverse_scope
 
 
-_FORBIDDEN_FUNCTIONS = {
-    "query",
-    "query_table",
-    "query_table_scan",
-    "getenv",
-    "current_setting",
-    "set_config",
-    "nextval",
-    "currval",
-    "setval",
-    "sleep",
-    "system",
-    "shell",
-    "http_get",
-    "http_post",
-    "http_head",
-    "read_csv",
-    "read_csv_auto",
-    "read_json",
-    "read_json_auto",
-    "read_parquet",
-    "read_text",
-    "read_blob",
-    "read_ndjson",
-    "sqlite_scan",
-    "postgres_scan",
-    "mysql_scan",
-    "glob",
-    "httpfs",
-    "iceberg_scan",
-}
+_FORBIDDEN_KEYWORDS = re.compile(
+    r"\b(?:COPY|ATTACH|DETACH|INSTALL|LOAD|PRAGMA|INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|CALL|EXPORT|IMPORT| read_csv|read_parquet|read_json|sqlite_scan)\b",
+    re.IGNORECASE,
+)
 
 
 def extract_sql_from_text(text: str) -> str:
@@ -54,16 +26,14 @@ def extract_sql_from_text(text: str) -> str:
     return s
 
 
-def validate_readonly_sql(
-    sql: str,
-    allowed_tables: Optional[Set[str]] = None,
-) -> Tuple[bool, str]:
-    """Validate a single SELECT query and restrict its source relations/functions."""
+def validate_readonly_sql(sql: str) -> Tuple[bool, str]:
+    """Validate that the SQL string is a single, safe, read-only DuckDB SELECT/WITH query."""
     cleaned = extract_sql_from_text(sql)
     if not cleaned:
         return False, "Empty SQL query."
-    if len(cleaned) > 50_000:
-        return False, "SQL query exceeds the 50000-character limit."
+
+    if _FORBIDDEN_KEYWORDS.search(cleaned):
+        return False, f"Forbidden SQL keyword detected in query: {cleaned[:100]}"
 
     try:
         parsed = sqlglot.parse(cleaned, read="duckdb")
@@ -76,37 +46,5 @@ def validate_readonly_sql(
     stmt = parsed[0]
     if not isinstance(stmt, (exp.Select, exp.Union, exp.Intersect, exp.Except)):
         return False, f"Only SELECT / set queries are allowed, got: {type(stmt).__name__}"
-
-    # Resolve CTEs by lexical scope: a CTE called 'private' must not authorize
-    # a qualified main.private relation elsewhere in the query.
-    physical_tables = []
-    for scope in traverse_scope(stmt):
-        for _, source in scope.selected_sources.values():
-            if isinstance(source, exp.Table):
-                physical_tables.append(source)
-    for table in physical_tables:
-        if not isinstance(table.this, exp.Identifier):
-            function = table.this
-            name = (function.name if isinstance(function, exp.Anonymous) else function.sql_name() if isinstance(function, exp.Func) else "").casefold()
-            if name in {"range", "generate_series", "unnest"}:
-                continue
-            return False, "Table functions and file scans are not allowed."
-        name = table.name
-        if not name:
-            return False, "A table reference has no name."
-        if table.catalog or (table.db and table.db.casefold() != "main"):
-            return False, f"Catalog/schema access is not allowed: {table.sql(dialect='duckdb')}."
-        qualified = f"{table.db or 'main'}.{name}"
-        if allowed_tables is not None and not any(
-            candidate.casefold() in {name.casefold(), qualified.casefold()} for candidate in allowed_tables
-        ):
-            return False, f"Table '{name}' is not in the current business schema."
-
-    for function in stmt.find_all(exp.Func):
-        function_name = (
-            function.name if isinstance(function, exp.Anonymous) else function.sql_name()
-        ).casefold()
-        if function_name in _FORBIDDEN_FUNCTIONS:
-            return False, f"Function '{function_name}' can access files, networks, or dynamic SQL."
 
     return True, cleaned

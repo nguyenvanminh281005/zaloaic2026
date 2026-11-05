@@ -97,7 +97,7 @@ QUARTER_DEFINITIONS = (
     "- Quý có ghi năm: lấy quý của năm đó. Quý Q không ghi năm: dùng năm của `as_of_date` "
     "nếu Q không sau quý hiện tại; nếu sau thì dùng năm trước (rulebook §2). "
     "Quý này: từ đầu quý đến hết `as_of_date`; quý trước: toàn bộ quý liền trước. "
-    "Đây là quy ước tham khảo; tự áp dụng theo câu hỏi và rulebook, không bắt buộc theo heuristic resolve sẵn."
+    "Lọc theo start/end đã giải trong KỲ THỜI GIAN CỦA CÂU HỎI."
 )
 
 

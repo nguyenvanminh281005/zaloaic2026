@@ -36,7 +36,7 @@ Học sinh phải được train trên **đúng chuỗi** nó sẽ nhìn thấy 
   guided decoding của vLLM, và không thêm giá trị mặc định mà teacher không viết.
 - **Phần suy luận của teacher không đưa vào dữ liệu.** Reasoning bị loại (`exclude`). Học sinh chỉ học sinh JSON.
 
-## 3. Chọn lượt nào làm mẫu (`scripts/teacher_harvest_sft.py`)
+## 3. Chọn lượt nào làm mẫu (`scripts/harvest_verified_sft.py`)
 
 Chỉ lấy từ câu có đáp án cuối **đúng**:
 
@@ -72,21 +72,21 @@ trl 1.15.0, datasets 4.8.5, flash-linear-attention 0.6.0). Key: `OPENROUTER_API_
 ```bash
 cd datamate
 # 1) Smoke test, xem chi phí in ở cuối và harvest_report.json
-scripts/run_teacher_distill.sh --limit 50
-TEACHER_MODEL=deepseek/deepseek-v4.1-flash RUN_DIR=outputs/distill/v41flash scripts/run_teacher_distill.sh --limit 50
+scripts/run_distill_sft_data.sh --limit 50
+TEACHER_MODEL=deepseek/deepseek-v4.1-flash RUN_DIR=outputs/distill/v41flash scripts/run_distill_sft_data.sh --limit 50
 
 # 2) Full train split, 4 process song song (chạy lại cùng lệnh để resume; có api_cache nên không trả tiền 2 lần)
-SHARDS=4 scripts/run_teacher_distill.sh --max-cost-usd 10
+SHARDS=4 scripts/run_distill_sft_data.sh --max-cost-usd 10
 
 # 3) Lượt bù cho câu chưa đúng (sampling khác, suy nghĩ nhiều hơn), rồi harvest gộp
-RUN_DIR=outputs/distill/v4flash_pass2 scripts/run_teacher_distill.sh \
+RUN_DIR=outputs/distill/v4flash_pass2 scripts/run_distill_sft_data.sh \
     --question-ids-file outputs/sft_data/not_correct_ids.txt --temperature 0.7 --reasoning high
-/mnt/data/Application/miniconda3/envs/aime/bin/python scripts/teacher_harvest_sft.py \
+/mnt/data/Application/miniconda3/envs/aime/bin/python scripts/harvest_verified_sft.py \
     --run-dir outputs/distill/v4flash outputs/distill/v4flash_pass2
 
 # 4) Train (sau khi GPU rảnh)
-scripts/run_train_unsloth.sh --dry-run               # thống kê độ dài token, không cần GPU
-scripts/run_train_unsloth.sh --merge                 # -> models/datamate-qwen35-4b-lora (+ -merged)
+scripts/run_train_lora.sh --dry-run               # thống kê độ dài token, không cần GPU
+scripts/run_train_lora.sh --merge                 # -> models/datamate-qwen35-4b-lora (+ -merged)
 ```
 
 Chạy thử thẳng teacher trên public test (nộp leaderboard để đo trần của flow, **không phải bài nộp offline chính thức**):

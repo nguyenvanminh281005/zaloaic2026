@@ -51,11 +51,7 @@ class Filter(BaseModel):
 class Metric(BaseModel):
     name: str = Field(description="Tên cột kết quả (snake_case).")
     agg: Literal["sum", "count", "count_distinct", "avg", "min", "max", "weighted_avg", "value"]
-    column: Optional[str] = Field(default=None, description="Cột 'bang.cot'. count không cần cột = COUNT(*), trừ khi distinct=true.")
-    distinct: bool = Field(
-        default=False,
-        description="Chỉ cho count: true = đếm giá trị khác nhau trong column; false = đếm mọi dòng/giá trị không NULL.",
-    )
+    column: Optional[str] = Field(default=None, description="Cột 'bang.cot'. count không cần cột = COUNT(*).")
     op: Optional[Literal["*", "-", "+", "/"]] = Field(default=None, description="Biểu thức column op column2 trước khi tổng hợp.")
     column2: Optional[str] = Field(default=None, description="Cột thứ hai; với weighted_avg là cột trọng số.")
     constant: Optional[float] = Field(default=None, description="Hằng số thay column2 cho biểu thức column op constant.")
@@ -392,10 +388,6 @@ class QueryCompiler:
             ctes.append(step_id)
 
     def _metric_sql(self, m: Metric, scope: _Scope, params: List[Any], ctes: List[str]) -> str:
-        if m.distinct and m.agg != "count":
-            raise CompileError(f"Metric '{m.name}': distinct chỉ dùng với agg='count'.")
-        if m.distinct and not m.column:
-            raise CompileError(f"Metric '{m.name}': count distinct cần `column`; không thể dùng COUNT(DISTINCT *).")
         if m.agg == "count" and not m.column:
             inner = "*"
         else:
@@ -439,7 +431,7 @@ class QueryCompiler:
                 w = f"TRY_CAST({w} AS DOUBLE)"
             base, _, _ = self._resolve(m.column, scope)
             return f"SUM({base} * {w}){filt} / NULLIF(SUM({w}){filt}, 0)"
-        if m.agg == "count_distinct" or (m.agg == "count" and m.distinct):
+        if m.agg == "count_distinct":
             return f"COUNT(DISTINCT {inner}){filt}"
         if m.agg == "value":
             return f"MIN({inner}){filt}"
@@ -544,6 +536,8 @@ class QueryCompiler:
         metric_params: List[Any] = []
         aggregated = bool(step.group_by) or any(m.agg != "value" for m in step.metrics)
         for m in step.metrics:
+            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", m.name):
+                raise CompileError(f"Tên metric '{m.name}' chỉ gồm chữ không dấu, số, gạch dưới.")
             if (m.agg == "value" and not m.op and m.name in out_cols
                     and any(_alias_of(g) == _alias_of(m.column or "") for g in step.group_by)):
                 continue
@@ -557,12 +551,7 @@ class QueryCompiler:
             out_cols.append(m.name)
             out_types[m.name] = self._resolve(m.column, scope)[2] if m.agg in ("value", "min", "max") and m.column and not m.op else "DOUBLE"
         if not select_parts:
-            # A query that only filters, sorts or slices a previous result is a
-            # projection, not an aggregation with a missing metric declaration.
-            for column,ctype in scope.relations[step.source].items():
-                select_parts.append(f'{_q(step.source)}.{_q(column)} AS {_q(column)}')
-                out_cols.append(column)
-                out_types[column] = ctype
+            raise CompileError("query cần ít nhất 1 metric hoặc group_by.")
         if len(set(out_cols)) != len(out_cols):
             raise CompileError(f"Tên cột kết quả bị trùng: {out_cols}.")
 

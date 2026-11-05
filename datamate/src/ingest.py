@@ -931,14 +931,7 @@ def ingest_business(business_dir: Union[str, Path]) -> BusinessDatabase:
     """
     bpath = Path(business_dir)
     business_id = bpath.name
-    conn = duckdb.connect(
-        ":memory:",
-        config={
-            "enable_external_access": "false",
-            "autoinstall_known_extensions": "false",
-            "autoload_known_extensions": "false",
-        },
-    )
+    conn = duckdb.connect(":memory:")
 
     readme_path = bpath / "README.md"
     readme_text = readme_path.read_text(encoding="utf-8", errors="replace") if readme_path.exists() else ""

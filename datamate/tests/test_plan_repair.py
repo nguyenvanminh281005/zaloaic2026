@@ -6,7 +6,6 @@ from typing import Any, Dict
 import pytest
 
 from src.ingest import ingest_business
-from src.main import _walkin_repairs
 from src.plan_repair import repair_plan
 from src.planner import parse_agent_turn
 from src.query_tool import run_steps
@@ -128,47 +127,6 @@ def test_rounds_are_counted_not_summed(db: Any) -> None:
     })
     repair_plan(turn, db, fold_question("tháng 6/2025 cửa hàng giao bao nhiêu đợt hàng"), [])
     assert _answer(db, turn) == [[3]]
-
-
-def test_customer_top_k_excludes_every_walkin_spelling_before_answer_source(tmp_path: Any) -> None:
-    biz = tmp_path / "biz_walkin_top_k"
-    biz.mkdir()
-    (biz / "ban_hang.csv").write_text(
-        "Mã đơn,Ngày,Khách hàng,Thành tiền,Trạng thái\n"
-        "D1,01/06/2025,Khách lẻ,500,Hoàn thành\n"
-        "D2,01/06/2025,lẻ,400,Hoàn thành\n"
-        "D3,01/06/2025,kl,300,Hoàn thành\n"
-        "D4,01/06/2025,An,200,Hoàn thành\n"
-        "D5,01/06/2025,Bình,100,Hoàn thành\n"
-        "D6,01/06/2025,Cường,50,Hoàn thành\n",
-        encoding="utf-8",
-    )
-    walkin_db = ingest_business(biz)
-    try:
-        turn = _turn({
-            "answer_type": "list",
-            "steps": [{
-                "id": "q1",
-                "tool": "query",
-                "source": "ban_hang",
-                "filters": [JUNE, VALID],
-                "group_by": ["ban_hang.khach_hang"],
-                "metrics": [{"name": "chi_tieu", "agg": "sum", "column": "ban_hang.thanh_tien"}],
-                "order_by": [{"key": "chi_tieu", "desc": True}],
-                "limit": 3,
-            }],
-            "answer_source": ["q1.khach_hang"],
-        })
-        initial = run_steps(walkin_db, turn.steps, turn.answer_source)
-        assert not initial.errors
-        assert initial.rows == [["Khách lẻ"], ["lẻ"], ["kl"]]
-
-        repairs = _walkin_repairs(turn, "Liệt kê 3 khách chi tiêu nhiều nhất trong tháng 6 năm 2025", initial, walkin_db)
-        assert repairs
-        answer = _answer(walkin_db, turn)
-        assert answer == [["An"], ["Bình"], ["Cường"]]
-    finally:
-        walkin_db.close()
 
 
 def test_share_filter_moves_to_the_part_metric(db: Any) -> None:

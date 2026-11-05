@@ -10,7 +10,7 @@ import pytest
 
 from src.atomic_tools import AtomicStep, run_atomic_steps
 from src.ingest import BusinessDatabase, TableMetadata, ingest_business
-from src.main import _advance, _advance_atomic, _QuestionState, _requires_valid_orders, _top_k_plan_issues
+from src.main import _advance, _advance_atomic, _QuestionState, _multi_answer_issues, _requires_valid_orders, _top_k_plan_issues
 from src.planner import AgentTurn, build_business_system_prompt, parse_agent_turn
 from src.plan_repair import repair_plan
 from src.query_tool import Step, run_steps
@@ -199,17 +199,7 @@ def test_missing_attribute_is_distinct_from_failed_execution(db):
     assert result["ok"] and not result["column_exists"]
     assert fold_question("revenue hàng hông kê đơn") == "doanh thu hang khong ke don"
     prompt = build_business_system_prompt("RULEBOOK", BusinessSchemaProfile("fixture", "SCHEMA"))
-    assert "PHẦN BÙ" in prompt and "unanswerable" in prompt
-
-
-def test_query_mode_moves_join_into_its_own_tool():
-    prompt = build_business_system_prompt("RULEBOOK", BusinessSchemaProfile("fixture", "SCHEMA"), tool_mode="query")
-    assert 'join_rows' in prompt and 'key_mapping' in prompt
-    assert 'JSON `ResultTurn`' in prompt
-    assert 'CÔNG THỨC GỌI TOOL `query`' not in prompt
-    assert "KHÔNG join bảng" in build_business_system_prompt(
-        "RULEBOOK", BusinessSchemaProfile("fixture", "SCHEMA"), tool_mode="atomic"
-    )
+    assert "PHẦN BÙ" in prompt and "unanswerable (unans)" in prompt
 
 
 def test_partial_lot_return_excludes_whole_order_with_arbitrary_sheet_name(tmp_path):
@@ -278,6 +268,9 @@ def test_multiple_requested_values_and_implicit_top_five_are_guarded():
         order_by=[{"key": "debt", "desc": True}],
     )], answer_source=["q1"])
     assert _top_k_plan_issues(turn, "cho bảng 5 khách còn nợ nhiều nhất kèm số tiền còn nợ")
+    assert _multi_answer_issues(turn, fold_question("tháng 8 nợ thêm bao nhiêu, trả được bao nhiêu"))
+    assert _multi_answer_issues(turn, fold_question("doanh thu tháng 1, tháng 2, ghi lần lượt"))
+    assert not _multi_answer_issues(turn, fold_question("tổng doanh thu tháng 1 và tháng 2"))
     assert _requires_valid_orders(fold_question("số sản phẩm xuất hiện ở từ 140 đơn hàng khác nhau trở lên"))
 
 

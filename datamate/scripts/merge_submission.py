@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build one complete submission.jsonl from the per-question logs of a (sharded / resumed) run.
 
-`scripts/teacher_generate_sft.py` writes `submission.jsonl` only for the questions of each call, so a
+`scripts/generate_sft_data.py` writes `submission.jsonl` only for the questions of each call, so a
 run that was split into shards or resumed has partial files. The per-question logs are complete:
 this script takes `final_answer` from every `logs/*.json` under --run-dir, writes one line per
 question of --data-dir/questions.jsonl in that order, and abstains on any question without a log.

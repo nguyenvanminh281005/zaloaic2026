@@ -19,9 +19,9 @@ inference_activate
 # All weights/tokenizers must already be downloaded before an offline run.
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 if [[ "${MODE}" == check ]]; then
-    exec "${DATAMATE_VENV}/bin/python" scripts/inference_preflight.py check "$@"
+    exec python scripts/inference_preflight.py check "$@"
 fi
 mkdir -p outputs/run_logs
 LOG="outputs/run_logs/${MODE}_$(date +%Y%m%d_%H%M%S)_$$.log"
 echo "Console log: ${DATAMATE_ROOT}/${LOG}"
-"${DATAMATE_VENV}/bin/python" scripts/inference_preflight.py "${MODE}" "$@" 2>&1 | tee "${LOG}"
+python scripts/inference_preflight.py "${MODE}" "$@" 2>&1 | tee "${LOG}"

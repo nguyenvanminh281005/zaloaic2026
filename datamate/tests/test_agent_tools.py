@@ -8,7 +8,7 @@ import pytest
 from src.ingest import ingest_business
 from src.logging_utils import to_submission_record
 from src.main import _advance, _QuestionState
-from src.planner import AgentTurn, build_business_system_prompt, parse_agent_turn
+from src.planner import build_business_system_prompt, parse_agent_turn
 from src.query_tool import Step, run_steps
 from src.schema import build_schema_profile
 from src.tools import ToolBox
@@ -87,15 +87,12 @@ def test_check_value_exists_distinguishes_missing_values_from_missing_columns(to
     assert absent_column["ok"] and not absent_column["column_exists"] and not absent_column["value_exists"]
 
 
-def test_old_query_mode_uses_small_tools_and_explicit_join(toolbox: ToolBox) -> None:
-    prompt = build_business_system_prompt("", toolbox.profile, tool_mode="query")
+def test_system_prompt_explains_missing_data_and_domain_specific_plans(toolbox: ToolBox) -> None:
+    prompt = build_business_system_prompt("", toolbox.profile)
     assert "check_value_exists" in prompt
-    assert "JSON `ResultTurn`" in prompt
-    for operation in ('filter_rows','join_rows','aggregate','select_columns'):
-        assert operation in prompt
-    assert "hệ thống tự dựng `answer` trực tiếp từ kết quả step đó" in prompt
+    assert "Không thay thuộc tính thiếu bằng cột gần nghĩa" in prompt
     assert "Trả nợ/thu nợ trong kỳ" in prompt
-    assert 'CÔNG THỨC GỌI TOOL `query`' not in prompt
+    assert '"A + B" là một tổ hợp' in prompt
 
 
 def test_find_value_changes_returns_target_date_for_entity(tmp_path) -> None:
@@ -135,78 +132,6 @@ def test_find_value_changes_returns_target_date_for_entity(tmp_path) -> None:
     db.close()
 
 
-def test_find_first_value_date_filters_period_entity_and_exact_target(tmp_path) -> None:
-    biz = tmp_path / "biz_first_value_date"
-    biz.mkdir()
-    (biz / "bang_gia.csv").write_text(
-        "Ngày,Tên hàng,Đơn vị,Đơn giá\n"
-        "01/02/2026,Nước tương Maggi 700ml,chai,30000\n"
-        "02/02/2026,Nước tương Maggi 700ml,chai,30000\n"
-        "03/02/2026,Nước tương Maggi 700ml,chai,31500\n"
-        "04/02/2026,Nước tương Maggi 700ml,chai,31500\n"
-        "02/02/2026,Nước tương Maggi 500ml,chai,31500\n"
-        "01/03/2026,Nước tương Maggi 700ml,thùng,31500\n",
-        encoding="utf-8",
-    )
-    db = ingest_business(biz)
-    box = ToolBox(db, build_schema_profile(db))
-
-    result = box.call(
-        "find_first_value_date",
-        json.dumps(
-            {
-                "table": "bang_gia",
-                "date_column": "ngay",
-                "value_column": "don_gia",
-                "start_date": "2026-02-02",
-                "end_date": "2026-02-28",
-                "filters": [
-                    {"column": "ten_hang", "value": "Nước tương Maggi 700ml"},
-                    {"column": "don_vi", "value": "chai"},
-                ],
-                "target_value": "31.500đ",
-            },
-            ensure_ascii=False,
-        ),
-    )
-
-    assert result["ok"]
-    assert result["found"]
-    assert result["first_date"] == "2026-02-03"
-    assert result["match_count"] == 2
-    db.close()
-
-
-def test_find_first_value_date_returns_not_found_for_empty_period_match(tmp_path) -> None:
-    biz = tmp_path / "biz_first_value_date_empty"
-    biz.mkdir()
-    (biz / "bang_gia.csv").write_text(
-        "Ngày,Tên hàng,Đơn giá\n01/02/2026,Mặt hàng A,30000\n",
-        encoding="utf-8",
-    )
-    db = ingest_business(biz)
-    box = ToolBox(db, build_schema_profile(db))
-
-    result = box.call(
-        "find_first_value_date",
-        json.dumps({
-            "table": "bang_gia",
-            "date_column": "ngay",
-            "value_column": "don_gia",
-            "start_date": "2026-02-01",
-            "end_date": "2026-02-28",
-            "filters": [{"column": "ten_hang", "value": "Mặt hàng A"}],
-            "target_value": 31500,
-        }),
-    )
-
-    assert result["ok"]
-    assert not result["found"]
-    assert result["first_date"] is None
-    assert result["match_count"] == 0
-    db.close()
-
-
 def test_value_change_lookup_is_available_to_both_planner_modes(toolbox: ToolBox) -> None:
     prompt = build_business_system_prompt("", toolbox.profile, tool_mode="query")
     atomic_prompt = build_business_system_prompt("", toolbox.profile, tool_mode="atomic")
@@ -229,33 +154,8 @@ def test_value_change_lookup_is_available_to_both_planner_modes(toolbox: ToolBox
 
     assert "find_value_changes" in prompt
     assert "find_value_changes" in atomic_prompt
-    assert "find_first_value_date" in prompt
-    assert "find_first_value_date" in atomic_prompt
     assert "target_value" in prompt
     assert turn is not None and turn.lookups[0].tool == "find_value_changes"
-
-
-def test_first_value_date_lookup_is_available_to_planner(toolbox: ToolBox) -> None:
-    turn = parse_agent_turn(
-        json.dumps(
-            {
-                "answer_type": "date",
-                "time_periods": [],
-                "lookups": [
-                    {
-                        "tool": "find_first_value_date",
-                        "arg": '{"table":"sales","date_column":"date","value_column":"price",'
-                        '"start_date":"2026-02-01","end_date":"2026-02-28",'
-                        '"filters":[{"column":"product","value":"item"}],"target_value":31500}',
-                    }
-                ],
-                "steps": [],
-            }
-        )
-    )
-
-    assert turn is not None
-    assert turn.lookups[0].tool == "find_first_value_date"
 
 
 def test_query_tool_compiles_parameterized_sql(toolbox: ToolBox) -> None:
@@ -297,15 +197,6 @@ def test_query_tool_step_chaining_and_tiebreak(toolbox: ToolBox) -> None:
     assert out.results["c1"].value == 50.0
 
 
-def test_query_can_sort_and_slice_a_result_without_redeclaring_its_measures(toolbox: ToolBox) -> None:
-    out = run_steps(toolbox.db,[
-        Step(id='q1',tool='query',source=CT,group_by=[f'{CT}.ma_hang'],metrics=[{'name':'tổng_lượng','agg':'sum','column':f'{CT}.so_luong'}]),
-        Step(id='q2',tool='query',source='q1',order_by=[{'key':'tổng_lượng','desc':True}],limit=1),
-    ],['q2.ma_hang'])
-    assert not out.errors
-    assert out.rows == [['SP01']]
-
-
 def _state(qtext: str = "Tháng 1/2025 giá nhập bình quân Mì Omachi sườn hầm?") -> _QuestionState:
     return _QuestionState(
         q_rec={"id": "q_test", "question": qtext, "as_of_date": "2026-08-05"},
@@ -339,7 +230,6 @@ def test_agent_abstains_after_max_retries(toolbox: ToolBox) -> None:
 def test_parse_agent_turn_and_submission_record() -> None:
     turn = parse_agent_turn('{"answer_type": "list", "lookups": [' + ",".join(['{"tool": "resolve_time", "arg": "hôm qua"}'] * 12) + "]}")
     assert turn is not None and len(turn.lookups) == 8
-    assert "template_id" not in AgentTurn.model_fields
     assert to_submission_record({"id": "a", "type": "unanswerable", "reason": 3}) == {"id": "a", "type": "unanswerable"}
     assert to_submission_record({"id": "a", "type": "number", "answer": float("nan")}) == {"id": "a", "type": "abstain"}
 
@@ -400,21 +290,6 @@ def test_fanout_guard_and_cancel_rate_contradiction(sales_box: ToolBox) -> None:
         ],
     }
     assert "Mâu thuẫn" in run_steps(sales_box.db, [Step(**contra)], []).errors[0]
-
-
-def test_query_count_can_explicitly_include_or_exclude_repeated_order_ids(sales_box: ToolBox) -> None:
-    step = {
-        "id": "q1",
-        "tool": "query",
-        "source": "chi_tiet_don",
-        "metrics": [
-            {"name": "rows", "agg": "count", "column": "chi_tiet_don.ma_don_hang"},
-            {"name": "orders", "agg": "count", "column": "chi_tiet_don.ma_don_hang", "distinct": True},
-        ],
-    }
-    out = run_steps(sales_box.db, [Step(**step)], [])
-    assert not out.errors
-    assert out.rows == [[5, 4]]
 
 
 def test_order_by_and_answer_source_accept_function_form(sales_box: ToolBox) -> None:

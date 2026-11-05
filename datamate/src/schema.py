@@ -7,7 +7,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from rapidfuzz import fuzz, process
 
-from src.business_context import business_context_toc
 from src.ingest import BusinessDatabase, TableMetadata
 
 
@@ -36,13 +35,12 @@ class BusinessSchemaProfile:
     value_entries: List[ValueEntry] = field(default_factory=list)
     low_cardinality_values: Dict[Tuple[str, str], List[str]] = field(default_factory=dict)
     min_max_dates: Dict[Tuple[str, str], Tuple[str, str]] = field(default_factory=dict)
-    business_context_toc: List[str] = field(default_factory=list)
 
 
 def build_schema_profile(db: BusinessDatabase, max_unique_for_index: int = 5000) -> BusinessSchemaProfile:
     """Profile all tables in the in-memory DuckDB instance once per business_id:
     - Extract column names, original headers, types, sample values, and date ranges.
-    - Extract low-cardinality values and up to three examples per column for the schema prompt.
+    - Extract low-cardinality categorical values (e.g. status, payment method, unit, group) to show directly in schema.
     - Build an in-memory RapidFuzz index over entity columns (product names, codes, customer names, active ingredients, etc.).
     """
     value_entries: List[ValueEntry] = []
@@ -55,6 +53,11 @@ def build_schema_profile(db: BusinessDatabase, max_unique_for_index: int = 5000)
         readme_end_date = f"{int(m_end.group(3)):04d}-{int(m_end.group(2)):02d}-{int(m_end.group(1)):02d}"
 
     schema_lines: List[str] = []
+    if db.readme_text.strip():
+        schema_lines.append("### MÔ TẢ CỬA HÀNG & QUY ƯỚC DỮ LIỆU (`README.md`)")
+        schema_lines.append(db.readme_text.strip())
+        schema_lines.append("")
+
     schema_lines.append("### CẤU TRÚC BẢNG DỮ LIỆU TRONG DUCKDB")
 
     for tname, tmeta in db.tables.items():
@@ -87,7 +90,7 @@ def build_schema_profile(db: BusinessDatabase, max_unique_for_index: int = 5000)
                 except Exception:
                     pass
 
-            # Inspect distinct values to show complete small value sets or a short sample.
+            # If text column, inspect distinct values
             if "VARCHAR" in col_type.upper():
                 try:
                     dist_rows = db.conn.execute(
@@ -96,28 +99,18 @@ def build_schema_profile(db: BusinessDatabase, max_unique_for_index: int = 5000)
                     dist_vals = [str(r[0]).strip() for r in dist_rows if str(r[0]).strip()]
                 except Exception:
                     dist_vals = []
-            else:
-                try:
-                    dist_rows = db.conn.execute(
-                        f'SELECT DISTINCT "{col}" FROM "{tname}" WHERE "{col}" IS NOT NULL LIMIT 11'
-                    ).fetchall()
-                    dist_vals = [str(r[0]).strip() for r in dist_rows if str(r[0]).strip()]
-                except Exception:
-                    dist_vals = []
 
-            is_date_col = (tname, col) in min_max_dates
-            if "VARCHAR" in col_type.upper() and not is_date_col and 1 <= len(dist_vals) <= 15:
-                low_card[(tname, col)] = dist_vals
+                is_date_col = (tname, col) in min_max_dates
+                if not is_date_col and 1 <= len(dist_vals) <= 15:
+                    # Low cardinality categorical column -> display all distinct values directly in schema!
+                    low_card[(tname, col)] = dist_vals
+                    vals_preview = ", ".join(f"`{v[:40]}`" for v in dist_vals[:10])
+                    note_parts.append(f"Giá trị ({len(dist_vals)}): {vals_preview}")
+                elif not is_date_col and len(dist_vals) > 15:
+                    vals_preview = ", ".join(f"`{v[:35]}`" for v in dist_vals[:3])
+                    note_parts.append(f"VD ({len(dist_vals)}): {vals_preview}")
 
-            if 1 <= len(dist_vals) <= 10:
-                vals_preview = ", ".join(f"`{v}`" for v in dist_vals)
-                note_parts.append(f"Giá trị ({len(dist_vals)}): {vals_preview}")
-            elif len(dist_vals) > 10:
-                vals_preview = ", ".join(f"`{v}`" for v in dist_vals[:3])
-                note_parts.append(f"VD: {vals_preview}")
-
-            # Index text entity values for exact lookup tools, excluding date columns.
-            if "VARCHAR" in col_type.upper():
+                # Index entity values for fuzzy linking (skip pure date strings or huge columns)
                 if not is_date_col and 1 <= len(dist_vals) <= max_unique_for_index:
                     for v in dist_vals:
                         if len(v) >= 2:
@@ -151,7 +144,6 @@ def build_schema_profile(db: BusinessDatabase, max_unique_for_index: int = 5000)
         value_entries=value_entries,
         low_cardinality_values=low_card,
         min_max_dates=min_max_dates,
-        business_context_toc=business_context_toc(db.readme_text),
     )
 
 

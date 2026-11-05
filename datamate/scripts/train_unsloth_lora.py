@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """bf16 LoRA SFT of Qwen3.5-4B with Unsloth on the harvested agent turns.
 
-Data: outputs/sft_data/sft_{train,val}.jsonl from scripts/teacher_harvest_sft.py, one example =
+Data: outputs/sft_data/sft_{train,val}.jsonl from scripts/harvest_verified_sft.py, one example =
 {"messages": [system, user, (assistant, user)..., assistant(target JSON)]}.
 
 Each example is rendered with the student chat template with thinking OFF, the same string
@@ -120,7 +120,7 @@ def main() -> None:
     if args.limit:
         train_rows, val_rows = train_rows[: args.limit], val_rows[: max(1, args.limit // 4)]
     if not train_rows:
-        raise SystemExit(f"no training data at {args.train_data}; run scripts/run_teacher_distill.sh first")
+        raise SystemExit(f"no training data at {args.train_data}; run scripts/run_distill_sft_data.sh first")
 
     if args.dry_run:
         from transformers import AutoTokenizer

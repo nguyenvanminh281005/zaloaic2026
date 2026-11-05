@@ -2,8 +2,6 @@
 FROM vllm/vllm-openai:latest
 
 WORKDIR /workspace/datamate
-RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap libseccomp2 \
-    && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements and install offline-ready packages
 COPY requirements.txt .
@@ -13,7 +11,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY configs/ ./configs/
 COPY src/ ./src/
 COPY scripts/ ./scripts/
-COPY docs/data-agent-example-*.reference.txt ./docs/
 COPY tests/ ./tests/
 COPY README.md predict.sh ./
 # Model weights directory (populated via scripts/download_models.py prior to docker build)

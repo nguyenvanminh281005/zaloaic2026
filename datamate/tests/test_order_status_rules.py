@@ -1,14 +1,11 @@
 """Revenue, cancelled counts and cancellation rates must use different populations."""
-from types import SimpleNamespace
-
 import pytest
 
 from src.ingest import ingest_business
-from src.main import _atomic_issues, _result_issues, _semantic_issues
+from src.main import _atomic_issues, _semantic_issues
 from src.planner import AgentTurn, AtomicTurn
 from src.atomic_tools import AtomicStep, run_atomic_steps
 from src.query_tool import Filter, Step, run_steps
-from src.result_tools import ResultStep
 from src.schema import build_schema_profile
 from src.tools import ToolBox
 
@@ -62,25 +59,6 @@ def test_cancelled_count_counts_orders_not_lines_or_returns(db):
     result = run_steps(db, good.steps, [])
     assert not result.errors and result.rows == [[1]]  # D2 has two lines; D3 is returned
     assert any("Đếm đơn huỷ" in x for x in _semantic_issues(turn([VALID], metric), question, db))
-
-
-def test_order_counting_warns_when_plan_counts_repeated_order_keys(db):
-    question = "Tháng 12/2025 có bao nhiêu đơn hàng?"
-    query = turn([VALID], {"name": "n", "agg": "count", "column": ORDER})
-    assert any("count thường" in issue for issue in _semantic_issues(query, question, db))
-
-    query.steps[0].metrics[0].distinct = True
-    assert not any("count thường" in issue for issue in _semantic_issues(query, question, db))
-
-    result = SimpleNamespace(
-        steps=[ResultStep(
-            id="r1",
-            tool="aggregate",
-            source_id="ban_hang",
-            measures=[{"name": "n", "op": "count", "column": "ma_hoa_don"}],
-        )],
-    )
-    assert any("count thường" in issue for issue in _result_issues(result, question, None))
 
 
 def test_cancellation_rate_denominator_contains_all_statuses(db):
