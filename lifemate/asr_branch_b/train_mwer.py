@@ -56,6 +56,25 @@ def unique_hypotheses(sequences, start_token, eos_token):
     return result
 
 
+def generate_candidates(model, features, prefix_tokens, nbest, max_new_tokens):
+    """Keep raw beam sequences, including the forced prefix and generated EOS."""
+    import copy
+    import torch
+    from transformers.generation import GenerationMixin
+
+    config = copy.deepcopy(model.generation_config)
+    config.forced_decoder_ids = None
+    prefix = torch.tensor([prefix_tokens], device=features.device, dtype=torch.long)
+    # Whisper.generate postprocesses segments and can strip EOS/prefix tokens.
+    # MWER must score the original complete sequences, not display transcripts.
+    return GenerationMixin.generate(
+        model, input_features=features, decoder_input_ids=prefix,
+        generation_config=config, num_beams=nbest, num_return_sequences=nbest,
+        do_sample=False, length_penalty=0.0, max_new_tokens=max_new_tokens,
+        return_dict_in_generate=False, use_cache=True,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True)
@@ -139,7 +158,7 @@ def main():
             features = processor.feature_extractor(read_wav(clip.audio), sampling_rate=SAMPLE_RATE, return_tensors="pt").input_features.cuda()
             model.eval()
             with torch.no_grad(), torch.autocast("cuda", dtype=dtype):
-                generated = model.generate(input_features=features, language="vi", task="transcribe", num_beams=args.nbest, num_return_sequences=args.nbest, do_sample=False, length_penalty=0.0, max_new_tokens=args.max_new_tokens, use_cache=True)
+                generated = generate_candidates(model, features, tokenizer.prefix_tokens, args.nbest, args.max_new_tokens)
                 hypotheses = unique_hypotheses(generated, start, eos)
                 values = [sequence_score(model, features, h, prefix_length)[0] for h in hypotheses]
             errors = torch.tensor([word_errors(clip.text, tokenizer.decode(h, skip_special_tokens=True)) for h in hypotheses], dtype=torch.float32, device="cuda")

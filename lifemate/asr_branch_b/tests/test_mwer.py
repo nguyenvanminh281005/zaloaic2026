@@ -9,6 +9,29 @@ except ImportError:
 
 
 class RiskTests(unittest.TestCase):
+    @unittest.skipIf(torch is None, "PyTorch is required")
+    def test_raw_whisper_beams_keep_prefix_and_eos_for_scoring(self):
+        from transformers import WhisperConfig, WhisperForConditionalGeneration
+        from train_mwer import generate_candidates
+        model = WhisperForConditionalGeneration(WhisperConfig(
+            vocab_size=32, num_mel_bins=4, d_model=8,
+            encoder_layers=1, decoder_layers=1, encoder_attention_heads=2,
+            decoder_attention_heads=2, encoder_ffn_dim=16, decoder_ffn_dim=16,
+            max_source_positions=4, max_target_positions=12,
+            decoder_start_token_id=1, bos_token_id=1, eos_token_id=2,
+            pad_token_id=2, suppress_tokens=[], begin_suppress_tokens=[],
+        )).eval()
+        model.generation_config.forced_eos_token_id = 2
+        with torch.no_grad():
+            sequences = generate_candidates(model, torch.randn(1, 4, 8), [1, 3, 4], 4, 3)
+        self.assertEqual(sequences.shape[0], 4)
+        for row in sequences.tolist():
+            self.assertEqual(row[:3], [1, 3, 4])
+            self.assertIn(2, row[3:])
+        candidates = unique_hypotheses(sequences, 1, 2)
+        self.assertGreaterEqual(len(candidates), 2)
+        self.assertTrue(all(h[:2] == [3, 4] and h[-1] == 2 for h in candidates))
+
     def test_word_error_counts_include_insertions_deletions(self):
         self.assertEqual(word_errors("Tôi muốn cà phê", "tôi muốn trà"), 2)
         self.assertEqual(word_errors("", "thêm từ"), 2)
