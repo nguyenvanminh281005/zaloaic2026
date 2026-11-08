@@ -31,13 +31,13 @@ if not manifests:
     manifests = [unpacked / "data/train/train.jsonl"]
 if len(manifests) != 1:
     raise RuntimeError(f"Ambiguous ASR datasets: {manifests}")
-checkpoint_name = globals().get("CE_CHECKPOINT_NAME", "checkpoint-epoch-002")
-checkpoints = sorted({p.parent for p in inputs.rglob("config.json") if p.parent.name == checkpoint_name and ((p.parent / "model.safetensors").is_file() or (p.parent / "pytorch_model.bin").is_file() or (p.parent / "model.safetensors.index.json").is_file())})
-if not checkpoints:
-    raise RuntimeError(f"Attach CE kernel output containing {checkpoint_name}; requested weights not found")
-if len(checkpoints) != 1:
-    raise RuntimeError(f"Ambiguous CE outputs: {checkpoints}")
-checkpoint = checkpoints[0]
+sys.path.insert(0, str(work))
+from src.kaggle_inputs import find_ce_checkpoint
+
+checkpoint = find_ce_checkpoint(
+    inputs, globals().get("CE_CHECKPOINT_NAME", "checkpoint-epoch-002"),
+    globals().get("CE_DATASET_NAME"),
+)
 print(f"Continuing CE checkpoint: {checkpoint}", flush=True)
 common = [sys.executable, "-u", "train_mwer.py", "--data-dir", str(manifests[0].parent.parent), "--checkpoint", str(checkpoint), "--nbest", "4", "--learning-rate", "1e-6", "--ce-weight", "0.1", "--epochs", "1"]
 subprocess.run(common + ["--output-dir", "/kaggle/working/mwer-smoke", "--max-audios", "2", "--smoke-test"], cwd=work, check=True)

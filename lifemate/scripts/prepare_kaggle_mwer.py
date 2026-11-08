@@ -18,9 +18,10 @@ def main():
     root = Path(__file__).resolve().parents[1]
     destination = root / "outputs/kaggle/mwer/kernel"
     destination.mkdir(parents=True, exist_ok=True)
-    files = {name: (root / "asr_branch_b" / name).read_text(encoding="utf-8") for name in ("train.py", "train_mwer.py", "src/__init__.py", "src/asr.py")}
+    files = {name: (root / "asr_branch_b" / name).read_text(encoding="utf-8") for name in ("train.py", "train_mwer.py", "src/__init__.py", "src/asr.py", "src/kaggle_inputs.py")}
     runner = (root / "scripts/kaggle_train_mwer.py").read_text(encoding="utf-8")
     header = "CE_CHECKPOINT_NAME = " + repr(f"checkpoint-epoch-{args.ce_epoch:03d}") + "\n"
+    header += "CE_DATASET_NAME = " + repr(args.ce_dataset.rstrip("/").split("/")[-1] if args.ce_dataset else None) + "\n"
     (destination / "kaggle_train_mwer.py").write_text(header + "CODE_FILES = " + repr(files) + "\n" + runner, encoding="utf-8")
     metadata = {"id": f"{args.username}/lifemate-asr-mwer", "title": "LifeMate ASR MWER", "code_file": "kaggle_train_mwer.py", "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True, "dataset_sources": [f"{args.username}/lifemate-asr-training"], "kernel_sources": [args.ce_kernel], "competition_sources": []}
     if args.ce_dataset:
