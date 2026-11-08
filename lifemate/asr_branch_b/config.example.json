@@ -1,0 +1,11 @@
+{
+  "model_id": "vinai/PhoWhisper-medium",
+  "language": "vi",
+  "epochs": 3,
+  "batch_size": 2,
+  "error_weight": 1.5,
+  "learning_rate": 0.00001,
+  "warmup_steps": 50,
+  "precision": "bf16",
+  "seed": 0
+}
