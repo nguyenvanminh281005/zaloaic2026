@@ -52,8 +52,10 @@ def main() -> None:
         finals = {s["audio"] for s in samples}
         for name, keys in (("all", audios), ("final request", [a for a in audios if a in finals]), ("history turns", [a for a in audios if a not in finals])):
             if keys:
-                score, words = wer([gold[a] for a in keys], [done[a] for a in keys])
-                print(f"WER {name:<14}: {100 * score:.2f}%  ({len(keys)} clips, {words} words)")
+                refs, hyps = [gold[a] for a in keys], [done[a] for a in keys]
+                score, words = wer(refs, hyps)
+                norm, _ = wer(refs, hyps, canonical=True)
+                print(f"WER {name:<14}: {100 * score:.2f}%  normalized {100 * norm:.2f}%  ({len(keys)} clips, {words} words)")
 
 
 if __name__ == "__main__":
