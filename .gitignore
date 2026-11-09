@@ -18,3 +18,4 @@
 **/.pytest_cache/
 *ref/
 datamate/unsloth_compiled_cache/
+kaggle/
