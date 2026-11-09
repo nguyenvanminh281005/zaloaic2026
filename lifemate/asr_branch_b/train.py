@@ -46,6 +46,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--check-data", action="store_true", help="Validate and count data without loading a model")
     parser.add_argument("--baseline-predictions", type=Path, help="Reuse predictions made by the same initial baseline checkpoint")
     parser.add_argument("--save-total-limit", type=int, default=0, help="Retain this many completed epoch checkpoints; 0 keeps all")
+    parser.add_argument("--start-epoch", type=int, default=0, help="Epochs the --checkpoint already has when it carries no training_state.pt; the LR schedule starts there with a fresh optimizer and a new warmup")
+    parser.add_argument("--sgd-epochs", type=int, default=0, help="Switch from AdamW to SGD with momentum for the last N epochs")
+    parser.add_argument("--sgd-lr", type=float, default=5e-3)
+    parser.add_argument("--sgd-momentum", type=float, default=0.9)
+    parser.add_argument("--decode-batch-size", type=int, default=None, help="Batch size for decoding train/dev between epochs (default: --batch-size)")
     parser.add_argument("--training-state-policy", choices=("all", "final"), default="all", help="Save optimizer/resume state every epoch or only at the final epoch")
     return parser.parse_args()
 
@@ -440,7 +445,7 @@ def main() -> None:
 
     if args.smoke_test:
         # Stress the longest targets, rather than only the first short utterances.
-        train_clips = sorted(train_clips, key=lambda c: len(c.text), reverse=True)[:2]
+        train_clips = sorted(train_clips, key=lambda c: len(c.text), reverse=True)[: max(2, config["batch_size"])]
         if validation_clips is not None:
             validation_clips = validation_clips[:2]
 
@@ -454,13 +459,16 @@ def main() -> None:
 
     steps_per_epoch = math.ceil(len(train_clips) / config["batch_size"])
     total_steps = steps_per_epoch * config["epochs"]
+    if not 0 <= args.start_epoch < config["epochs"] or not 0 <= args.sgd_epochs <= config["epochs"] - args.start_epoch:
+        raise ValueError("need 0 <= --start-epoch < epochs and --sgd-epochs <= epochs - --start-epoch")
+    sgd_from = config["epochs"] - args.sgd_epochs
+    decode_batch = args.decode_batch_size or config["batch_size"]
     optimizer = torch.optim.AdamW(model.parameters(), lr=config["learning_rate"], weight_decay=0.01, foreach=False)
     warmup = config["warmup_steps"]
+    offset = args.start_epoch * steps_per_epoch
     scheduler = torch.optim.lr_scheduler.LambdaLR(
         optimizer,
-        lambda step: min(1.0, (step + 1) / warmup) * max(0.0, 1 - step / total_steps)
-        if warmup
-        else max(0.0, 1 - step / total_steps),
+        lambda step: (min(1.0, (step + 1) / warmup) if warmup else 1.0) * max(0.0, 1 - (step + offset) / total_steps),
     )
     scaler = torch.cuda.amp.GradScaler(enabled=amp_dtype == torch.float16)
     state_path = checkpoint / "training_state.pt"
@@ -485,14 +493,14 @@ def main() -> None:
         train_predictions = aligned_predictions(train_clips, read_predictions(cached_predictions))
         print(f"resuming at epoch {initial_epoch + 1}", flush=True)
     else:
-        initial_epoch = 0
-        global_step = 0
+        initial_epoch = args.start_epoch
+        global_step = offset
         train_predictions = aligned_predictions(train_clips, read_predictions(args.baseline_predictions)) if args.baseline_predictions else prediction_batches(
             train_clips,
             processor,
             model,
             torch,
-            config["batch_size"],
+            decode_batch,
             amp_dtype,
             config.get("language", "vi"),
         )
@@ -510,7 +518,7 @@ def main() -> None:
                 processor,
                 model,
                 torch,
-                config["batch_size"],
+                decode_batch,
                 amp_dtype,
                 config.get("language", "vi"),
             )
@@ -535,11 +543,22 @@ def main() -> None:
             smoke_test=True,
             scaler=scaler,
         )
-        print(f"smoke test passed: {batch_count} batch, weighted loss={loss:.4f}", flush=True)
+        print(f"smoke test passed: {batch_count} batch, weighted loss={loss:.4f}, peak GPU {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB", flush=True)
         return
 
     start_time = time.monotonic()
     for epoch in range(initial_epoch, config["epochs"]):
+        if epoch == sgd_from and args.sgd_epochs:
+            # Last epochs: SGD with momentum, its own short warmup and a linear decay to zero.
+            del optimizer, scheduler
+            torch.cuda.empty_cache()
+            optimizer = torch.optim.SGD(model.parameters(), lr=args.sgd_lr, momentum=args.sgd_momentum)
+            sgd_steps = args.sgd_epochs * steps_per_epoch
+            scheduler = torch.optim.lr_scheduler.LambdaLR(
+                optimizer,
+                lambda step: (min(1.0, (step + 1) / warmup) if warmup else 1.0) * max(0.0, 1 - step / sgd_steps),
+            )
+            print(f"epoch {epoch + 1}: switched to SGD lr={args.sgd_lr} momentum={args.sgd_momentum}", flush=True)
         loss, batches = train_epoch(
             train_clips,
             train_predictions,
@@ -560,7 +579,7 @@ def main() -> None:
             processor,
             model,
             torch,
-            config["batch_size"],
+            decode_batch,
             amp_dtype,
             config.get("language", "vi"),
         )
@@ -570,7 +589,7 @@ def main() -> None:
             train_predictions,
         )
         record = print_metrics("train", epoch + 1, train_clips, train_predictions)
-        record.update({"weighted_loss": loss, "global_step": global_step})
+        record.update({"weighted_loss": loss, "global_step": global_step, "optimizer": type(optimizer).__name__, "peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2)})
         append_jsonl(log_path, record)
 
         if validation_clips is not None:
@@ -579,7 +598,7 @@ def main() -> None:
                 processor,
                 model,
                 torch,
-                config["batch_size"],
+                decode_batch,
                 amp_dtype,
                 config.get("language", "vi"),
             )
@@ -603,7 +622,8 @@ def main() -> None:
             validation_predictions,
             scaler,
             torch,
-            save_training_state=(args.training_state_policy == "all" or epoch + 1 == config["epochs"]),
+            # The resume path rebuilds AdamW, so SGD-phase states are not saved.
+            save_training_state=(args.training_state_policy == "all" or epoch + 1 == config["epochs"]) and epoch < sgd_from,
         )
         print(f"saved checkpoint: {checkpoint_dir}", flush=True)
         prune_checkpoints(args.output_dir, args.save_total_limit)
