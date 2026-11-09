@@ -5,7 +5,7 @@ import json
 import time
 from pathlib import Path
 
-from src.asr import build_asr, read_wav, wer
+from src.asr import build_asr, change_speed, consensus, read_wav, wer
 from src.data import DEFAULT_ROOT, audio_path, gold_transcripts, load_samples, load_transcripts, read_ids, user_audios
 
 
@@ -20,6 +20,7 @@ def main() -> None:
     parser.add_argument("--device", default=None)
     parser.add_argument("--dtype", default=None, help="torch dtype, default float16 (Whisper) / bfloat16 (Qwen3-ASR)")
     parser.add_argument("--out", type=Path, default=None, help="Default: outputs/transcripts/<split>__<model>.jsonl")
+    parser.add_argument("--tta", type=float, nargs="*", default=[], help="Test-time augmentation: also decode the audio at these speeds (e.g. 0.9 1.1) and keep the consensus hypothesis")
     args = parser.parse_args()
 
     samples = load_samples(args.root, args.split, read_ids(args.ids) if args.ids else None)
@@ -39,7 +40,11 @@ def main() -> None:
                 batch = todo[i : i + args.batch_size]
                 waves = [read_wav(audio_path(args.root, args.split, a)) for a in batch]
                 seconds += sum(len(w) for w in waves) / 16000
-                for a, text in zip(batch, asr.transcribe(waves)):
+                texts = asr.transcribe(waves)
+                if args.tta:
+                    variants = [asr.transcribe([change_speed(w, f) for w in waves]) for f in args.tta]
+                    texts = [consensus([t, *(v[i] for v in variants)]) for i, t in enumerate(texts)]
+                for a, text in zip(batch, texts):
                     f.write(json.dumps({"audio": a, "text": text}, ensure_ascii=False) + "\n")
                     done[a] = text
                 f.flush()

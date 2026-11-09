@@ -35,6 +35,23 @@ def test_wer_canonical():
     assert wer(refs, hyps, canonical=True)[0] == 0.0
 
 
+def test_change_speed_length():
+    import numpy as np
+
+    from src.asr import change_speed
+
+    audio = np.zeros(16000, dtype=np.float32)
+    assert len(change_speed(audio, 1.0)) == 16000
+    assert len(change_speed(audio, 1.25)) == 12800 and len(change_speed(audio, 0.8)) == 20000
+
+
+def test_consensus_picks_the_majority_and_keeps_the_first_on_ties():
+    from src.asr import consensus
+
+    assert consensus(["đặt báo thức 5 giờ", "đặt bảo thức năm giờ", "đặt báo thức năm giờ"]) == "đặt báo thức 5 giờ"
+    assert consensus(["hủy lịch", "huỷ lịnh"]) == "hủy lịch"
+
+
 def test_fold_split_partitions_ids():
     from scripts.finetune_asr import fold_split
 

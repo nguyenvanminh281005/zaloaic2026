@@ -109,6 +109,21 @@ def wer(refs: Sequence[str], hyps: Sequence[str], canonical: bool = False) -> Tu
     return (edits / words if words else 0.0), words
 
 
+def change_speed(audio: np.ndarray, factor: float) -> np.ndarray:
+    """Play `factor` times faster (pitch moves with it), by linear resampling."""
+    if factor == 1.0:
+        return audio
+    n = max(1, int(round(len(audio) / factor)))
+    return np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
+
+
+def consensus(hyps: Sequence[str]) -> str:
+    """Test-time augmentation vote: the hypothesis with the smallest total word edit distance to the others (the first wins ties)."""
+    words = [normalize_text(h, canonical=True) for h in hyps]
+    costs = [sum(edit_distance(w, o) for o in words) for w in words]
+    return hyps[costs.index(min(costs))]
+
+
 class ASR:
     """Batch speech-to-text; greedy decoding."""
 

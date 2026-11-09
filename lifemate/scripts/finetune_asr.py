@@ -85,12 +85,17 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=1e-5)
     parser.add_argument("--warmup", type=int, default=50)
     parser.add_argument("--optim", choices=["adamw", "adamw8bit"], default="adamw", help="adamw8bit (bitsandbytes) fits a 16 GB card")
+    parser.add_argument("--sgd-from-epoch", type=int, default=0, help="Switch to SGD with momentum from this epoch (1-based) to the end; 0 = AdamW throughout")
+    parser.add_argument("--sgd-lr", type=float, default=5e-3)
+    parser.add_argument("--sgd-momentum", type=float, default=0.9)
     parser.add_argument("--spec-augment", action="store_true", help="SpecAugment time/feature masking during training")
     parser.add_argument("--freeze-encoder-layers", type=int, default=0, help="Freeze the conv stem and the first N encoder layers")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     if args.batch_size % args.grad_accum:
         parser.error("--batch-size must be a multiple of --grad-accum")
+    if args.sgd_from_epoch and not 1 < args.sgd_from_epoch <= args.epochs:
+        parser.error("--sgd-from-epoch must be in 2..--epochs")
 
     from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
@@ -144,6 +149,14 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     step, start = 0, time.monotonic()
     for epoch in range(args.epochs):
+        if args.sgd_from_epoch and epoch + 1 == args.sgd_from_epoch:
+            # SGD with momentum for the remaining epochs: its own warmup, then a linear decay to zero.
+            del optimizer, scheduler
+            torch.cuda.empty_cache()
+            optimizer = torch.optim.SGD(params, lr=args.sgd_lr, momentum=args.sgd_momentum)
+            sgd_steps = steps - step
+            scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: min(1.0, (s + 1) / args.warmup) * max(0.0, 1 - s / sgd_steps))
+            print(f"epoch {epoch + 1}: switched to SGD lr {args.sgd_lr} momentum {args.sgd_momentum}", flush=True)
         order = list(range(len(base))) + rng.sample(range(len(base), len(data)), round(args.extra_weight * len(extra)))
         rng.shuffle(order)
         for b in range(0, len(order), args.batch_size):
@@ -166,7 +179,7 @@ def main() -> None:
             if step % 25 == 0 or step == steps:
                 print(f"epoch {epoch + 1} step {step}/{steps} loss {loss.item():.4f} lr {scheduler.get_last_lr()[0]:.2e} {time.monotonic() - start:.0f}s", flush=True)
 
-        row = {"epoch": epoch + 1, "step": step, "seconds": round(time.monotonic() - start)}
+        row = {"epoch": epoch + 1, "optimizer": type(optimizer).__name__, "step": step, "seconds": round(time.monotonic() - start)}
         if evals:
             raw, norm, _ = evaluate(model, processor, evals, eval_waves, args.eval_batch_size, device)
             row.update(wer=round(raw, 4), wer_normalized=round(norm, 4))
