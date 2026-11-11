@@ -6,54 +6,78 @@
 <title>Từng bước agent</title>
 <style>
 :root {
-  --bg: #f3f5f8; --surface: #ffffff; --raised: #f7f9fc; --ink: #172033; --muted: #5b6579; --line: #d9dfe8; --accent: #2558d6;
-  --sub-bg: #fbdfdc; --sub-ink: #9c1f17; --ins-bg: #fdeccb; --ins-ink: #7d4e00; --del-ink: #9c1f17;
-  --good-bg: #dcf2e5; --good-ink: #17663f; --bad-bg: #fbdfdc; --bad-ink: #9c1f17; --warn-bg: #fdeccb; --warn-ink: #7d4e00;
-  --same-bg: #e8ebf1; --same-ink: #4a5468; --code: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --bg: #ffffff; --surface: #ffffff; --raised: #f7f8fa; --ink: #111827; --muted: #6b7280; --line: #e5e7eb; --line-soft: #f0f1f4; --accent: #2563eb;
+  --sub-bg: #fee2e2; --sub-ink: #991b1b; --ins-bg: #fef3c7; --ins-ink: #92400e; --del-ink: #b91c1c;
+  --good-bg: #ecfdf5; --good-ink: #047857; --bad-bg: #fef2f2; --bad-ink: #b91c1c; --warn-bg: #fffbeb; --warn-ink: #b45309;
+  --same-bg: #f3f4f6; --same-ink: #4b5563; --code: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .06);
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #10151f; --surface: #1a2130; --raised: #202839; --ink: #e8ecf3; --muted: #a0aabc; --line: #2d3648; --accent: #8ea8ff;
-    --sub-bg: #4a1f1c; --sub-ink: #ffb4ad; --ins-bg: #49360f; --ins-ink: #ffd27d; --del-ink: #ff9d94;
-    --good-bg: #173a29; --good-ink: #86e0b0; --bad-bg: #4a1f1c; --bad-ink: #ffb4ad; --warn-bg: #49360f; --warn-ink: #ffd27d;
-    --same-bg: #2a3243; --same-ink: #c0c8d6;
-    color-scheme: dark;
-  }
-}
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 "Segoe UI", system-ui, Arial, sans-serif; }
-.page { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 18px; }
-nav.tabs { display: flex; gap: 6px; }
-nav.tabs a { color: var(--muted); text-decoration: none; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); font-size: 13.5px; }
-nav.tabs a[aria-current] { color: var(--surface); background: var(--accent); border-color: var(--accent); }
-h1 { margin: 0; font-size: 26px; line-height: 1.2; }
-.lede { margin: 4px 0 0; color: var(--muted); }
-.stats { display: flex; flex-wrap: wrap; gap: 10px 32px; }
-.stat b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.stat span { font-size: 13px; color: var(--muted); }
-.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; position: sticky; top: 0; z-index: 2; background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line); }
-.controls label { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
-.controls select, .controls input { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; max-width: 340px; }
-.controls input { width: 220px; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+.page { max-width: 1180px; margin: 0 auto; padding: 28px 24px 56px; display: grid; gap: 22px; }
+
+.hero { position: relative; overflow: hidden; border-radius: 18px; padding: 22px 26px 26px; color: #fff; display: grid; gap: 22px;
+  background: radial-gradient(circle at 88% -10%, rgba(255, 255, 255, .22), transparent 42%), linear-gradient(120deg, #1e3a8a 0%, #2563eb 48%, #7c3aed 100%);
+  box-shadow: 0 10px 30px -12px rgba(37, 99, 235, .55); }
+.topbar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
+.brand .dot { width: 30px; height: 30px; border-radius: 9px; background: #fff; color: #2563eb; display: grid; place-items: center; font-size: 13px; font-weight: 800; }
+.brand small { color: rgba(255, 255, 255, .75); font-weight: 400; }
+nav.tabs { display: inline-flex; gap: 2px; padding: 3px; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .22); border-radius: 10px; }
+nav.tabs a { color: rgba(255, 255, 255, .85); text-decoration: none; padding: 6px 14px; border-radius: 7px; font-size: 13.5px; font-weight: 500; }
+nav.tabs a:hover { color: #fff; background: rgba(255, 255, 255, .1); }
+nav.tabs a[aria-current] { color: #1e3a8a; background: #fff; font-weight: 600; }
+h1 { margin: 0; font-size: 30px; line-height: 1.2; letter-spacing: -.01em; }
+.lede { margin: 6px 0 0; color: rgba(255, 255, 255, .85); max-width: 80ch; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.stat { --tone: #2563eb; --tone-soft: #eff4ff; font: inherit; text-align: left; cursor: pointer; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--tone); border-radius: 12px; padding: 12px 16px 14px; box-shadow: var(--shadow); display: grid; gap: 4px; transition: transform .15s, box-shadow .15s; }
+.stat:hover { transform: translateY(-2px); box-shadow: 0 8px 20px -10px rgba(16, 24, 40, .25); }
+.stat[aria-pressed=true] { background: linear-gradient(160deg, var(--tone-soft), #fff 70%); border-color: var(--tone); }
+.stat.sec-dev { --tone: #2563eb; --tone-soft: #eff4ff; }
+.stat.sec-unseen { --tone: #7c3aed; --tone-soft: #f5f3ff; }
+.stat.sec-asr { --tone: #d97706; --tone-soft: #fffbeb; }
+.stat.sec-public { --tone: #0d9488; --tone-soft: #f0fdfa; }
+.stat b { font-size: 30px; font-weight: 700; line-height: 1.1; color: var(--tone); font-variant-numeric: tabular-nums; }
+.stat .lbl { font-size: 13px; font-weight: 600; color: #374151; }
+.stat .hint { font-size: 12px; color: var(--muted); }
+
+.controls { position: sticky; top: 0; z-index: 2; background: rgba(245, 248, 255, .94); backdrop-filter: blur(8px); border: 1px solid #dbe5ff; border-radius: 14px; padding: 12px 14px; box-shadow: var(--shadow); display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.controls label { display: grid; gap: 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.controls select, .controls input { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; height: 36px; max-width: 340px; }
+.controls input { width: 230px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; }
 .count { font-size: 14px; color: var(--muted); }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 12px; }
-.head { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
-.head .name { font-weight: 600; font-size: 16px; }
-.chip { font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--same-bg); color: var(--same-ink); white-space: nowrap; }
-.chip.good { background: var(--good-bg); color: var(--good-ink); }
-.chip.bad { background: var(--bad-bg); color: var(--bad-ink); }
-.chip.warn { background: var(--warn-bg); color: var(--warn-ink); }
-.kinds { font-size: 13px; color: var(--muted); }
-.ctx { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 18px; }
+.count b { color: var(--ink); }
+.card { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid #2563eb; border-radius: 14px; box-shadow: var(--shadow); display: grid; gap: 14px; padding: 0 0 18px; overflow: hidden; }
+.card.sec-unseen { border-left-color: #7c3aed; }
+.card.sec-asr { border-left-color: #d97706; }
+.card.sec-public { border-left-color: #0d9488; }
+.card > :not(.head) { margin: 0 18px; }
+.head { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 12px 18px; background: linear-gradient(90deg, #f5f8ff, #fff 70%); border-bottom: 1px solid var(--line-soft); }
+.head .name { font-weight: 700; font-size: 16px; }
+.chip { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--same-bg); color: var(--same-ink); border: 1px solid var(--line); white-space: nowrap; }
+.chip.good { background: var(--good-bg); color: var(--good-ink); border-color: #a7f3d0; }
+.chip.bad { background: var(--bad-bg); color: var(--bad-ink); border-color: #fecaca; }
+.chip.warn { background: var(--warn-bg); color: var(--warn-ink); border-color: #fde68a; }
+.chip.sec-dev { background: #eff4ff; color: #1d4ed8; border-color: #c7d7fe; }
+.chip.sec-unseen { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+.chip.sec-asr { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+.chip.sec-public { background: #f0fdfa; color: #0f766e; border-color: #99f6e4; }
+.kinds { font-size: 13.5px; font-weight: 500; color: #b91c1c; }
+.ctx { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 10px 12px; background: var(--raised); border-radius: 10px; }
 .ctx b { color: var(--ink); font-weight: 600; }
 .note { font-size: 14px; background: var(--raised); border-left: 3px solid var(--accent); padding: 6px 10px; border-radius: 4px; }
-h3 { margin: 4px 0 0; font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.scroll { overflow-x: auto; }
+h3 { display: flex; align-items: center; gap: 8px; margin-top: 4px !important; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #374151; }
+h3::before { content: ""; width: 4px; height: 16px; border-radius: 2px; background: linear-gradient(#2563eb, #7c3aed); }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
 table.grid { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 760px; table-layout: fixed; font-size: 14px; }
-table.grid th, table.grid td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 6px 8px; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+table.grid th, table.grid td { border-bottom: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); padding: 8px 10px; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+table.grid tbody tr:last-child td { border-bottom: 0; }
 table.grid th:last-child, table.grid td:last-child { border-right: 0; }
-table.grid thead th { background: var(--raised); font-size: 12.5px; color: var(--muted); font-weight: 700; position: relative; }
+table.grid thead th { background: #f5f8ff; font-size: 12.5px; color: #1e3a8a; font-weight: 700; position: relative; border-bottom: 1px solid #dbe5ff; }
 table.grid thead th .chip { display: inline-block; margin-top: 4px; }
 table.grid td.k { font-size: 12.5px; font-weight: 700; color: var(--muted); width: 92px; }
 table.grid tr.final td { background: var(--raised); }
@@ -84,26 +108,40 @@ table.diff td.m { color: var(--bad-ink); }
 table.diff td.g { color: var(--good-ink); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); align-items: center; }
 .raw { font-size: 12.5px; color: var(--muted); }
-.pager { display: flex; gap: 10px; align-items: center; justify-content: center; }
-.pager button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 14px; cursor: pointer; }
-.pager button:disabled { opacity: .45; cursor: default; }
-button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.empty { padding: 32px; text-align: center; color: var(--muted); }
-@media (max-width: 640px) {
+.pager { display: flex; gap: 12px; align-items: center; justify-content: center; }
+.pager span { font-size: 14px; color: var(--muted); }
+.pager button { font: inherit; font-size: 13px; font-weight: 500; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0 14px; height: 36px; cursor: pointer; }
+.pager button:hover { background: var(--raised); }
+.pager button:disabled { opacity: .45; cursor: default; background: var(--surface); }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.empty { padding: 40px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; }
+@media (max-width: 720px) {
+  .page { padding: 20px 16px 40px; }
+  h1 { font-size: 23px; }
+  nav.tabs { width: 100%; }
+  nav.tabs a { flex: 1; text-align: center; white-space: nowrap; padding: 6px 4px; font-size: 13px; }
+  .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat b { font-size: 24px; }
   .controls { position: static; }
   .controls input, .controls select { width: 100%; max-width: none; }
   .controls label { flex: 1 1 140px; }
+  .card > :not(.head) { margin: 0 12px; }
 }
 </style>
 </head>
 <body>
 <main class="page">
-  <nav class="tabs" aria-label="Trang"><a href="/">So sánh ASR</a><a href="/public">ASR public</a><a href="/agent" aria-current="page">Từng bước agent</a></nav>
-  <header>
-    <h1>Từng bước agent</h1>
-    <p class="lede" id="lede">Mỗi mẫu trong file review: hội thoại kèm audio, rồi từng lời gọi tool ở lượt cuối của đáp án và của model, với kết quả ToolEnv trả về khi phát lại.</p>
+  <header class="hero">
+    <div class="topbar">
+      <div class="brand"><span class="dot" aria-hidden="true">LM</span><span>LifeMate <small>· agent review</small></span></div>
+      <nav class="tabs" aria-label="Trang"><a href="/">So sánh ASR</a><a href="/public">ASR public</a><a href="/agent" aria-current="page">Từng bước agent</a></nav>
+    </div>
+    <div>
+      <h1>Từng bước agent</h1>
+      <p class="lede" id="lede">Mỗi mẫu trong file review: hội thoại kèm audio, rồi từng lời gọi tool ở lượt cuối của đáp án và của model, với kết quả ToolEnv trả về khi phát lại.</p>
+    </div>
   </header>
-  <section class="stats" id="stats" aria-label="Số mẫu"></section>
+  <section class="stats" id="stats" aria-label="Số mẫu theo phần, bấm để lọc"></section>
   <section class="controls" aria-label="Bộ lọc">
     <label>Tìm mã, câu nói hoặc tool<input id="q" type="search" placeholder="train_0231, phone.call…"></label>
     <label>Phần của review
@@ -116,15 +154,17 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
       <select id="sort"><option value="id">Theo mã mẫu (có nhãn trước)</option><option value="score">Điểm model thấp nhất</option><option value="asr">ASR làm mất nhiều nhất</option></select>
     </label>
   </section>
-  <div class="legend">
-    <span><span class="sub">từ</span> ASR nghe sai (rê chuột xem từ đúng)</span>
-    <span><span class="ins">từ</span> thừa</span>
-    <span><span class="del">từ</span> bị thiếu</span>
-    <span><span class="chip good">✓</span> lời gọi khớp đáp án</span>
-    <span><span class="chip bad">✗</span> sai, thừa hoặc thiếu</span>
+  <div class="toolbar">
+    <div class="count" id="count" aria-live="polite">Đang tải…</div>
+    <div class="legend">
+      <span><span class="sub">từ</span> ASR nghe sai (rê chuột xem từ đúng)</span>
+      <span><span class="ins">từ</span> thừa</span>
+      <span><span class="del">từ</span> bị thiếu</span>
+      <span><span class="chip good">✓</span> khớp đáp án</span>
+      <span><span class="chip bad">✗</span> sai, thừa hoặc thiếu</span>
+    </div>
   </div>
-  <div class="count" id="count" aria-live="polite">Đang tải…</div>
-  <section id="list" style="display:grid;gap:14px"></section>
+  <section id="list" style="display:grid;gap:16px"></section>
   <nav class="pager" aria-label="Trang kết quả">
     <button type="button" id="prev">Trang trước</button>
     <span id="pageinfo"></span>
@@ -392,10 +432,10 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
   }
 
   function card(s) {
-    var box = el('article', 'card');
+    var box = el('article', 'card sec-' + s.sections[0]);
     var head = el('div', 'head');
     head.appendChild(el('span', 'name', s.id));
-    s.sections.forEach(function (x) { head.appendChild(el('span', 'chip', SECTION_NAMES[x] || x)); });
+    s.sections.forEach(function (x) { head.appendChild(el('span', 'chip sec-' + x, SECTION_NAMES[x] || x)); });
     if (s.category) head.appendChild(el('span', 'chip', 'Đáp án: ' + (CATEGORY_NAMES[s.category] || s.category)));
     box.appendChild(head);
     box.appendChild(el('div', 'kinds', s.kinds.map(kindLabel).join(' · ')));
@@ -423,7 +463,11 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
     var rows = visible();
     var pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     page = Math.min(page, pages - 1);
-    $('count').textContent = rows.length + ' / ' + data.samples.length + ' mẫu';
+    var count = $('count');
+    count.textContent = '';
+    count.appendChild(el('b', '', String(rows.length)));
+    count.appendChild(document.createTextNode(' / ' + data.samples.length + ' mẫu'));
+    document.querySelectorAll('.stat').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.section === $('section').value)); });
     var list = $('list');
     list.textContent = '';
     if (!rows.length) list.appendChild(el('div', 'empty', data.samples.length ? 'Không có mẫu nào khớp bộ lọc.' : 'Chưa có file review: chạy với --review <file>.'));
@@ -476,9 +520,17 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
     d.samples.forEach(function (s) { s.sections.forEach(function (x) { counts[x] = (counts[x] || 0) + 1; }); });
     Object.keys(SECTION_NAMES).forEach(function (x) {
       if (!counts[x]) return;
-      var st = el('div', 'stat');
+      var st = el('button', 'stat sec-' + x);
+      st.type = 'button';
+      st.dataset.section = x;
       st.appendChild(el('b', '', String(counts[x])));
-      st.appendChild(el('span', '', SECTION_NAMES[x]));
+      st.appendChild(el('span', 'lbl', SECTION_NAMES[x]));
+      st.appendChild(el('span', 'hint', 'mẫu · bấm để lọc'));
+      st.addEventListener('click', function () {
+        $('section').value = $('section').value === x ? 'all' : x;
+        fillKinds();
+        reset();
+      });
       $('stats').appendChild(st);
       var o = el('option', '', SECTION_NAMES[x] + ' (' + counts[x] + ')');
       o.value = x;

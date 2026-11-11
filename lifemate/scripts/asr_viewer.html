@@ -6,96 +6,175 @@
 <title>So sánh ASR</title>
 <style>
 :root {
-  --bg: #f3f5f8; --surface: #ffffff; --ink: #172033; --muted: #5b6579; --line: #d9dfe8; --accent: #2558d6;
-  --sub-bg: #fbdfdc; --sub-ink: #9c1f17; --ins-bg: #fdeccb; --ins-ink: #7d4e00; --del-ink: #9c1f17;
-  --good-bg: #dcf2e5; --good-ink: #17663f; --bad-bg: #fbdfdc; --bad-ink: #9c1f17; --same-bg: #e8ebf1; --same-ink: #4a5468;
+  --bg: #ffffff; --panel: #f7f8fa; --ink: #111827; --muted: #6b7280; --faint: #9ca3af; --line: #e5e7eb; --line-soft: #f0f1f4;
+  --accent: #2563eb; --accent-soft: #eff4ff; --accent-ink: #1d4ed8;
+  --good: #047857; --good-soft: #ecfdf5; --warn: #b45309; --warn-soft: #fffbeb; --bad: #b91c1c; --bad-soft: #fef2f2;
+  --sub-bg: #fee2e2; --sub-ink: #991b1b; --ins-bg: #fef3c7; --ins-ink: #92400e; --del-ink: #b91c1c;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .06);
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #10151f; --surface: #1a2130; --ink: #e8ecf3; --muted: #a0aabc; --line: #2d3648; --accent: #8ea8ff;
-    --sub-bg: #4a1f1c; --sub-ink: #ffb4ad; --ins-bg: #49360f; --ins-ink: #ffd27d; --del-ink: #ff9d94;
-    --good-bg: #173a29; --good-ink: #86e0b0; --bad-bg: #4a1f1c; --bad-ink: #ffb4ad; --same-bg: #2a3243; --same-ink: #c0c8d6;
-    color-scheme: dark;
-  }
-}
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 "Segoe UI", system-ui, Arial, sans-serif; }
-.page { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 18px; }
-nav.tabs { display: flex; gap: 6px; }
-nav.tabs a { color: var(--muted); text-decoration: none; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); font-size: 13.5px; }
-nav.tabs a[aria-current] { color: var(--surface); background: var(--accent); border-color: var(--accent); }
-h1 { margin: 0; font-size: 26px; line-height: 1.2; }
-.lede { margin: 4px 0 0; color: var(--muted); }
-.stats { display: flex; flex-wrap: wrap; gap: 10px 32px; }
-.stat b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.stat span { font-size: 13px; color: var(--muted); }
-.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; position: sticky; top: 0; z-index: 2; background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line); }
-.controls label { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
-.controls select, .controls input { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
-.controls input { width: 220px; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); align-items: center; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+.page { max-width: 1120px; margin: 0 auto; padding: 28px 24px 56px; display: grid; gap: 22px; }
+
+.hero { position: relative; overflow: hidden; border-radius: 18px; padding: 22px 26px 26px; color: #fff; display: grid; gap: 22px;
+  background: radial-gradient(circle at 88% -10%, rgba(255, 255, 255, .22), transparent 42%), linear-gradient(120deg, #1e3a8a 0%, #2563eb 48%, #7c3aed 100%);
+  box-shadow: 0 10px 30px -12px rgba(37, 99, 235, .55); }
+.topbar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
+.brand .dot { width: 30px; height: 30px; border-radius: 9px; background: #fff; color: #2563eb; display: grid; place-items: center; font-size: 13px; font-weight: 800; }
+.brand small { color: rgba(255, 255, 255, .75); font-weight: 400; }
+nav.tabs { display: inline-flex; gap: 2px; padding: 3px; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .22); border-radius: 10px; }
+nav.tabs a { color: rgba(255, 255, 255, .85); text-decoration: none; padding: 6px 14px; border-radius: 7px; font-size: 13.5px; font-weight: 500; }
+nav.tabs a:hover { color: #fff; background: rgba(255, 255, 255, .1); }
+nav.tabs a[aria-current] { color: #1e3a8a; background: #fff; font-weight: 600; }
+.hero h1 { margin: 0; font-size: 30px; line-height: 1.2; letter-spacing: -.01em; }
+.lede { margin: 6px 0 0; color: rgba(255, 255, 255, .85); max-width: 72ch; }
+.hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.hero-meta span { font-size: 13px; padding: 5px 12px; border-radius: 999px; background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .25); }
+.hero-meta b { font-weight: 700; }
+
+.section-title { display: flex; align-items: baseline; gap: 10px; margin: 0 0 -8px; font-size: 16px; }
+.section-title small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.stat { --tone: #2563eb; --tone-soft: #eff4ff; position: relative; background: var(--bg); border: 1px solid var(--line); border-top: 4px solid var(--tone); border-radius: 12px; padding: 12px 16px 14px; box-shadow: var(--shadow); display: grid; gap: 6px; transition: transform .15s, box-shadow .15s; }
+.stat:hover { transform: translateY(-2px); box-shadow: 0 8px 20px -10px rgba(16, 24, 40, .25); }
+.stat.lv0 { --tone: #059669; --tone-soft: #ecfdf5; }
+.stat.lv1 { --tone: #d97706; --tone-soft: #fffbeb; }
+.stat.lv2 { --tone: #dc2626; --tone-soft: #fef2f2; }
+.stat.best { background: linear-gradient(160deg, #ecfdf5, #fff 65%); border-color: #6ee7b7; border-top-color: var(--tone); }
+.stat .top { display: flex; align-items: center; gap: 6px; }
+.stat .rank { font-size: 11.5px; font-weight: 700; color: var(--tone); background: var(--tone-soft); border-radius: 6px; padding: 1px 7px; font-variant-numeric: tabular-nums; }
+.stat .model { font-size: 13px; font-weight: 600; color: #374151; line-height: 1.35; overflow-wrap: anywhere; }
+.stat .value { font-size: 30px; font-weight: 700; line-height: 1.1; color: var(--tone); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stat .value small { font-size: 14px; font-weight: 600; margin-left: 2px; opacity: .7; }
+.stat .meta { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stat .bar { height: 6px; border-radius: 999px; background: var(--tone-soft); overflow: hidden; }
+.stat .bar span { display: block; height: 100%; border-radius: inherit; background: var(--tone); }
+.stat .tag { margin-left: auto; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--panel); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.stat.best .tag { background: #059669; color: #fff; border-color: #059669; }
+
+.controls { position: sticky; top: 0; z-index: 2; background: rgba(245, 248, 255, .94); backdrop-filter: blur(8px); border: 1px solid #dbe5ff; border-radius: 14px; padding: 12px 14px; box-shadow: var(--shadow); display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; }
+.controls .group { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.controls .group.audio { width: 100%; padding-top: 12px; border-top: 1px solid #dbe5ff; }
+.controls label { display: grid; gap: 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.controls select, .controls input[type=search] { font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; height: 36px; }
+.controls input[type=search] { width: 230px; }
+.controls select:hover, .controls input[type=search]:hover { border-color: #d1d5db; }
+.knob-row { display: flex; align-items: center; gap: 8px; height: 36px; }
+.knob-row input { width: 120px; accent-color: var(--accent); margin: 0; }
+.knob-row output { min-width: 44px; font-size: 13px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.btn { font: inherit; font-size: 13px; font-weight: 500; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; height: 36px; cursor: pointer; }
+.btn:hover { background: var(--panel); }
+.btn:disabled { opacity: .45; cursor: default; background: var(--bg); }
+.note { font-size: 12.5px; color: var(--muted); align-self: center; }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; }
 .count { font-size: 14px; color: var(--muted); }
-.clip { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; }
-.head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.head .name { font-weight: 600; overflow-wrap: anywhere; }
-.chip { font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--same-bg); color: var(--same-ink); white-space: nowrap; }
-.chip.good { background: var(--good-bg); color: var(--good-ink); }
-.chip.bad { background: var(--bad-bg); color: var(--bad-ink); }
-audio { width: 100%; height: 36px; }
-.row { display: grid; grid-template-columns: 160px minmax(0, 1fr) 70px; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); align-items: baseline; }
-.row .label { font-size: 13px; font-weight: 600; color: var(--muted); }
-.row .text { font-size: 16px; overflow-wrap: anywhere; }
-.row .wer { font-size: 14px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
-.row.ref .label, .row.ref .text { color: var(--ink); }
-.sub { background: var(--sub-bg); color: var(--sub-ink); border-radius: 3px; padding: 0 2px; font-weight: 600; }
-.ins { background: var(--ins-bg); color: var(--ins-ink); border-radius: 3px; padding: 0 2px; text-decoration: underline; }
-.del { color: var(--del-ink); text-decoration: line-through; opacity: .8; font-size: .92em; }
-.pager { display: flex; gap: 10px; align-items: center; justify-content: center; }
-.pager button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 14px; cursor: pointer; }
-.pager button:disabled { opacity: .45; cursor: default; }
-button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.empty { padding: 32px; text-align: center; color: var(--muted); }
-@media (max-width: 640px) {
-  .row { grid-template-columns: minmax(0, 1fr) 60px; }
-  .row .label { grid-column: 1 / -1; }
+.count b { color: var(--ink); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); align-items: center; }
+
+#list { display: grid; gap: 14px; }
+.clip { background: var(--bg); border: 1px solid var(--line); border-left: 4px solid #94a3b8; border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+.clip.final { border-left-color: #2563eb; }
+.clip-head { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 12px 18px; background: linear-gradient(90deg, #f5f8ff, #fff 70%); border-bottom: 1px solid var(--line-soft); }
+.clip-head .name { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+.clip-head .sample { font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.clip-head .spacer { flex: 1; }
+.chip { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--panel); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.chip.final { background: var(--accent-soft); color: var(--accent-ink); border-color: #c7d7fe; }
+.chip.good { background: var(--good-soft); color: var(--good); border-color: #a7f3d0; }
+.chip.bad { background: var(--bad-soft); color: var(--bad); border-color: #fecaca; }
+.player { padding: 10px 18px 12px; }
+audio { width: 100%; height: 36px; display: block; }
+.rows { border-top: 1px solid var(--line-soft); }
+.row { display: grid; grid-template-columns: 190px minmax(0, 1fr) 76px; gap: 14px; padding: 10px 18px; align-items: baseline; }
+.row + .row { border-top: 1px solid var(--line-soft); }
+.row.ref { background: var(--panel); }
+.row .label { font-size: 12.5px; font-weight: 600; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.row.ref .label { color: var(--ink); }
+.row .text { font-size: 15.5px; overflow-wrap: anywhere; }
+.row .wer { justify-self: end; font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row.ref .wer { color: var(--muted); font-weight: 500; padding: 0; }
+.wer.lv0 { background: var(--good-soft); color: var(--good); }
+.wer.lv1 { background: var(--warn-soft); color: var(--warn); }
+.wer.lv2 { background: var(--bad-soft); color: var(--bad); }
+.sub { background: var(--sub-bg); color: var(--sub-ink); border-radius: 4px; padding: 0 3px; font-weight: 600; }
+.ins { background: var(--ins-bg); color: var(--ins-ink); border-radius: 4px; padding: 0 3px; text-decoration: underline; text-underline-offset: 2px; }
+.del { color: var(--del-ink); text-decoration: line-through; opacity: .75; font-size: .92em; }
+
+.pager { display: flex; gap: 12px; align-items: center; justify-content: center; padding-top: 4px; }
+.pager span { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.empty { padding: 40px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; }
+
+@media (max-width: 720px) {
+  .page { padding: 20px 16px 40px; }
+  header h1 { font-size: 23px; }
+  nav.tabs { width: 100%; }
+  nav.tabs a { flex: 1; text-align: center; white-space: nowrap; padding: 6px 4px; font-size: 13px; }
+  .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat { padding: 12px; }
+  .stat .model { padding-right: 0; font-size: 12.5px; }
+  .stat .value { font-size: 23px; }
   .controls { position: static; }
-  .controls input { width: 100%; }
+  .controls .group { width: 100%; }
   .controls label { flex: 1 1 140px; }
+  .controls input[type=search] { width: 100%; }
+  .row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+  .row .label { grid-column: 1 / -1; }
 }
 </style>
 </head>
 <body>
 <main class="page">
-  <nav class="tabs" aria-label="Trang"><a href="/">So sánh ASR</a><a href="/public">ASR public</a><a href="/agent">Từng bước agent</a></nav>
-  <header>
-    <h1 id="title">So sánh ASR theo từng từ</h1>
-    <p class="lede" id="lede">Câu chuẩn của BTC so với kết quả từng model, kèm audio. Tập dev, model chưa từng học các clip này.</p>
+  <header class="hero">
+    <div class="topbar">
+      <div class="brand"><span class="dot" aria-hidden="true">LM</span><span>LifeMate <small>· ASR benchmark</small></span></div>
+      <nav class="tabs" aria-label="Trang"><a href="/">So sánh ASR</a><a href="/public">ASR public</a><a href="/agent">Từng bước agent</a></nav>
+    </div>
+    <div>
+      <h1 id="title">So sánh ASR theo từng từ</h1>
+      <p class="lede" id="lede">Câu chuẩn của BTC so với kết quả từng model, kèm audio. Tập dev, model chưa từng học các clip này.</p>
+      <div class="hero-meta" id="hero-meta"></div>
+    </div>
   </header>
+  <h2 class="section-title" id="stats-title">Xếp hạng WER <small>thấp hơn là tốt hơn</small></h2>
   <section class="stats" id="stats" aria-label="WER toàn tập"></section>
   <section class="controls" aria-label="Bộ lọc">
-    <label>Tìm mã hoặc nội dung<input id="q" type="search" placeholder="train_0016, báo thức…"></label>
-    <label>Loại clip
-      <select id="turn"><option value="all">Tất cả</option><option value="final">Câu cuối</option><option value="history">Lượt nói trước</option></select>
-    </label>
-    <label id="outcome-box">So với bản đầu
-      <select id="outcome"><option value="all">Tất cả</option><option value="better">Tốt hơn</option><option value="same">Không đổi</option><option value="worse">Tệ hơn</option></select>
-    </label>
-    <label>Sắp xếp
-      <select id="sort"><option value="worst" id="sort-worst">WER bản cuối cao nhất</option><option value="gain">Cải thiện nhiều nhất</option><option value="loss">Tệ đi nhiều nhất</option><option value="id">Theo mã mẫu</option></select>
-    </label>
+    <div class="group">
+      <label>Tìm mã hoặc nội dung<input id="q" type="search" placeholder="train_0016, báo thức…"></label>
+      <label>Loại clip
+        <select id="turn"><option value="all">Tất cả</option><option value="final">Câu cuối</option><option value="history">Lượt nói trước</option></select>
+      </label>
+      <label id="outcome-box">So với bản đầu
+        <select id="outcome"><option value="all">Tất cả</option><option value="better">Tốt hơn</option><option value="same">Không đổi</option><option value="worse">Tệ hơn</option></select>
+      </label>
+      <label>Sắp xếp
+        <select id="sort"><option value="worst" id="sort-worst">WER bản cuối cao nhất</option><option value="gain">Cải thiện nhiều nhất</option><option value="loss">Tệ đi nhiều nhất</option><option value="id">Theo mã mẫu</option></select>
+      </label>
+    </div>
+    <div class="group audio">
+      <label>Tốc độ<span class="knob-row"><input id="speed" type="range" min="0.5" max="2" step="0.05" value="1"><output id="speed-out">×1,00</output></span></label>
+      <label>Cao độ<span class="knob-row"><input id="pitch" type="range" min="0.5" max="2" step="0.05" value="1"><output id="pitch-out">×1,00</output></span></label>
+      <button type="button" id="tune-reset" class="btn">Đặt lại</button>
+      <span id="tune-note" class="note" aria-live="polite"></span>
+    </div>
   </section>
-  <div class="legend">
-    <span><span class="sub">từ</span> nghe sai (rê chuột xem từ đúng)</span>
-    <span><span class="ins">từ</span> thừa</span>
-    <span><span class="del">từ</span> bị thiếu</span>
+  <div class="toolbar">
+    <div class="count" id="count" aria-live="polite">Đang tải…</div>
+    <div class="legend">
+      <span><span class="sub">từ</span> nghe sai (rê chuột xem từ đúng)</span>
+      <span><span class="ins">từ</span> thừa</span>
+      <span><span class="del">từ</span> bị thiếu</span>
+    </div>
   </div>
-  <div class="count" id="count" aria-live="polite">Đang tải…</div>
-  <section id="list" style="display:grid;gap:12px"></section>
-  <nav class="pager" aria-label="Trang">
-    <button type="button" id="prev">Trang trước</button>
+  <section id="list"></section>
+  <nav class="pager" aria-label="Phân trang">
+    <button type="button" class="btn" id="prev">← Trang trước</button>
     <span id="pageinfo"></span>
-    <button type="button" id="next">Trang sau</button>
+    <button type="button" class="btn" id="next">Trang sau →</button>
   </nav>
 </main>
 <script>
@@ -118,6 +197,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
     return clip.results[clip.results.length - 1].errors - clip.results[0].errors;
   }
 
+  function level(wer) { return wer === 0 ? 'lv0' : wer <= 20 ? 'lv1' : 'lv2'; }
+
   function visible() {
     var q = $('q').value.normalize('NFC').trim().toLowerCase();
     var turn = $('turn').value, outcome = $('outcome').value, sort = $('sort').value;
@@ -128,7 +209,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
       if (outcome === 'same' && d !== 0) return false;
       if (outcome === 'worse' && d <= 0) return false;
       if (!q) return true;
-      var hay = [c.clip, c.reference].concat(c.results.map(function (r) { return r.text; })).join(' ').normalize('NFC').toLowerCase();
+      var hay = [c.clip, c.sample, c.reference].concat(c.results.map(function (r) { return r.text; })).join(' ').normalize('NFC').toLowerCase();
       return hay.indexOf(q) !== -1;
     });
     var last = function (c) { return c.results[PUBLIC ? 0 : c.results.length - 1]; };
@@ -139,36 +220,44 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
     return rows;
   }
 
-  function row(label, cls, fill, wer) {
+  function row(label, cls, fill, wer, werClass) {
     var box = el('div', 'row ' + cls);
     box.appendChild(el('div', 'label', label));
     var text = el('div', 'text');
     fill(text);
     box.appendChild(text);
-    box.appendChild(el('div', 'wer', wer));
+    box.appendChild(el('div', 'wer ' + (werClass || ''), wer));
     return box;
   }
 
   function card(clip) {
-    var box = el('article', 'clip');
-    var head = el('div', 'head');
+    var box = el('article', 'clip' + (clip.turn === 'final' ? ' final' : ''));
+    var head = el('div', 'clip-head');
     head.appendChild(el('span', 'name', clip.clip));
-    head.appendChild(el('span', 'chip', clip.turn === 'final' ? 'Câu cuối' : 'Lượt nói trước'));
+    head.appendChild(el('span', 'chip' + (clip.turn === 'final' ? ' final' : ''), clip.turn === 'final' ? 'Câu cuối' : 'Lượt nói trước'));
     if (clip.results.length > 1 && !PUBLIC) {
       var d = delta(clip);
       head.appendChild(el('span', 'chip ' + (d < 0 ? 'good' : d > 0 ? 'bad' : ''),
         d < 0 ? 'Tốt hơn, bớt ' + (-d) + ' lỗi' : d > 0 ? 'Tệ hơn, thêm ' + d + ' lỗi' : 'Không đổi'));
     }
+    head.appendChild(el('span', 'spacer'));
+    head.appendChild(el('span', 'sample', clip.sample));
     box.appendChild(head);
+    var player = el('div', 'player');
     var audio = el('audio');
     audio.controls = true;
     audio.preload = 'none';
     audio.src = '/audio/' + clip.index;
+    audio.dataset.index = clip.index;
+    audio.dataset.pitch = '1';
+    setRate(audio);
     audio.setAttribute('aria-label', 'Audio ' + clip.clip);
-    box.appendChild(audio);
-    box.appendChild(row(PUBLIC ? 'Tham chiếu: ' + data.reference_name : 'Câu chuẩn', 'ref', function (t) { t.textContent = clip.reference; }, clip.words + ' từ'));
+    player.appendChild(audio);
+    box.appendChild(player);
+    var rows = el('div', 'rows');
+    rows.appendChild(row(PUBLIC ? 'Tham chiếu: ' + data.reference_name : 'Câu chuẩn', 'ref', function (t) { t.textContent = clip.reference; }, clip.words + ' từ'));
     clip.results.forEach(function (result, i) {
-      box.appendChild(row(data.models[i].name, '', function (t) {
+      rows.appendChild(row(data.models[i].name, '', function (t) {
         result.segments.forEach(function (s) {
           if (s.k === 'ok' || s.k === 'gap') { t.appendChild(document.createTextNode(s.t)); return; }
           var mark = el('span', s.k, s.t);
@@ -177,8 +266,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
           if (s.k === 'del') mark.title = 'Thiếu từ này';
           t.appendChild(mark);
         });
-      }, fmt(result.wer) + '%'));
+      }, fmt(result.wer) + '%', level(result.wer)));
     });
+    box.appendChild(rows);
     return box;
   }
 
@@ -186,7 +276,10 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
     var rows = visible();
     var pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     page = Math.min(page, pages - 1);
-    $('count').textContent = rows.length + ' / ' + data.clips.length + ' clip';
+    var count = $('count');
+    count.textContent = '';
+    count.appendChild(el('b', '', String(rows.length)));
+    count.appendChild(document.createTextNode(' / ' + data.clips.length + ' clip'));
     var list = $('list');
     list.textContent = '';
     if (!rows.length) list.appendChild(el('div', 'empty', 'Không có clip nào khớp bộ lọc.'));
@@ -196,6 +289,44 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
     $('next').disabled = page >= pages - 1;
   }
 
+  function stats(models, clips) {
+    var max = Math.max.apply(null, models.map(function (m) { return m.wer; }).concat([1]));
+    var order = models.map(function (m, i) { return i; }).sort(function (a, b) { return models[a].wer - models[b].wer; });
+    var best = PUBLIC ? -1 : order[0];
+    var meta = $('hero-meta');
+    [[clips, ' clip'], [models.length, ' model']].forEach(function (x) {
+      var chip = el('span');
+      chip.appendChild(el('b', '', String(x[0])));
+      chip.appendChild(document.createTextNode(x[1]));
+      meta.appendChild(chip);
+    });
+    if (best >= 0) meta.appendChild(el('span', '', 'Tốt nhất: ' + models[best].name + ' · ' + fmt(models[best].wer) + '%'));
+    if (PUBLIC) {
+      $('stats-title').firstChild.textContent = 'Mức khác tham chiếu ';
+      $('stats-title').lastChild.textContent = 'không phải WER: public không có đáp án';
+    }
+    order.forEach(function (i, rank) {
+      var m = models[i];
+      var card = el('div', 'stat ' + (PUBLIC ? '' : m.wer <= 10 ? 'lv0' : m.wer <= 25 ? 'lv1' : 'lv2') + (i === best ? ' best' : ''));
+      var top = el('div', 'top');
+      top.appendChild(el('span', 'rank', '#' + (rank + 1)));
+      if (i === best) top.appendChild(el('span', 'tag', 'Tốt nhất'));
+      else if (i === 0 && !PUBLIC) top.appendChild(el('span', 'tag', 'Gốc'));
+      card.appendChild(top);
+      card.appendChild(el('div', 'model', m.name));
+      var value = el('div', 'value', fmt(m.wer));
+      value.appendChild(el('small', '', '%'));
+      card.appendChild(value);
+      var bar = el('div', 'bar');
+      var fill = el('span');
+      fill.style.width = (100 * m.wer / max).toFixed(1) + '%';
+      bar.appendChild(fill);
+      card.appendChild(bar);
+      card.appendChild(el('div', 'meta', PUBLIC ? 'khác tham chiếu · ' + m.errors + ' chỗ' : 'WER · ' + m.errors + ' lỗi'));
+      $('stats').appendChild(card);
+    });
+  }
+
   function go(step) { page += step; render(); window.scrollTo(0, 0); }
   function reset() { page = 0; render(); }
 
@@ -203,10 +334,76 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
   $('q').addEventListener('input', reset);
   $('prev').addEventListener('click', function () { go(-1); });
   $('next').addEventListener('click', function () { go(1); });
-  // only one clip plays at a time
+
+  // Speed and pitch move independently: the clip is resampled by `pitch` (an offline Web Audio render, which shifts pitch and
+  // speed together, like change_speed in src/asr.py), then played at rate speed / pitch with the browser's pitch-preserving stretch.
+  var speed = 1, pitch = 1, actx = null, rendered = {};
+
+  function setRate(audio) {
+    audio.preservesPitch = audio.webkitPreservesPitch = true;
+    audio.defaultPlaybackRate = audio.playbackRate = speed / Number(audio.dataset.pitch);
+  }
+
+  function wavBlob(buffer) {
+    var x = buffer.getChannelData(0), n = x.length, v = new DataView(new ArrayBuffer(44 + 2 * n));
+    var str = function (o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); v.setUint32(4, 36 + 2 * n, true); str(8, 'WAVE'); str(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, buffer.sampleRate, true);
+    v.setUint32(28, 2 * buffer.sampleRate, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, 2 * n, true);
+    for (var i = 0; i < n; i++) { var s = Math.max(-1, Math.min(1, x[i])); v.setInt16(44 + 2 * i, s < 0 ? s * 32768 : s * 32767, true); }
+    return new Blob([v], { type: 'audio/wav' });
+  }
+
+  function shiftedUrl(index, p) {
+    if (p === 1) return Promise.resolve('/audio/' + index);
+    var key = index + '@' + p;
+    rendered[key] = rendered[key] || fetch('/audio/' + index).then(function (r) { return r.arrayBuffer(); }).then(function (bytes) {
+      actx = actx || new AudioContext();
+      return actx.decodeAudioData(bytes);
+    }).then(function (b) {
+      var off = new OfflineAudioContext(1, Math.ceil(b.length / p), b.sampleRate);
+      var src = off.createBufferSource();
+      src.buffer = b;
+      src.playbackRate.value = p;
+      src.connect(off.destination);
+      src.start();
+      return off.startRendering();
+    }).then(function (b) { return URL.createObjectURL(wavBlob(b)); });
+    return rendered[key];
+  }
+
+  // only one clip plays at a time; a clip rendered at another pitch is swapped for the current one before it plays
   document.addEventListener('play', function (e) {
-    document.querySelectorAll('audio').forEach(function (a) { if (a !== e.target) a.pause(); });
+    var audio = e.target;
+    document.querySelectorAll('audio').forEach(function (a) { if (a !== audio) a.pause(); });
+    if (audio.dataset.pitch === String(pitch)) return;
+    audio.pause();
+    var p = pitch;
+    $('tune-note').textContent = 'Đang đổi cao độ…';
+    shiftedUrl(audio.dataset.index, p).then(function (url) {
+      audio.src = url;
+      audio.dataset.pitch = String(p);
+      setRate(audio);
+      $('tune-note').textContent = '';
+      return audio.play();
+    }).catch(function (err) {
+      delete rendered[audio.dataset.index + '@' + p];
+      $('tune-note').textContent = 'Không đổi được cao độ: ' + err.message;
+    });
   }, true);
+
+  function retune() {
+    speed = Number($('speed').value);
+    pitch = Number($('pitch').value);
+    $('speed-out').textContent = '×' + fmt(speed.toFixed(2));
+    $('pitch-out').textContent = '×' + fmt(pitch.toFixed(2));
+    document.querySelectorAll('audio').forEach(function (a) {
+      setRate(a);
+      if (!a.paused && a.dataset.pitch !== String(pitch)) { a.pause(); a.play(); }
+    });
+  }
+  ['speed', 'pitch'].forEach(function (id) { $(id).addEventListener('input', retune); });
+  $('tune-reset').addEventListener('click', function () { $('speed').value = $('pitch').value = 1; retune(); });
 
   if (PUBLIC) {
     document.title = 'ASR public';
@@ -221,12 +418,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
     return r.json();
   }).then(function (d) {
     data = d;
-    d.models.forEach(function (m) {
-      var s = el('div', 'stat');
-      s.appendChild(el('b', '', fmt(m.wer) + '%'));
-      s.appendChild(el('span', '', PUBLIC ? m.name + ' khác tham chiếu · ' + m.errors + ' chỗ' : 'WER ' + m.name + ' · ' + m.errors + ' lỗi'));
-      $('stats').appendChild(s);
-    });
+    stats(d.models, d.clips.length);
     if (!d.clips.length) $('count').textContent = 'Chưa có dữ liệu public: cần ít nhất hai file transcript public trong --public-asr.';
     else render();
   }).catch(function (e) {
