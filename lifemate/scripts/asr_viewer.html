@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>So sánh ASR</title>
+<style>
+:root {
+  --bg: #f3f5f8; --surface: #ffffff; --ink: #172033; --muted: #5b6579; --line: #d9dfe8; --accent: #2558d6;
+  --sub-bg: #fbdfdc; --sub-ink: #9c1f17; --ins-bg: #fdeccb; --ins-ink: #7d4e00; --del-ink: #9c1f17;
+  --good-bg: #dcf2e5; --good-ink: #17663f; --bad-bg: #fbdfdc; --bad-ink: #9c1f17; --same-bg: #e8ebf1; --same-ink: #4a5468;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10151f; --surface: #1a2130; --ink: #e8ecf3; --muted: #a0aabc; --line: #2d3648; --accent: #8ea8ff;
+    --sub-bg: #4a1f1c; --sub-ink: #ffb4ad; --ins-bg: #49360f; --ins-ink: #ffd27d; --del-ink: #ff9d94;
+    --good-bg: #173a29; --good-ink: #86e0b0; --bad-bg: #4a1f1c; --bad-ink: #ffb4ad; --same-bg: #2a3243; --same-ink: #c0c8d6;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 "Segoe UI", system-ui, Arial, sans-serif; }
+.page { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 18px; }
+nav.tabs { display: flex; gap: 6px; }
+nav.tabs a { color: var(--muted); text-decoration: none; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); font-size: 13.5px; }
+nav.tabs a[aria-current] { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+h1 { margin: 0; font-size: 26px; line-height: 1.2; }
+.lede { margin: 4px 0 0; color: var(--muted); }
+.stats { display: flex; flex-wrap: wrap; gap: 10px 32px; }
+.stat b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 13px; color: var(--muted); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; position: sticky; top: 0; z-index: 2; background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line); }
+.controls label { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
+.controls select, .controls input { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.controls input { width: 220px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); align-items: center; }
+.count { font-size: 14px; color: var(--muted); }
+.clip { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; }
+.head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.head .name { font-weight: 600; overflow-wrap: anywhere; }
+.chip { font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--same-bg); color: var(--same-ink); white-space: nowrap; }
+.chip.good { background: var(--good-bg); color: var(--good-ink); }
+.chip.bad { background: var(--bad-bg); color: var(--bad-ink); }
+audio { width: 100%; height: 36px; }
+.row { display: grid; grid-template-columns: 160px minmax(0, 1fr) 70px; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); align-items: baseline; }
+.row .label { font-size: 13px; font-weight: 600; color: var(--muted); }
+.row .text { font-size: 16px; overflow-wrap: anywhere; }
+.row .wer { font-size: 14px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.row.ref .label, .row.ref .text { color: var(--ink); }
+.sub { background: var(--sub-bg); color: var(--sub-ink); border-radius: 3px; padding: 0 2px; font-weight: 600; }
+.ins { background: var(--ins-bg); color: var(--ins-ink); border-radius: 3px; padding: 0 2px; text-decoration: underline; }
+.del { color: var(--del-ink); text-decoration: line-through; opacity: .8; font-size: .92em; }
+.pager { display: flex; gap: 10px; align-items: center; justify-content: center; }
+.pager button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+.pager button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.empty { padding: 32px; text-align: center; color: var(--muted); }
+@media (max-width: 640px) {
+  .row { grid-template-columns: minmax(0, 1fr) 60px; }
+  .row .label { grid-column: 1 / -1; }
+  .controls { position: static; }
+  .controls input { width: 100%; }
+  .controls label { flex: 1 1 140px; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <nav class="tabs" aria-label="Trang"><a href="/">So sánh ASR</a><a href="/public">ASR public</a><a href="/agent">Từng bước agent</a></nav>
+  <header>
+    <h1 id="title">So sánh ASR theo từng từ</h1>
+    <p class="lede" id="lede">Câu chuẩn của BTC so với kết quả từng model, kèm audio. Tập dev, model chưa từng học các clip này.</p>
+  </header>
+  <section class="stats" id="stats" aria-label="WER toàn tập"></section>
+  <section class="controls" aria-label="Bộ lọc">
+    <label>Tìm mã hoặc nội dung<input id="q" type="search" placeholder="train_0016, báo thức…"></label>
+    <label>Loại clip
+      <select id="turn"><option value="all">Tất cả</option><option value="final">Câu cuối</option><option value="history">Lượt nói trước</option></select>
+    </label>
+    <label id="outcome-box">So với bản đầu
+      <select id="outcome"><option value="all">Tất cả</option><option value="better">Tốt hơn</option><option value="same">Không đổi</option><option value="worse">Tệ hơn</option></select>
+    </label>
+    <label>Sắp xếp
+      <select id="sort"><option value="worst" id="sort-worst">WER bản cuối cao nhất</option><option value="gain">Cải thiện nhiều nhất</option><option value="loss">Tệ đi nhiều nhất</option><option value="id">Theo mã mẫu</option></select>
+    </label>
+  </section>
+  <div class="legend">
+    <span><span class="sub">từ</span> nghe sai (rê chuột xem từ đúng)</span>
+    <span><span class="ins">từ</span> thừa</span>
+    <span><span class="del">từ</span> bị thiếu</span>
+  </div>
+  <div class="count" id="count" aria-live="polite">Đang tải…</div>
+  <section id="list" style="display:grid;gap:12px"></section>
+  <nav class="pager" aria-label="Trang">
+    <button type="button" id="prev">Trang trước</button>
+    <span id="pageinfo"></span>
+    <button type="button" id="next">Trang sau</button>
+  </nav>
+</main>
+<script>
+(function () {
+  var PAGE_SIZE = 20;
+  var data = null, page = 0;
+  var PUBLIC = location.pathname === '/public';
+  document.querySelectorAll('nav.tabs a').forEach(function (a) { if (a.getAttribute('href') === location.pathname) a.setAttribute('aria-current', 'page'); });
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = function (x) { return String(x).replace('.', ','); };
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function delta(clip) {
+    return clip.results[clip.results.length - 1].errors - clip.results[0].errors;
+  }
+
+  function visible() {
+    var q = $('q').value.normalize('NFC').trim().toLowerCase();
+    var turn = $('turn').value, outcome = $('outcome').value, sort = $('sort').value;
+    var rows = data.clips.filter(function (c) {
+      if (turn !== 'all' && c.turn !== turn) return false;
+      var d = delta(c);
+      if (outcome === 'better' && d >= 0) return false;
+      if (outcome === 'same' && d !== 0) return false;
+      if (outcome === 'worse' && d <= 0) return false;
+      if (!q) return true;
+      var hay = [c.clip, c.reference].concat(c.results.map(function (r) { return r.text; })).join(' ').normalize('NFC').toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+    var last = function (c) { return c.results[PUBLIC ? 0 : c.results.length - 1]; };
+    if (sort === 'worst') rows.sort(function (a, b) { return last(b).wer - last(a).wer || last(b).errors - last(a).errors; });
+    if (sort === 'gain') rows.sort(function (a, b) { return delta(a) - delta(b); });
+    if (sort === 'loss') rows.sort(function (a, b) { return delta(b) - delta(a); });
+    if (sort === 'id') rows.sort(function (a, b) { return a.index - b.index; });
+    return rows;
+  }
+
+  function row(label, cls, fill, wer) {
+    var box = el('div', 'row ' + cls);
+    box.appendChild(el('div', 'label', label));
+    var text = el('div', 'text');
+    fill(text);
+    box.appendChild(text);
+    box.appendChild(el('div', 'wer', wer));
+    return box;
+  }
+
+  function card(clip) {
+    var box = el('article', 'clip');
+    var head = el('div', 'head');
+    head.appendChild(el('span', 'name', clip.clip));
+    head.appendChild(el('span', 'chip', clip.turn === 'final' ? 'Câu cuối' : 'Lượt nói trước'));
+    if (clip.results.length > 1 && !PUBLIC) {
+      var d = delta(clip);
+      head.appendChild(el('span', 'chip ' + (d < 0 ? 'good' : d > 0 ? 'bad' : ''),
+        d < 0 ? 'Tốt hơn, bớt ' + (-d) + ' lỗi' : d > 0 ? 'Tệ hơn, thêm ' + d + ' lỗi' : 'Không đổi'));
+    }
+    box.appendChild(head);
+    var audio = el('audio');
+    audio.controls = true;
+    audio.preload = 'none';
+    audio.src = '/audio/' + clip.index;
+    audio.setAttribute('aria-label', 'Audio ' + clip.clip);
+    box.appendChild(audio);
+    box.appendChild(row(PUBLIC ? 'Tham chiếu: ' + data.reference_name : 'Câu chuẩn', 'ref', function (t) { t.textContent = clip.reference; }, clip.words + ' từ'));
+    clip.results.forEach(function (result, i) {
+      box.appendChild(row(data.models[i].name, '', function (t) {
+        result.segments.forEach(function (s) {
+          if (s.k === 'ok' || s.k === 'gap') { t.appendChild(document.createTextNode(s.t)); return; }
+          var mark = el('span', s.k, s.t);
+          if (s.k === 'sub') mark.title = (PUBLIC ? 'Tham chiếu: ' : 'Đúng: ') + s.r;
+          if (s.k === 'ins') mark.title = 'Từ thừa';
+          if (s.k === 'del') mark.title = 'Thiếu từ này';
+          t.appendChild(mark);
+        });
+      }, fmt(result.wer) + '%'));
+    });
+    return box;
+  }
+
+  function render() {
+    var rows = visible();
+    var pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+    page = Math.min(page, pages - 1);
+    $('count').textContent = rows.length + ' / ' + data.clips.length + ' clip';
+    var list = $('list');
+    list.textContent = '';
+    if (!rows.length) list.appendChild(el('div', 'empty', 'Không có clip nào khớp bộ lọc.'));
+    rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).forEach(function (c) { list.appendChild(card(c)); });
+    $('pageinfo').textContent = 'Trang ' + (page + 1) + ' / ' + pages;
+    $('prev').disabled = page === 0;
+    $('next').disabled = page >= pages - 1;
+  }
+
+  function go(step) { page += step; render(); window.scrollTo(0, 0); }
+  function reset() { page = 0; render(); }
+
+  ['turn', 'outcome', 'sort'].forEach(function (id) { $(id).addEventListener('change', reset); });
+  $('q').addEventListener('input', reset);
+  $('prev').addEventListener('click', function () { go(-1); });
+  $('next').addEventListener('click', function () { go(1); });
+  // only one clip plays at a time
+  document.addEventListener('play', function (e) {
+    document.querySelectorAll('audio').forEach(function (a) { if (a !== e.target) a.pause(); });
+  }, true);
+
+  if (PUBLIC) {
+    document.title = 'ASR public';
+    $('title').textContent = 'ASR trên public test';
+    $('lede').textContent = 'Public không có đáp án, nên mỗi model được so với một bản tham chiếu (bản cuối trong --public-asr). Chỗ tô màu là chỗ hai bản nghe khác nhau, không có nghĩa là sai: nghe audio để biết bản nào đúng.';
+    $('outcome-box').hidden = true;
+    $('sort-worst').textContent = 'Bản agent nghe khác tham chiếu nhiều nhất';
+    document.querySelector('.legend').firstElementChild.lastChild.textContent = ' khác tham chiếu (rê chuột xem bản tham chiếu)';
+  }
+  fetch(PUBLIC ? '/api/public' : '/api/data').then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(function (d) {
+    data = d;
+    d.models.forEach(function (m) {
+      var s = el('div', 'stat');
+      s.appendChild(el('b', '', fmt(m.wer) + '%'));
+      s.appendChild(el('span', '', PUBLIC ? m.name + ' khác tham chiếu · ' + m.errors + ' chỗ' : 'WER ' + m.name + ' · ' + m.errors + ' lỗi'));
+      $('stats').appendChild(s);
+    });
+    if (!d.clips.length) $('count').textContent = 'Chưa có dữ liệu public: cần ít nhất hai file transcript public trong --public-asr.';
+    else render();
+  }).catch(function (e) {
+    $('count').textContent = 'Không tải được dữ liệu: ' + e.message + '. Kiểm tra script asr_viewer.py còn chạy không.';
+  });
+})();
+</script>
+</body>
+</html>

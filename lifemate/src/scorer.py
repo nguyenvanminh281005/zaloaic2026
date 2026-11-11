@@ -69,6 +69,11 @@ def calls_match(pred: Dict[str, Any], gold: Dict[str, Any], fuzzy: set) -> bool:
 
 def count_matches(pred_calls: Sequence[Dict[str, Any]], gold_calls: Sequence[Dict[str, Any]], specs: Dict[str, Dict[str, Any]]) -> int:
     """Maximum one-to-one matching between submitted and gold calls (bipartite matching, order ignored)."""
+    return len(match_pairs(pred_calls, gold_calls, specs))
+
+
+def match_pairs(pred_calls: Sequence[Dict[str, Any]], gold_calls: Sequence[Dict[str, Any]], specs: Dict[str, Dict[str, Any]]) -> Dict[int, int]:
+    """A maximum one-to-one matching as {submitted call index: gold call index}."""
     edges = [
         [j for j, g in enumerate(gold_calls) if calls_match(p, g, fuzzy_params(specs.get(g.get("name"), {})))]
         for p in pred_calls
@@ -85,7 +90,9 @@ def count_matches(pred_calls: Sequence[Dict[str, Any]], gold_calls: Sequence[Dic
                 return True
         return False
 
-    return sum(1 for i in range(len(pred_calls)) if assign(i, set()))
+    for i in range(len(pred_calls)):
+        assign(i, set())
+    return {i: j for j, i in gold_owner.items()}
 
 
 def sample_score(pred_calls: Sequence[Dict[str, Any]], gold_calls: Sequence[Dict[str, Any]], hash_ok: bool, specs: Dict[str, Dict[str, Any]]) -> Tuple[float, int]:

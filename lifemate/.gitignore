@@ -7,3 +7,4 @@ models/
 *.gguf
 .DS_Store
 CLAUDE.local.md
+.env
