@@ -75,6 +75,39 @@ def generate_candidates(model, features, prefix_tokens, nbest, max_new_tokens):
     )
 
 
+def add_augment_args(parser):
+    """Fixed per-clip input perturbation, so a checkpoint that memorised train still makes errors to learn from."""
+    parser.add_argument("--augment", action="store_true",
+                        help="Perturb each train clip once per epoch (speed + SpecAugment-style masks); the same "
+                             "perturbed input is used for N-best generation, rescoring and the CE term")
+    parser.add_argument("--aug-speeds", type=float, nargs="+", default=[0.9, 1.0, 1.1])
+    parser.add_argument("--aug-time-prob", type=float, default=0.05, help="Share of valid frames masked (as in D's training)")
+    parser.add_argument("--aug-time-len", type=int, default=10)
+    parser.add_argument("--aug-time-min", type=int, default=2)
+    parser.add_argument("--aug-freq-prob", type=float, default=0.05)
+    parser.add_argument("--aug-freq-len", type=int, default=10)
+
+
+def clip_features(processor, audio, args, rng=None):
+    """Log-mel input (1, 80, 3000) on CPU; perturbed when args.augment and an rng are given."""
+    if not (getattr(args, "augment", False) and rng is not None):
+        return processor.feature_extractor(audio, sampling_rate=SAMPLE_RATE, return_tensors="pt").input_features
+    speed = rng.choice(args.aug_speeds)
+    if speed != 1.0:
+        size = max(1, int(round(len(audio) / speed)))
+        audio = np.interp(np.linspace(0, len(audio) - 1, size), np.arange(len(audio)), audio).astype(np.float32)
+    features = processor.feature_extractor(audio, sampling_rate=SAMPLE_RATE, return_tensors="pt").input_features
+    bins, frames = features.shape[1], min(features.shape[2], -(-len(audio) // 160))
+    spans = max(args.aug_time_min, int(args.aug_time_prob * frames / args.aug_time_len + rng.random()))
+    for _ in range(spans):
+        start = rng.randrange(max(1, frames - args.aug_time_len))
+        features[:, :, start:start + args.aug_time_len] = 0.0
+    for _ in range(int(args.aug_freq_prob * bins / args.aug_freq_len + rng.random())):
+        start = rng.randrange(max(1, bins - args.aug_freq_len))
+        features[:, start:start + args.aug_freq_len, :] = 0.0
+    return features
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True)
@@ -85,15 +118,18 @@ def main():
     parser.add_argument("--nbest", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=1e-6)
     parser.add_argument("--ce-weight", type=float, default=0.1)
+    parser.add_argument("--mwer-weight", type=float, default=1.0,
+                        help="Scale of the N-best expected-error term; 0 = CE-only control run with the same LR and steps")
     parser.add_argument("--temperature", type=float, default=1.0)
     parser.add_argument("--max-new-tokens", type=int, default=200)
     parser.add_argument("--precision", choices=("fp16", "bf16"), default="fp16")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--max-audios", type=int)
     parser.add_argument("--smoke-test", action="store_true")
+    add_augment_args(parser)
     args = parser.parse_args()
     if (args.epochs < 1 or args.nbest < 2 or args.learning_rate <= 0 or
-            args.ce_weight <= 0 or args.temperature <= 0 or args.max_new_tokens < 2 or
+            args.ce_weight <= 0 or args.mwer_weight < 0 or args.temperature <= 0 or args.max_new_tokens < 2 or
             (args.max_audios is not None and args.max_audios < 1)):
         parser.error("Use positive parameters, nbest >= 2 and max-new-tokens >= 2")
     random.seed(args.seed)
@@ -109,8 +145,11 @@ def main():
                 setattr(module, name, 0.0)
         if isinstance(module, torch.nn.Dropout):
             module.p = 0.0
+    # SpecAugment-trained checkpoints (config D) keep apply_spec_augment=True: in train mode the encoder
+    # would mask the input at random on every forward, so rescoring would not match the N-best posterior.
+    model.config.apply_spec_augment = False
     dtype = torch.bfloat16 if args.precision == "bf16" and torch.cuda.is_bf16_supported() else torch.float16
-    scaler = torch.amp.GradScaler("cuda", enabled=dtype == torch.float16)
+    scaler = torch.amp.GradScaler("cuda", enabled=dtype == torch.float16, init_scale=256.0)
     # Do not inherit CE optimizer moments or its scheduler into the MWER stage.
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, foreach=False)
     train = load_clips(args.data_dir, "train", args.max_audios)
@@ -155,7 +194,9 @@ def main():
         random.Random(args.seed + epoch).shuffle(order)
         for index in order:
             clip = train[index]
-            features = processor.feature_extractor(read_wav(clip.audio), sampling_rate=SAMPLE_RATE, return_tensors="pt").input_features.cuda()
+            # Deterministic per (seed, epoch, clip): an epoch resume perturbs the same way.
+            rng = random.Random(f"{args.seed}-{epoch}-{index}")
+            features = clip_features(processor, read_wav(clip.audio), args, rng).cuda()
             model.eval()
             with torch.no_grad(), torch.autocast("cuda", dtype=dtype):
                 generated = generate_candidates(model, features, tokenizer.prefix_tokens, args.nbest, args.max_new_tokens)
@@ -163,26 +204,34 @@ def main():
                 values = [sequence_score(model, features, h, prefix_length)[0] for h in hypotheses]
             errors = torch.tensor([word_errors(clip.text, tokenizer.decode(h, skip_special_tokens=True)) for h in hypotheses], dtype=torch.float32, device="cuda")
             coefficients, risk = risk_coefficients(torch.stack(values), errors, args.temperature) if values else ([], errors.new_tensor(0.0))
-            optimizer.zero_grad(set_to_none=True)
-            model.train()
-            # Recompute/backpropagate one hypothesis at a time: no N-best graphs held together.
-            for hypothesis, coefficient in zip(hypotheses, coefficients):
+            for attempt in range(10):
+                optimizer.zero_grad(set_to_none=True)
+                model.train()
+                # Recompute/backpropagate one hypothesis at a time: no N-best graphs held together.
+                for hypothesis, coefficient in zip(hypotheses, coefficients):
+                    if not args.mwer_weight:
+                        break
+                    with torch.autocast("cuda", dtype=dtype):
+                        score, _ = sequence_score(model, features, hypothesis, prefix_length)
+                        loss = args.mwer_weight * coefficient * score
+                    scaler.scale(loss).backward()
+                reference = tokenizer(clip.text).input_ids
+                if reference[0] == start:
+                    reference = reference[1:]
                 with torch.autocast("cuda", dtype=dtype):
-                    score, _ = sequence_score(model, features, hypothesis, prefix_length)
-                    loss = coefficient * score
-                scaler.scale(loss).backward()
-            reference = tokenizer(clip.text).input_ids
-            if reference[0] == start:
-                reference = reference[1:]
-            with torch.autocast("cuda", dtype=dtype):
-                _, ce = sequence_score(model, features, reference, prefix_length)
-            scaler.scale(args.ce_weight * ce).backward()
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            old_scale = scaler.get_scale()
-            scaler.step(optimizer)
-            scaler.update()
-            updated = scaler.get_scale() >= old_scale
+                    _, ce = sequence_score(model, features, reference, prefix_length)
+                scaler.scale(args.ce_weight * ce).backward()
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                old_scale = scaler.get_scale()
+                scaler.step(optimizer)
+                scaler.update()
+                updated = scaler.get_scale() >= old_scale
+                if updated:
+                    break
+                print(f'FP16 overflow: retry={attempt+1} scale={scaler.get_scale()}', flush=True)
+            if not updated:
+                raise RuntimeError('No finite optimizer update after 10 loss-scale retries')
             step += int(updated)
             print(f"epoch={epoch+1} step={step} nbest={len(hypotheses)} expected_errors={float(risk):.4f} ce={float(ce.detach()):.4f} updated={updated}", flush=True)
             if args.smoke_test:

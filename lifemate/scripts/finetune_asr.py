@@ -11,7 +11,7 @@ from typing import List, Tuple
 import numpy as np
 import torch
 
-from src.asr import SAMPLE_RATE, read_wav, wer
+from src.asr import SAMPLE_RATE, change_speed, read_wav, wer
 from src.data import DEFAULT_ROOT, audio_path, load_samples, read_ids
 
 Clip = Tuple[str, Path, str]  # (cache key = audio path relative to the split folder, wav path, reference text)
@@ -56,6 +56,23 @@ def transcribe(model, processor, waves: List[np.ndarray], batch_size: int, devic
     return texts
 
 
+def augment(wave: np.ndarray, pool: List[np.ndarray], args: argparse.Namespace, rng: np.random.Generator) -> np.ndarray:
+    """Train-time waveform augmentation: random speed, then additive white or babble noise at a random SNR."""
+    if args.speed_perturb:
+        wave = change_speed(wave, float(rng.choice(args.speed_perturb)))
+    if args.noise_prob and rng.random() < args.noise_prob:
+        if rng.random() < 0.5:
+            noise = rng.standard_normal(len(wave)).astype(np.float32)
+        else:
+            other = pool[int(rng.integers(len(pool)))]
+            noise = np.resize(other, len(wave)).astype(np.float32)
+        snr = rng.uniform(*args.noise_snr)
+        power = float(np.mean(wave**2)) + 1e-10
+        noise *= math.sqrt(power / (float(np.mean(noise**2)) + 1e-10) / 10 ** (snr / 10))
+        wave = wave + noise
+    return wave
+
+
 def evaluate(model, processor, data: List[Clip], waves: List[np.ndarray], batch_size: int, device: str) -> Tuple[float, float, List[str]]:
     model.eval()
     model.config.use_cache = True
@@ -89,6 +106,12 @@ def main() -> None:
     parser.add_argument("--sgd-lr", type=float, default=5e-3)
     parser.add_argument("--sgd-momentum", type=float, default=0.9)
     parser.add_argument("--spec-augment", action="store_true", help="SpecAugment time/feature masking during training")
+    parser.add_argument("--mask-prob", type=float, default=0.05, help="SpecAugment mask_time_prob and mask_feature_prob")
+    parser.add_argument("--mask-length", type=int, default=10, help="SpecAugment mask_time_length and mask_feature_length")
+    parser.add_argument("--error-weight", type=float, default=1.0, help="Token weighting: loss weight of target tokens the model predicted wrong (teacher-forced argmax) for the same clip in the previous epoch; 1 = plain CE")
+    parser.add_argument("--speed-perturb", type=float, nargs="*", default=[], help="Train-time speed factors drawn uniformly per clip, e.g. 0.9 1.0 1.1")
+    parser.add_argument("--noise-prob", type=float, default=0.0, help="Share of train clips that get additive noise (half white, half babble from another train clip)")
+    parser.add_argument("--noise-snr", type=float, nargs=2, default=[10.0, 30.0], help="SNR range in dB for --noise-prob")
     parser.add_argument("--freeze-encoder-layers", type=int, default=0, help="Freeze the conv stem and the first N encoder layers")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
@@ -108,8 +131,8 @@ def main() -> None:
     model = WhisperForConditionalGeneration.from_pretrained(args.model, dtype=torch.float32)
     if args.spec_augment:
         model.config.apply_spec_augment = True
-        model.config.mask_time_prob, model.config.mask_time_length = 0.05, 10
-        model.config.mask_feature_prob, model.config.mask_feature_length = 0.05, 10
+        model.config.mask_time_prob, model.config.mask_time_length = args.mask_prob, args.mask_length
+        model.config.mask_feature_prob, model.config.mask_feature_length = args.mask_prob, args.mask_length
     if args.freeze_encoder_layers:
         enc = model.model.encoder
         for module in [enc.conv1, enc.conv2, enc.embed_positions, *enc.layers[: args.freeze_encoder_layers]]:
@@ -128,7 +151,8 @@ def main() -> None:
     extra = [c for m in args.extra for c in manifest_clips(m)]
     data = base + extra
     print(f"{len(base)} train clips from {len(ids)} samples + {len(extra)} extra clips" + (f"; fold {args.fold}/{args.folds} holds out {len(held)} samples" if args.folds else ""), flush=True)
-    waves = [read_wav(p) for _, p, _ in data]
+    waves = [read_wav(p) for _, p, _ in base]  # extra clips are read from disk when drawn (large corpora would not fit in RAM)
+    wave_of = lambda i: waves[i] if i < len(base) else read_wav(data[i][1])
     labels = [processor.tokenizer(text).input_ids for _, _, text in data]
     evals = clips(args.root, read_ids(args.eval_ids)) if str(args.eval_ids) != "none" else []
     eval_waves = [read_wav(p) for _, p, _ in evals]
@@ -145,6 +169,9 @@ def main() -> None:
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: min(1.0, (s + 1) / args.warmup) * max(0.0, 1 - s / steps))
     micro = args.batch_size // args.grad_accum
     rng = random.Random(args.seed)
+    aug_rng = np.random.default_rng(args.seed + 1)
+    wrong_prev: dict = {}  # clip index -> bool tensor, target tokens predicted wrong in the previous epoch
+    wrong_now: dict = {}
     history, best = [], None
     args.out.mkdir(parents=True, exist_ok=True)
     step, start = 0, time.monotonic()
@@ -163,13 +190,28 @@ def main() -> None:
             batch = order[b : b + args.batch_size]
             for m in range(0, len(batch), micro):
                 part = batch[m : m + micro]
-                feats = processor.feature_extractor([waves[i] for i in part], sampling_rate=SAMPLE_RATE, return_tensors="pt").input_features.to(device)
+                part_waves = [augment(wave_of(i), waves, args, aug_rng) for i in part]
+                feats = processor.feature_extractor(part_waves, sampling_rate=SAMPLE_RATE, return_tensors="pt").input_features.to(device)
                 seqs = [labels[i][1:] if labels[i][0] == start_token else labels[i] for i in part]  # the model prepends decoder_start itself
                 target = torch.full((len(seqs), max(len(s) for s in seqs)), -100, dtype=torch.long)
                 for row, s in enumerate(seqs):
                     target[row, : len(s)] = torch.tensor(s)
+                target = target.to(device)
                 with torch.autocast("cuda", dtype=torch.bfloat16):
-                    loss = model(input_features=feats, labels=target.to(device)).loss
+                    out = model(input_features=feats, labels=target)
+                if args.error_weight == 1.0:
+                    loss = out.loss
+                else:
+                    valid = target != -100
+                    ce = torch.nn.functional.cross_entropy(out.logits.float().transpose(1, 2), target, ignore_index=-100, reduction="none")
+                    weight = valid.float()
+                    for row, i in enumerate(part):
+                        if i in wrong_prev:
+                            weight[row, : len(seqs[row])] += (args.error_weight - 1.0) * wrong_prev[i].to(device)
+                    loss = (ce * weight).sum() / weight.sum()
+                    wrong = (out.logits.argmax(-1) != target) & valid
+                    for row, i in enumerate(part):
+                        wrong_now[i] = wrong[row, : len(seqs[row])].float().cpu()
                 (loss * len(part) / len(batch)).backward()
             torch.nn.utils.clip_grad_norm_(params, 1.0)
             optimizer.step()
@@ -180,6 +222,11 @@ def main() -> None:
                 print(f"epoch {epoch + 1} step {step}/{steps} loss {loss.item():.4f} lr {scheduler.get_last_lr()[0]:.2e} {time.monotonic() - start:.0f}s", flush=True)
 
         row = {"epoch": epoch + 1, "optimizer": type(optimizer).__name__, "step": step, "seconds": round(time.monotonic() - start)}
+        if args.error_weight != 1.0:
+            wrong_prev, wrong_now = wrong_now, {}
+            tokens = sum(len(w) for w in wrong_prev.values())
+            row["train_token_error"] = round(sum(float(w.sum()) for w in wrong_prev.values()) / max(1, tokens), 4)
+            print(f"epoch {epoch + 1}: teacher-forced token error {100 * row['train_token_error']:.2f}% (weights for next epoch)", flush=True)
         if evals:
             raw, norm, _ = evaluate(model, processor, evals, eval_waves, args.eval_batch_size, device)
             row.update(wer=round(raw, 4), wer_normalized=round(norm, 4))

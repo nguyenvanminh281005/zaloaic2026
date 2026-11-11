@@ -117,10 +117,13 @@ def change_speed(audio: np.ndarray, factor: float) -> np.ndarray:
     return np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
 
 
-def consensus(hyps: Sequence[str]) -> str:
-    """Test-time augmentation vote: the hypothesis with the smallest total word edit distance to the others (the first wins ties)."""
+def consensus(hyps: Sequence[str], weights: Optional[Sequence[float]] = None) -> str:
+    """Test-time augmentation vote: the hypothesis with the smallest weighted word edit distance to the others (the first wins ties).
+
+    `weights[j]` is how much variant j counts as a voter; equal weights reproduce the plain vote."""
     words = [normalize_text(h, canonical=True) for h in hyps]
-    costs = [sum(edit_distance(w, o) for o in words) for w in words]
+    weights = weights or [1.0] * len(hyps)
+    costs = [sum(wt * edit_distance(w, o) for o, wt in zip(words, weights)) for w in words]
     return hyps[costs.index(min(costs))]
 
 

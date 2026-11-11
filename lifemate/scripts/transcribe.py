@@ -21,7 +21,10 @@ def main() -> None:
     parser.add_argument("--dtype", default=None, help="torch dtype, default float16 (Whisper) / bfloat16 (Qwen3-ASR)")
     parser.add_argument("--out", type=Path, default=None, help="Default: outputs/transcripts/<split>__<model>.jsonl")
     parser.add_argument("--tta", type=float, nargs="*", default=[], help="Test-time augmentation: also decode the audio at these speeds (e.g. 0.9 1.1) and keep the consensus hypothesis")
+    parser.add_argument("--tta-weights", type=float, nargs="*", default=[], help="Vote weight per variant, speed 1.0 first then --tta order (scripts/asr_tta.py tune); default equal")
     args = parser.parse_args()
+    if args.tta_weights and len(args.tta_weights) != len(args.tta) + 1:
+        parser.error("--tta-weights needs 1 + len(--tta) values (speed 1.0 first)")
 
     samples = load_samples(args.root, args.split, read_ids(args.ids) if args.ids else None)
     audios = list(dict.fromkeys(a for s in samples for a in user_audios(s)))[: args.limit]
@@ -43,7 +46,7 @@ def main() -> None:
                 texts = asr.transcribe(waves)
                 if args.tta:
                     variants = [asr.transcribe([change_speed(w, f) for w in waves]) for f in args.tta]
-                    texts = [consensus([t, *(v[i] for v in variants)]) for i, t in enumerate(texts)]
+                    texts = [consensus([t, *(v[i] for v in variants)], args.tta_weights or None) for i, t in enumerate(texts)]
                 for a, text in zip(batch, texts):
                     f.write(json.dumps({"audio": a, "text": text}, ensure_ascii=False) + "\n")
                     done[a] = text
