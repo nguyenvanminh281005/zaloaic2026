@@ -43,3 +43,11 @@ def test_tools_with_too_few_calls_and_unknown_tools_are_left_alone() -> None:
 def test_threshold_decides() -> None:
     call = {"name": "app.send", "arguments": {"to": "c_1", "text": "hi", "note": "n"}}
     assert build(threshold=0.05).apply(call) == []  # 8% is above 5%
+
+
+def test_a_value_the_user_said_is_kept() -> None:
+    call = {"name": "app.send", "arguments": {"to": "c_1", "text": "hi", "note": "họp lúc chín giờ"}}
+    assert build().apply(call, "Nhắn cho Lan, ghi chú họp lúc chín giờ") == []  # said word for word: stays although gold rarely passes `note`
+    assert call["arguments"]["note"] == "họp lúc chín giờ"
+    call = {"name": "app.send", "arguments": {"to": "c_1", "text": "hi", "note": "n"}}
+    assert build().apply(call, "Nhắn cho Lan") == ["app.send.note"]  # not said: dropped as before

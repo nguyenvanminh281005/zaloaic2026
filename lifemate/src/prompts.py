@@ -58,6 +58,11 @@ NUDGE = (
     "did not say which one, call sys.ask_missing_info with tool_name (the tool you were about to call) and params (the names "
     "of the missing parameters). If the request is already fully handled, reply with one short statement and no question."
 )
+RECHECK = (
+    "Before you finish: every tool in the tool list is installed on this device, including tools you may not have seen before; "
+    "read their names and descriptions. If one of them can carry out the request, call it now. If the user cancels or changes "
+    "their mind, is only chatting or thanking, or no listed tool fits, reply with one short sentence and call no tool."
+)
 EMPTY_HINT = (
     "Nothing was found. The request text comes from speech recognition, so names may be misspelled: retry at most once "
     "with a different or shorter value, or with no filter to list everything and pick the closest match. If there is still "

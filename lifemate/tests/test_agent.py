@@ -214,3 +214,37 @@ def test_history_messages_keep_calls_and_results(train) -> None:
     assert [m["role"] for m in messages] == ["user", "assistant", "tool", "assistant", "user", "assistant", "tool", "assistant"]
     assert messages[0]["content"] == "Mai tôi có những báo thức nào vậy?"
     assert messages[1]["tool_calls"][0]["function"]["name"] == "alarm.list"
+
+
+def alarm_transcripts(train, text: str):
+    samples, _, gold = train
+    return {**gold, samples["train_0008"]["audio"]: text}
+
+
+def test_timeguard_fixes_a_wrong_clock_time_before_the_call_runs(train) -> None:
+    wrong = {"name": "alarm.create", "arguments": {"time": "2026-11-12T20:00:00+07:00"}}
+    transcripts = alarm_transcripts(train, "Đặt báo thức mười giờ tối nhé.")
+    fixed = run(train, "train_0008", ScriptedLLM([Reply([dict(wrong, arguments=dict(wrong["arguments"]))])]), transcripts=transcripts)
+    assert fixed.tool_calls[0]["arguments"]["time"].split("T")[1].startswith("22:00") and fixed.time_fixed
+    kept = run(train, "train_0008", ScriptedLLM([Reply([dict(wrong, arguments=dict(wrong["arguments"]))])]), transcripts=transcripts, timeguard=False)
+    assert kept.tool_calls[0]["arguments"]["time"].split("T")[1].startswith("20:00") and not kept.time_fixed
+
+
+def installed_apps(sample) -> set:
+    return {t.split(".")[0] for app in sample["context"]["installed_apps"].values() for t in app.get("tools", [])}
+
+
+def run_with_known(train, sample_id: str, llm: LLM, known: set):
+    samples, specs, gold = train
+    return run_agent(samples[sample_id], llm, open_env(DEFAULT_ROOT, "train", sample_id), specs, gold, AgentConfig(), known_apps=known)
+
+
+def test_recheck_new_sends_the_tool_list_reminder_once_for_an_unknown_app(train) -> None:
+    from src.prompts import RECHECK
+
+    llm = ScriptedLLM([Reply(text="Không có tool nào."), Reply(text="Xong.")])
+    result = run_with_known(train, "train_0008", llm, known=set())  # no app is known: every installed app is "new"
+    assert result.rechecked == 1 and len(llm.prompts) == 2 and llm.prompts[1].messages[-1]["content"] == RECHECK
+    llm = ScriptedLLM([Reply(text="Không có tool nào.")])
+    result = run_with_known(train, "train_0008", llm, known=installed_apps(train[0]["train_0008"]))  # nothing new installed
+    assert result.rechecked == 0 and len(llm.prompts) == 1

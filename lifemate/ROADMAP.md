@@ -5,7 +5,7 @@
 > Kế hoạch trực quan: https://claude.ai/artifact/PsR3c7swuKb4sYhbvJMmJp
 > Ghi chú cho Claude Code: [CLAUDE.md](CLAUDE.md)
 
-**Đang làm:** Bước 5 → 6 (31/10). Bản tốt nhất hiện nay là Qwen3.5-4B + LoRA SFT gộp với hệ số 0,75: **public 54,63** (model gốc 41,09; LoRA đủ hệ số 54,04); dev 78,15 với transcript chuẩn (model gốc 56,66). Mã huấn luyện và bộ đo nằm ngoài repo (`run/sft/`, `run/lifemate.py` của Tân); `src/` đã được chỉnh để dựng prompt **trùng từng ký tự** với pipeline đã đo (kiểm trên 300 mẫu dev và 634 mẫu public: 3.170 bước, văn bản sau chat template giống hệt, cùng lời gọi và `state_hash`): LoRA chỉ đúng khi prompt giống lúc huấn luyện, nên đừng đổi mô tả tool, cách truy hồi ví dụ hay định dạng kết quả tool mà không huấn luyện lại. Việc tiếp theo: Docker offline, đo độ trễ trên GPU lớp A30, kiểm tra hai lần chạy giống nhau (vLLM lệch ~5% mẫu giữa hai lần chạy), đo ASR làm mất bao nhiêu điểm trên dev. Chi tiết: [docs/RESULTS.md](docs/RESULTS.md).
+**Đang làm:** Bước 6 (11/11). Bản tốt nhất: Qwen3.5-4B + LoRA `v8_full_synth12` (1.545 mẫu train đọc qua ASR k-fold + 5.988 mẫu tổng hợp, gộp hệ số 1,0) + ASR `G1F2DM1_optuna_tta7` của bạn + các luật bằng mã (timeguard, moneyguard, recheck-new, opt-keep-said): **public 65,54** (ASR `D_specaug_e8_tta`: 64,38; điểm ASR-LLM tăng nhờ ASR và dữ liệu, mọi thử nghiệm đổi LLM khác từ 10/11 đều hòa hoặc giảm). `src/` đã khớp từng ký tự với pipeline đã đo (634/634 mẫu public); code huấn luyện nằm ở `training/` (xem `training/README.md`). Việc tiếp theo: **Docker offline chưa dựng** (hạn 16/11 23:59): predict.py chạy từng mẫu, ASR của bạn (trọng số, mã TTA, mã huấn luyện), `training_code/` cho BTC tái tạo, đo độ trễ ≤ 30 giây/mẫu trên GPU giống A30 và kiểm tra tương thích CUDA/Blackwell. Chi tiết: [docs/RESULTS.md](docs/RESULTS.md).
 
 > Quy ước git: mọi thay đổi chỉ nằm trong `lifemate/` (kể cả `lifemate/.gitignore`), không sửa file ở gốc repo hay `datamate/`, để không xung đột với nhóm DataMate.
 
@@ -56,7 +56,8 @@ zaloaic2026/
     │   └── predict.py          # ✅ chạy agent → submission.jsonl
     ├── splits/                 # ✅ danh sách id (có commit)
     ├── tests/                  # ✅ pytest
-    ├── configs/                # ✅ cấu hình LLM (*.json)
+    ├── configs/                # ✅ cấu hình LLM (*.json; v8: qwen3.5-4b-sft-v8.json)
+    ├── training/               # ✅ code huấn luyện và đo của bản tốt nhất (xem training/README.md)
     ├── docker/
     ├── outputs/                # transcript, log, submission (KHÔNG commit)
     ├── requirements.txt        # ✅ + requirements-gpu.txt
@@ -223,6 +224,12 @@ Mỗi thay đổi: giả thuyết → chạy dev + app ẩn → chấm → đọ
 | 30/10 | v5 (code trong `src/`) | v4 + quy tắc bằng mã (`src/rules.py`: bỏ query liên hệ khi soạn email và sau tra cứu rỗng, bỏ ngày trong `list_events`, gợi ý riêng theo tool khi rỗng, chặn tool sau 2 lần rỗng) | bench 51,75–52,03 (từ 51,21) | **40,89** (30/10 08:22) | | tra cứu rỗng trên public 0,31 → 0,21 mỗi mẫu; gợi ý giờ dời thử và bỏ vì không có lợi; xem RESULTS.md |
 | 31/10 | v6 (LoRA SFT) | v5 + LoRA trên Qwen3.5-4B (1.061 mẫu train, 2 epoch, transcript chuẩn), gộp đủ hệ số | **78,78** (dev 300, transcript chuẩn; model gốc 56,66) · unseen_apps 72,03 | **54,04** | | bài rỗng trên public 26 → 74: model từ chối nhiều hơn ở tool mới |
 | 31/10 | v7 (LoRA SFT, hệ số 0,75) | v6 gộp với hệ số 0,75 (`scripts/merge_lora.py`) | 78,15 · unseen_apps 71,56 | **54,63** | | bài rỗng 74 → 56; hai bài hơn kém 0,59 điểm nằm trong nhiễu (~1,4); `src/` dựng prompt trùng pipeline đã đo |
+| 4–5/11 | C / FULL (LLM học chữ ASR) | LLM huấn luyện trên transcript ASR k-fold có lỗi thật (WER 11,2%); biến thể C giữ 25% chữ chuẩn; rồi học cả 1.545 mẫu (FULL) | dev ASR 68,7 (C) so với 66,1 (v1) | **58,98** (C) · **60,69** (FULL) | | ASR làm mất ~10 điểm trên dev; bản FULL học cả dev nên không còn dev công bằng |
+| 9/11 | v6_synth1 + ASR bạn | + 2.524 mẫu tổng hợp (Gemma 4 31B viết, giữ khi hai lời giải cùng trạng thái) → **61,83**; ASR `D_specaug_e8_tta` của bạn → **63,51**; + timeguard và moneyguard → **63,85** | dev ASR 73,19 | **63,85** | | public có app mới; dữ liệu tổng hợp giúp public hơn dev |
+| 10/11 | `v8_full_synth12` | + vòng 2 tổng hợp (5.988 mẫu), FULL; thử và bỏ: nhiễu ASR trên mẫu tổng hợp 64,08, nhãn thầy Qwen3.5-27B 63,73, bộ agent v2 của bạn 63,01, ASR `avg_D_M1_tta` 63,98, n-best (không lợi) | | **64,33** | | các bản LLM trong nhiễu ±1,4 |
+| 11/11 | v8 + cờ | v8 + `--recheck-new --opt-keep-said` | | **64,38** | | hòa; giữ vì rẻ |
+| 11/11 | v8 + cờ + ASR G1F2DM1 | v8 + cờ + ASR `G1F2DM1_optuna_tta7` của bạn | | **65,54** | chưa đo (Docker) | cao nhất; +1,16 so với D_e8_tta chưa tách khỏi nhiễu; chưa có dev của ASR này |
+| 11/11 | (bỏ) prompt JSON | cùng công thức v6, context và câu cuối dạng JSON | dev ASR 72,81 (v6 73,19) · unseen_apps 75,25 (v6 71,61) | **60,32** (v6 63,85) | | −3,5: bỏ; unseen_apps (144 mẫu) không dự đoán được public |
 
 WER trên audio dev (942 clip, chưa chuẩn hoá số ↔ chữ): whisper-large-v3-turbo 34,1% (có ảo giác, lặp) · Qwen3-ASR-0.6B 33,4% · **PhoWhisper-medium 28,1%**.
 

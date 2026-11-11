@@ -9,6 +9,61 @@ Cập nhật 29/10/2026. Điểm ở đây đo bằng pipeline Kaggle của Tân
 - So hai cấu hình bằng so cặp từng mẫu và khoảng tin cậy bootstrap 95%. Sai số lấy mẫu của một con số 300 mẫu khoảng ±2–2,5 điểm.
 - Greedy, tái lập được: các mẫu không bị thay đổi nào tác động cho đúng kết quả từng bit giữa hai lần chạy.
 
+## Bản tốt nhất (11/11): public 65,54
+
+Cấu hình: Qwen3.5-4B + LoRA `v8_full_synth12` (hệ số 1,0; công thức và cách dựng lại ở [../training/README.md](../training/README.md)) + transcript ASR `G1F2DM1_optuna_tta7` của bạn cùng đội + guard và luật bằng mã mặc định bật (`src/agent.py`, `scripts/predict.py` không cần cờ). `src/` phát lại đầu ra thô của hai lần chạy đã ghi (65,54 và 64,38) cho kết quả **trùng 634/634 mẫu public**: văn bản chat của từng bước, danh sách lời gọi và `state_hash`. Kiểm tra cần dữ liệu cuộc thi nên không phải unit test; unit test (`tests/`, 78 test) phủ từng guard.
+
+**Thang điểm của v8** (mỗi bậc là điểm trên tập khác): 93,1 trên chính 1.245 mẫu train đã học (transcript chuẩn; bản FULL học thuộc) → 80,4 dev, transcript chuẩn (v6, dev chưa nằm trong dữ liệu học) → 73,2 dev, ASR của bạn (ASR làm mất khoảng 7 điểm) → 71,6 `unseen_apps`, transcript chuẩn (đứng yên từ v1: 71,56) → khoảng 64–65 public. Chỗ rơi lớn nhất là app model chưa từng thấy và âm thanh thật, không phải chỗ học thuộc.
+
+**Public theo từng bước** (634 mẫu, nhiễu ±1,4; chênh dưới khoảng 1,5 là hòa):
+
+| Bước | Public |
+|---|---|
+| Model gốc, ví dụ BM25 | 41,09 |
+| LoRA trên transcript chuẩn, hệ số 0,75 | 54,63 |
+| LoRA trên transcript ASR k-fold có lỗi (WER 11,2%), 25% giữ chữ chuẩn | 58,98 (A: 59,71) |
+| + học cả 1.545 mẫu (FULL) | 60,69 |
+| + 2.524 mẫu tổng hợp (Gemma 4 31B viết, hai lời giải cùng trạng thái mới giữ) | 61,83 |
+| + ASR `D_specaug_e8_tta` của bạn | 63,51 |
+| + timeguard và moneyguard | 63,85 |
+| v8: vòng 2 tổng hợp (5.988 mẫu), FULL | 64,33 |
+| + `--recheck-new --opt-keep-said` | 64,38 |
+| + ASR `G1F2DM1_optuna_tta7` | **65,54** |
+
+Hai ASR của bạn khác nhau ở 786 trong 1.933 clip; 174 trong 634 mẫu đổi lời gọi (khoảng 30 mẫu đổi chỉ do vLLM không tất định). +1,16 chưa tách khỏi nhiễu, nhưng cùng hướng với WER dev của `F2DM1_tta7` (7,77% so với 8,31%). Bản `G1F2DM1` chưa có dev riêng, và cỡ model, thời gian TTA, trọng số, code huấn luyện ASR phải xác nhận trước khi chốt cho Docker.
+
+**Các luật mới và số đo của chúng**
+
+| Luật | Làm gì | Đo |
+|---|---|---|
+| `timeguard` (`src/timeguard.py`) | Câu nêu đúng một giờ ("mười giờ tối", "45 phút nữa") mà lời gọi ghi giờ khác: sửa giờ (và giờ kết thúc của sự kiện) trước khi chạy; "mai" một mình thì chọn ngày mai; không đụng khi có từ làm giờ thành mốc tham chiếu (trước, sau, sớm, muộn...) | phát lại v6 trên dev ASR cùng moneyguard: +2,14 [+0,36; +4,06]; chạy đáp án chuẩn của cả 1.545 mẫu train: 0 lời gọi bị đổi; trên public chỉ chạm 1 mẫu |
+| `moneyguard` (`src/moneyguard.py`) | 64 mẫu train (4%) có mẫu câu "không đủ thì lấy tiết kiệm / ngân hàng": tài khoản trả tiền theo số dư model đã đọc | 0 đáp án chuẩn bị đổi; trên public chạm 2 mẫu |
+| `--recheck-new` | một nhắc lại ("đọc kỹ danh sách tool, có tool nào làm được thì gọi") khi câu trả lời đầu không gọi tool và có app cài sẵn mà kho ví dụ không có lời gọi nào | có thể chạm 410/634 mẫu public, thực tế 27 lần; cùng cờ dưới: 64,33 → 64,38 |
+| `--opt-keep-said` | bộ lọc tham số tùy chọn giữ giá trị người dùng nói nguyên văn (`smart_home.get_status.room` chỉ có ở 7% đáp án nhưng luôn có khi câu nêu phòng) | phát lại v6 dev: 73,19 → 73,53; số đáp án chuẩn bị bộ lọc làm hỏng trên 1.545 mẫu: 61 → 46 |
+
+**Lỗi còn lại của v8 trên chính các mẫu train** (1.245 mẫu, transcript chuẩn, 93,13; 123 mẫu sai: 59 đúng một phần, 64 điểm 0; tất cả do LLM vì không có ASR):
+
+| Kiểu lỗi | Mẫu | Điểm mất |
+|---|---|---|
+| Lệnh đọc sai tham số (thường ngày) | 30 | 1,31 |
+| Ghi sai số / số tiền | 10 | 0,80 |
+| Ghi lệch văn bản tự do (nội dung, tiêu đề, địa điểm) | 22 | 0,78 |
+| Hỏi lại thừa | 8 | 0,59 |
+| Thiếu lệnh ghi | 7 | 0,56 |
+| Ghi sai tham số khác / thời gian / ID | 7 / 6 / 5 | 0,48 / 0,48 / 0,40 |
+| Đáng lẽ hỏi lại, lại tự làm | 5 | 0,40 |
+
+Ba ví dụ từ tập train (phép tính sau câu tự sửa, model sai dù đã học mẫu này):
+- `train_1039`: "một cây số nghìn rưỡi bước, đặt mục tiêu cho chị nhé", đi lẫn về: đáp án `steps: 10800`, model `14400`.
+- `train_1056`: nồi cơm "đúng giờ" khi đèn có hẹn: đáp án `delay_minutes: 245`, model `450`.
+- `train_1096`: "bốn giờ, à không, bốn rưỡi đến giờ" lúc 17:05: đáp án `minutes: 35`, model `30`.
+
+Cả ba là số học trên giờ và đơn vị sau khi người nói đổi ý, đúng nhóm mà `timeguard` chỉ phủ được một phần (nó chỉ sửa một giờ đồng hồ rõ ràng, không sửa độ dài hay đổi đơn vị). Đây là chỗ còn lại lớn nhất của phía LLM; thêm dữ liệu hỏi lại hay đổi prompt không giúp (v12 thêm dữ liệu agent: hỏi lại tăng 14,0 → 15,5%, điểm giảm).
+
+**Đã thử và không giúp** (public, cùng ASR D_specaug_e8_tta, so với v8 64,33 hoặc v6 63,85): nhiễu ASR trên chữ tổng hợp 64,08; nhãn thầy Qwen3.5-27B 63,73; thêm 2.000 mẫu agent v2 của bạn 63,01 (hỏi lại tăng); thêm 630 mẫu augmentation của bạn (chưa đo xong khi viết); ASR n-best trong prompt (dev không lợi); gợi ý tên gần âm từ kết quả tool (kích hoạt 3/300 mẫu); **prompt JSON 60,32** (−3,5 so với v6; dev ASR 72,81 so với 73,19; unseen_apps 75,25 so với 71,61 là nhiễu của 144 mẫu, và khoảng cách dev–public rộng ra 9,3 → 12,5). Bài học: `unseen_apps` không dự đoán được public; chỉ coi một thay đổi là thật khi public lệch quá khoảng 1,5.
+
+**Chưa làm hoặc chưa đo:** Docker offline và độ trễ từng mẫu trên GPU giống A30 (tuần cuối); app tự bịa (dữ liệu tổng hợp trên app chưa có trong train, nhắm vào `unseen_apps` đứng yên ở 71,6): viết xong, chưa chạy; trọng số, mã TTA và mã huấn luyện của ASR bạn.
+
 ## Bench, transcript chuẩn
 
 | Cấu hình | LLM | Điểm | Hash đúng | Ghi chú |
@@ -189,7 +244,7 @@ Bộ lọc bỏ cả những tham số mà đáp án đôi khi có thật. Chạ
 
 - Prompt hệ thống và câu yêu cầu cuối của `src/prompts.py` + `src/dates.py` **trùng từng ký tự** với prompt đã đo (cùng ví dụ truy hồi, 300 mẫu, 600 so sánh).
 - `run_agent` với `guards=False` phát lại đầu ra thô của lần chạy Kaggle Qwen3.5 (prompt en3, bộ lọc 0.2) cho **đúng cả 300 mẫu**: danh sách call và `state_hash` giống hệt.
-- 53 test pytest qua (25 cũ + test mới cho ngày, bộ lọc, guard, prompt).
+- 53 test pytest qua (25 cũ + test mới cho ngày, bộ lọc, guard, prompt); 11/11: 78 test (thêm timeguard, moneyguard, recheck, opt-keep-said), và phát lại 634 mẫu public của hai lần chạy tốt nhất cho kết quả trùng 100% (xem mục đầu).
 
 ## Khác biệt giữa pipeline này và pipeline Kaggle (cần biết khi so điểm)
 

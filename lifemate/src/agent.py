@@ -11,13 +11,16 @@ from typing import Any, Dict, List, Optional, Sequence
 from src.dates import date_hint
 from src.examples import ExampleBank, format_examples
 from src.llm import LLM, Prompt
+from src.moneyguard import MoneyGuard
 from src.optfilter import OptFilter
 from src.rules import apply_rules, empty_hint, has_explicit_date, mail_request, offset_hint
-from src.prompts import BLOCKED_SEARCH, DUPLICATE_ERROR, EMPTY_HINT, INVALID_SUFFIX, NUDGE, UNAVAILABLE_HINT, format_shots
+from src.prompts import BLOCKED_SEARCH, DUPLICATE_ERROR, EMPTY_HINT, INVALID_SUFFIX, NUDGE, RECHECK, UNAVAILABLE_HINT, format_shots
 from src.prompts import system_prompt as system_prompt_en
-from src.tools import available_tools, function_specs, observation
+from src.timeguard import TimeGuard
+from src.tools import available_tools, function_specs, installed_tool_names, observation
 
 ASK_TOOL = "sys.ask_missing_info"
+SYS_APP = (ASK_TOOL,)
 WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật")
 
 # The original Vietnamese prompt, kept for comparison (AgentConfig.prompt = "vi"); the measured English one lives in src/prompts.py.
@@ -43,6 +46,11 @@ class AgentConfig:
     block_repeats: bool = True  # an exact repeat of any executed call is skipped (False: only reads since the last write, the old rule)
     ask_ends_run: bool = False  # True: sys.ask_missing_info ends the sample (the old rule); gold keeps doing the other parts of the request
     rules: bool = True  # src/rules.py: contacts.search without query (mail draft, after an empty answer), no date range on list_events unless the request has a date, tool-specific empty hints, a tool is blocked after two empty answers
+    timeguard: bool = True  # src/timeguard.py: the request states one clock time (or "N phút nữa") and the call has another: the call is fixed before it runs
+    moneyguard: bool = True  # src/moneyguard.py: "(nếu) không đủ thì lấy tiết kiệm / ngân hàng": the paying account follows the balances the agent has read
+    recheck_new: bool = True  # one second look (RECHECK) when the first answer has no tool call and an installed app has no labelled call in the example bank
+    recheck: bool = False  # the same second look for every sample (measured: +0.22 public with v1, noise)
+    opt_keep_said: bool = True  # the OptFilter keeps an optional argument whose value the user said word for word
     offset_hints: bool = False  # with rules: spell out "before / after N minutes" phrases in the request (measured: not a gain, 2 of 17 benchmark samples got worse)
 
 
@@ -57,6 +65,9 @@ class AgentResult:
     prompt_tokens: int = 0  # largest prompt sent to the LLM
     history_dropped: int = 0  # user turns of history cut to fit the context
     opt_dropped: List[str] = field(default_factory=list)  # optional arguments removed by the OptFilter, "tool.key"
+    time_fixed: List[str] = field(default_factory=list)  # clock times rewritten by the TimeGuard, "tool.arg: old -> new"
+    money_fixed: List[str] = field(default_factory=list)  # paying accounts rewritten by the MoneyGuard
+    rechecked: int = 0  # second looks sent (RECHECK)
     nudged: int = 0  # plain-text questions sent back to the LLM
     blocked: int = 0  # calls refused because their tool had already answered nothing twice (config.rules)
     final_text: str = ""
@@ -150,6 +161,7 @@ def run_agent(
     config: Optional[AgentConfig] = None,
     bank: Optional[ExampleBank] = None,
     optf: Optional[OptFilter] = None,
+    known_apps: Optional[set] = None,
 ) -> AgentResult:
     """Run the LLM tool loop on one sample. `env` is the sample's single ToolEnv; every executed call ends up in the submission.
 
@@ -158,6 +170,9 @@ def run_agent(
     against precision), then `env.call`. With config.guards the loop also: sends a plain-text question back once (the LLM must use
     sys.ask_missing_info), lists the available tools when a missing one is called, adds a hint to empty look-up results (in the chat
     only, never in the logged result) and stops after two steps that executed nothing or four empty results from one tool.
+    The TimeGuard (config.timeguard) and the MoneyGuard (config.moneyguard) rewrite a call right after the rules and right before it runs.
+    `known_apps` = the apps with at least one labelled call in the example bank: with config.recheck_new, a sample that has any other app
+    installed gets one RECHECK message when the model's first answer calls no tool.
     """
     config = config or AgentConfig()
     start = time.monotonic()
@@ -167,6 +182,11 @@ def run_agent(
         available = [fn["function"]["name"] for fn in functions]
         examples = bank.top_k(sample, transcripts, config.n_examples) if bank and config.n_examples else []
         request_text = transcripts[sample["audio"]]
+        spoken = request_text  # what the user said, before the date hints
+        tguard = TimeGuard(sample["context"]["current_time"]) if config.timeguard else None
+        mguard = MoneyGuard(spoken) if config.moneyguard else None
+        recheck = config.recheck or (config.recheck_new and known_apps is not None
+                                     and any(t.split(".")[0] not in known_apps for t in installed_tool_names(sample) if t not in SYS_APP))
         mail_req, explicit_date = mail_request(request_text), has_explicit_date(request_text)
         if config.prompt == "vi":
             system = {"role": "system", "content": system_prompt_vi(sample, format_examples(examples))}
@@ -203,6 +223,10 @@ def run_agent(
             if reply.raw:
                 result.raw_outputs.append(reply.raw)
             if not reply.tool_calls:
+                if recheck and not result.rechecked and step == 0 and step + 1 < config.max_steps:  # no tool at all on the first step: point at the tool list once
+                    result.rechecked = 1
+                    messages += [assistant_message([], reply.text), {"role": "user", "content": RECHECK}]
+                    continue
                 asked_before = any(c["name"] == ASK_TOOL for c in env.get_tool_calls())
                 if (config.guards and not result.nudged and not asked_before and step + 1 < config.max_steps
                         and _ASKING.search(reply.text) and not _CLOSING.search(reply.text)):
@@ -216,10 +240,13 @@ def run_agent(
             if optf is not None:
                 for call in reply.tool_calls:
                     if isinstance(call.get("arguments"), dict):
-                        result.opt_dropped += optf.apply(call)
+                        result.opt_dropped += optf.apply(call, spoken if config.opt_keep_said else None)
             if config.rules:
                 for call in reply.tool_calls:
                     apply_rules(call, mail_req, explicit_date, empties)
+            if tguard:  # the request states a clock time and the call has another
+                for call in reply.tool_calls:
+                    result.time_fixed += tguard.apply(call, spoken)
             messages.append(assistant_message(reply.tool_calls, reply.text))
             asked, executed = False, 0
             for call in reply.tool_calls:
@@ -234,6 +261,8 @@ def run_agent(
                     status, output = "blocked", {"ok": False, "error": BLOCKED_SEARCH}
                     result.blocked += 1
                 else:
+                    if mguard:  # just before it runs, so the balances read earlier in this step are in the log
+                        result.money_fixed += mguard.apply(call, [e for e in result.events if e["status"] == "executed"])
                     check = env.validate(name, arguments)
                     if not check["ok"]:
                         status, output = "invalid", {"ok": False, "error": check["error"] + INVALID_SUFFIX}

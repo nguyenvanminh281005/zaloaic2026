@@ -54,22 +54,43 @@ On Windows set `PYTHONUTF8=1` when printing Vietnamese to the console.
 | `--rules` / `--no-rules` | on | `src/rules.py`: no query on `contacts.search` for a mail draft or after an empty answer, no date range on `list_events` without a date in the request, tool-specific hints for empty results, a tool is blocked after two empty answers |
 | `--offset-hints` | off | with rules: spell out "before / after N minutes" in the request (no measured gain) |
 | `--block-repeats` / `--no-block-repeats` | on | skip any exact repeat of an executed call (off: only reads since the last write) |
+| `--timeguard` / `--no-timeguard` | on | `src/timeguard.py`: when the request states exactly one clock time (or one "N phút nữa") and the call has another, the time of the call is fixed before it runs |
+| `--moneyguard` / `--no-moneyguard` | on | `src/moneyguard.py`: for "(nếu) không đủ thì lấy tiết kiệm / ngân hàng" requests the paying account follows the balances the agent has already read |
+| `--recheck-new` / `--no-recheck-new` | on | one second look (the RECHECK message) when the first answer calls no tool and an installed app has no labelled call in the example bank; `--recheck` does it for every sample |
+| `--opt-keep-said` / `--no-opt-keep-said` | on | the optional-argument filter keeps a value the user said word for word |
 | `--ask-ends-run` | off | `sys.ask_missing_info` ends the sample; by default the LLM goes on with the other parts of the request |
 | `--bank-ids all` | `splits/train_fit.txt` | the examples and the filter statistics come from every train sample; use it for public/private runs, never when scoring on train |
 
-## Best model so far: LoRA SFT at strength 0.75 (public 54.63)
+## Best configuration so far: v8_full_synth12 + the friend's ASR (public 65.54)
 
-Qwen3.5-4B fine-tuned with LoRA on the 1,061 `sft_train` rows (code in the team member's `run/sft/`, not in this repo), merged into the base weights at strength 0.75 (same 4.66B parameters). The weights are not in git; to rebuild them from the trained `lora_final.pt`:
+Qwen3.5-4B (4.66B) with a LoRA trained on all 1,545 train rows (read through k-fold ASR transcripts, a quarter with the gold text) plus 5,988 synthetic rows
+(train requests rewritten or invented by Gemma 4 31B, kept when two solvers agree), merged at strength 1.0. The training code is in
+[training/](training/README.md) (recipe, rebuild order, what each piece contributed). The weights are not in git. Run it with every guard on (the defaults):
 
 ```bash
-PYTHONPATH=. .venv/bin/python scripts/merge_lora.py --lora <lora_final.pt>     # -> models/lifemate-sft-lam0.75 (--lam 0.75 by default)
-PYTHONPATH=. .venv/bin/python scripts/predict.py --split public_test --llm configs/qwen3.5-4b-sft.json \
-    --transcripts outputs/transcripts/<asr cache>.jsonl --bank-ids all --out outputs/public_sft/submission.jsonl
+PYTHONPATH=. python scripts/merge_lora.py --lora <lora_final.pt> --lam 1.0 --out models/lifemate-v8
+PYTHONPATH=. python scripts/predict.py --split public_test --llm configs/qwen3.5-4b-sft-v8.json \
+    --transcripts outputs/transcripts/<asr cache>.jsonl --bank-ids all --out outputs/public_v8/submission.jsonl
 ```
 
-The model was trained on the exact prompts `src/` builds, so these must stay byte-identical unless it is trained again: the system prompt and examples, the BM25 retrieval over words and word pairs (`src/examples.py`), the tool descriptions (the catalog's own text plus the x-one-of rule, no `returns`), and tool results as `json.dumps` cut at 6,000 characters (`src/tools.py: observation`). This was checked against the pipeline that produced the scores: 300 dev samples and 634 public samples, 3,170 steps, identical text after the chat template, identical calls and `state_hash`.
+| Public score (634 samples, noise about +-1.4) | |
+|---|---|
+| v8 + friend's ASR `G1F2DM1_optuna_tta7` + guards + `--recheck-new --opt-keep-said` (the defaults) | **65.54** |
+| same with ASR `D_specaug_e8_tta` | 64.38 (64.33 without the two flags) |
+| same with ASR `avg_D_M1_tta` | 63.98 |
+| earlier: v6 (round 1 only) 63.85, LoRA at strength 0.75 on gold text 54.63, base model 41.09 | |
 
-Measurements, failure analysis and next steps: [docs/RESULTS.md](docs/RESULTS.md). The HTML reports in `docs/` explain the algorithm (`report.html`) and the task from scratch (`bai_toan.html`).
+The 1.16 points between the two ASR sets are not separable from public noise on their own (174 of 634 samples change their calls; about 30 would change from vLLM
+non-determinism alone). Failure analysis and the measurements behind every default: [docs/RESULTS.md](docs/RESULTS.md), section "Bản tốt nhất (11/11)".
+
+The model was trained on the exact prompts `src/` builds, so these must stay byte-identical unless it is trained again: the system prompt and examples, the BM25
+retrieval over words and word pairs (`src/examples.py`), the tool descriptions (the catalog's own text plus the x-one-of rule, no `returns`), and tool results as
+`json.dumps` cut at 6,000 characters (`src/tools.py: observation`). Parity with the pipeline that produced the scores (`training/lifemate.py`) was checked on the
+634 public samples by replaying the recorded raw model outputs of the 65.54 and 64.38 runs through `src/agent.py`: chat messages of every step, tool calls and
+`state_hash` identical in 634 of 634 (the check needs the competition data and is not a unit test; the unit tests in `tests/` cover each guard).
+
+The HTML reports in `docs/` explain the algorithm (`report.html`) and the task from scratch (`bai_toan.html`). The earlier model (LoRA at 0.75, public 54.63) is still
+described by `configs/qwen3.5-4b-sft.json`.
 
 ## GPU machine (Vast.ai)
 
