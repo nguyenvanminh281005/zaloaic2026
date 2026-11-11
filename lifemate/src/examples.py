@@ -1,14 +1,22 @@
 from __future__ import annotations
 
 import math
+import re
+import unicodedata
 from collections import Counter
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
-from src.asr import normalize_text
 from src.tools import installed_tool_names, to_json
 
 WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật")
+
+
+def fold_words(text: str) -> List[str]:
+    """Words with accents folded (đ -> d), plus every pair of neighbouring words: the units BM25 matches on."""
+    decomposed = unicodedata.normalize("NFD", str(text or "").lower().replace("đ", "d"))
+    words = re.findall(r"[^\W_]+", "".join(c for c in decomposed if not unicodedata.combining(c)))
+    return words + [f"{a}_{b}" for a, b in zip(words, words[1:])]
 
 
 def _request_text(sample: Dict[str, Any], transcripts: Optional[Dict[str, str]] = None) -> str:
@@ -25,11 +33,11 @@ def _previous_user_text(sample: Dict[str, Any], transcripts: Optional[Dict[str, 
 
 
 class ExampleBank:
-    """Labelled train samples retrieved by word overlap (BM25) with the request, shown to the LLM as few-shot examples."""
+    """Labelled train samples retrieved by BM25 over words and word pairs of the request, shown to the LLM as few-shot examples."""
 
     def __init__(self, samples: Sequence[Dict[str, Any]], k1: float = 1.2, b: float = 0.75):
         self.samples = list(samples)
-        self.docs = [Counter(normalize_text(_request_text(s))) for s in self.samples]
+        self.docs = [Counter(fold_words(_request_text(s))) for s in self.samples]
         self.lengths = [sum(d.values()) for d in self.docs]
         self.avg_len = sum(self.lengths) / max(len(self.lengths), 1)
         df = Counter(w for d in self.docs for w in d)
@@ -47,9 +55,8 @@ class ExampleBank:
         return score
 
     def top_k(self, sample: Dict[str, Any], transcripts: Dict[str, str], k: int = 3) -> List[Dict[str, Any]]:
-        """Most similar labelled samples whose gold calls only use tools installed for `sample` (plus sys)."""
-        query = Counter(normalize_text(_request_text(sample, transcripts)))
-        query.update({w: 0.5 for w in normalize_text(_previous_user_text(sample, transcripts))})
+        """Most similar labelled samples (score above 0) whose gold calls only use tools installed for `sample` (plus sys)."""
+        query = Counter(fold_words(_request_text(sample, transcripts)))
         allowed = set(installed_tool_names(sample))
         scored = []
         for i, s in enumerate(self.samples):
@@ -57,7 +64,9 @@ class ExampleBank:
                 continue
             if any(c["name"] not in allowed for c in s["label"]["tool_calls"]):
                 continue
-            scored.append((self._score(query, i), i))
+            score = self._score(query, i)
+            if score > 0:
+                scored.append((score, i))
         scored.sort(key=lambda x: (-x[0], x[1]))
         return [self.samples[i] for _, i in scored[:k]]
 
@@ -68,7 +77,7 @@ def format_call(call: Dict[str, Any]) -> str:
 
 
 def format_examples(examples: Sequence[Dict[str, Any]]) -> str:
-    """Few-shot block for the system prompt."""
+    """Few-shot block for the Vietnamese system prompt (the English prompt uses src.prompts.format_shots)."""
     if not examples:
         return ""
     lines = ["Ví dụ các yêu cầu tương tự đã xử lý đúng (ID chỉ là minh hoạ, luôn lấy ID thật từ kết quả tool):"]

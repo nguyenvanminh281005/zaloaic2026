@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài toán LifeMate</title>
+<style>
+:root{
+  color-scheme: light;
+  --page:#f9f9f7; --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --muted:#898781;
+  --grid:#e1e0d9; --axis:#c3c2b7; --border:rgba(11,11,11,.10);
+  --s1:#2a78d6; --wash:rgba(42,120,214,.10); --ctx:#a9a89f; --good:#006300; --warnbg:rgba(235,104,52,.10); --warn:#b4491b;
+}
+@media (prefers-color-scheme: dark){
+  :root:where(:not([data-theme="light"])){
+    color-scheme: dark;
+    --page:#0d0d0d; --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#898781;
+    --grid:#2c2c2a; --axis:#383835; --border:rgba(255,255,255,.10);
+    --s1:#3987e5; --wash:rgba(57,135,229,.16); --ctx:#5a5954; --good:#0ca30c; --warnbg:rgba(217,89,38,.16); --warn:#e8845a;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --page:#0d0d0d; --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#898781;
+  --grid:#2c2c2a; --axis:#383835; --border:rgba(255,255,255,.10);
+  --s1:#3987e5; --wash:rgba(57,135,229,.16); --ctx:#5a5954; --good:#0ca30c; --warnbg:rgba(217,89,38,.16); --warn:#e8845a;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:980px;margin:0 auto;padding:0 16px}
+h1{font-size:clamp(26px,5vw,38px);line-height:1.15;margin:0 0 8px;letter-spacing:-.01em}
+h2{font-size:25px;line-height:1.25;margin:0 0 6px}
+h3{font-size:18px;margin:26px 0 8px}
+p{margin:0 0 12px}
+ul,ol{margin:6px 0 14px;padding-left:22px}
+li{margin:4px 0}
+.lead{color:var(--ink2);max-width:70ch;font-size:17px}
+.muted{color:var(--muted)}
+.small{font-size:13.5px;color:var(--ink2)}
+a{color:var(--s1)}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+code{background:var(--wash);padding:1px 5px;border-radius:4px;word-break:break-word}
+pre{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:10px 0;line-height:1.55}
+pre code{background:none;padding:0}
+header.top{padding:32px 0 6px}
+.topbar{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.theme{flex:none;border:1px solid var(--border);background:var(--surface);color:var(--ink);border-radius:8px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
+button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+nav.toc{display:flex;flex-wrap:wrap;gap:6px 16px;margin:18px 0 0;padding:12px 0;border-top:1px solid var(--grid);border-bottom:1px solid var(--grid);font-size:14px}
+nav.toc a{text-decoration:none;color:var(--ink2)}
+nav.toc a:hover{color:var(--s1)}
+section{margin:56px 0;scroll-margin-top:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 20px;margin:14px 0}
+.card.wash{background:var(--wash);border-color:transparent}
+.card.warn{background:var(--warnbg);border-color:transparent}
+.card h4{margin:0 0 6px;font-size:16px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px}
+.cols>.card{margin:0}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--axis);color:var(--ink2);vertical-align:middle;white-space:nowrap}
+.tag.read{border-color:var(--s1);color:var(--s1)}
+.tag.write{background:var(--warnbg);border-color:transparent;color:var(--warn)}
+.tag.meta{background:var(--wash);border-color:transparent;color:var(--ink)}
+
+/* big picture flow */
+.flow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:18px 0}
+.flow .st{flex:1 1 130px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 12px 10px;position:relative}
+.flow .st b{display:block;font-size:14px;margin-bottom:2px}
+.flow .st span{font-size:13px;color:var(--ink2);display:block;line-height:1.4}
+.flow .st.key{border:2px solid var(--s1)}
+.flow .st .n{position:absolute;top:-10px;left:10px;background:var(--s1);color:#fff;font-size:12px;font-weight:650;width:22px;height:22px;border-radius:50%;text-align:center;line-height:22px}
+.flow .ar{flex:0 0 auto;align-self:center;color:var(--muted);font-size:20px}
+@media (max-width:700px){.flow .ar{display:none}}
+
+/* tables */
+.tblwrap{overflow-x:auto;margin:8px 0}
+table.tbl{border-collapse:collapse;width:100%;font-size:14.5px}
+.tbl th{text-align:left;font-weight:600;color:var(--ink2);font-size:13px;border-bottom:1px solid var(--axis);padding:7px 10px;white-space:nowrap}
+.tbl td{padding:8px 10px;border-bottom:1px solid var(--grid);vertical-align:top}
+.tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums}
+
+/* history timeline */
+.tl{display:grid;gap:8px;margin:12px 0}
+.tl .m{border-radius:12px;padding:10px 14px;border:1px solid var(--border);background:var(--surface);max-width:92%}
+.tl .m.user{border-left:4px solid var(--s1)}
+.tl .m.asst{border-left:4px solid var(--ctx);margin-left:auto}
+.tl .m.final{background:var(--wash);border-color:transparent;border-left:4px solid var(--s1)}
+.tl .who{font-size:12px;color:var(--muted);margin-bottom:2px}
+.tl .m .wav{font-size:12px;color:var(--ink2)}
+
+/* stepper */
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.tabs button{border:1px solid var(--border);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 14px;font:inherit;font-size:14px;cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--s1);border-color:var(--s1);color:#fff}
+.stepper{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px}
+.say{font-size:18px;margin:0 0 4px}
+.stepbar{display:flex;gap:8px;align-items:center;margin:14px 0 10px;flex-wrap:wrap}
+.stepbar button{border:1px solid var(--border);background:var(--surface);color:var(--ink);border-radius:8px;padding:6px 14px;font:inherit;font-size:14px;cursor:pointer}
+.stepbar button:disabled{opacity:.4;cursor:default}
+.dots{display:flex;gap:6px;flex:1;min-width:120px}
+.dots i{height:6px;flex:1;border-radius:3px;background:var(--grid)}
+.dots i.on{background:var(--s1)}
+.pane{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:760px){.pane{grid-template-columns:1fr}}
+.pane>div{border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0}
+.pane h5{margin:0 0 6px;font-size:13px;color:var(--ink2);font-weight:600}
+.pane pre{margin:0;border:none;padding:0;background:none;white-space:pre-wrap;word-break:break-word}
+.why{margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--wash)}
+.log{margin-top:12px;font-size:13px;color:var(--ink2)}
+
+/* calculator */
+.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end;margin:12px 0}
+.calc label{display:block;font-size:13px;color:var(--ink2);margin-bottom:4px}
+.calc input[type=number],.calc select{width:100%;padding:7px 9px;border:1px solid var(--axis);border-radius:8px;background:var(--page);color:var(--ink);font:inherit}
+.result{font-size:15px}
+.result b.big{font-size:30px;line-height:1.2;display:block}
+details.twin{margin:8px 0}
+details.twin summary{cursor:pointer;color:var(--ink2)}
+footer{margin:64px 0 40px;font-size:13px;color:var(--muted)}
+@media print{.theme,nav.toc{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <div class="topbar">
+    <div>
+      <h1>Bài toán LifeMate, giải thích từ đầu</h1>
+      <p class="lead">Trang này giải thích từng khái niệm bằng ví dụ thật lấy từ dữ liệu của BTC: audio, lịch sử hội thoại, tool, môi trường mô phỏng, cách gọi tool, định dạng nộp bài và cách chấm điểm. Đọc theo thứ tự các mục sẽ dễ hiểu nhất.</p>
+    </div>
+    <button class="theme" id="themeBtn" type="button" aria-label="Đổi giao diện sáng/tối">Sáng / tối</button>
+  </div>
+  <div class="card wash">
+    <h4>Bài toán trong 30 giây</h4>
+    <p style="margin:0">Người dùng nói một câu tiếng Việt, ví dụ <i>"Nếu mai mưa thì dời chạy bộ muộn 1 tiếng, nhắn Sếp Dũng giờ mới"</i>. Bạn phải viết một chương trình nghe câu đó rồi <b>thực sự làm</b> việc đó trên các ứng dụng giả lập (lịch, tin nhắn, thời tiết...) bằng cách gọi các hàm gọi là <b>tool</b>. Chương trình không được chấm theo lời nó trả lời, mà theo <b>chuỗi hàm đã gọi</b> và <b>dữ liệu của các ứng dụng sau khi làm xong</b>.</p>
+  </div>
+  <nav class="toc" aria-label="Mục lục">
+    <a href="#big">1. Bức tranh tổng thể</a><a href="#given">2. BTC cấp gì</a><a href="#sample">3. Một mẫu dữ liệu</a><a href="#audio">4. Audio</a><a href="#history">5. History</a><a href="#tools">6. Tool và catalog</a><a href="#env">7. ToolEnv</a><a href="#call">8. Cách gọi tool</a><a href="#walk">9. Ví dụ từng bước</a><a href="#cases">10. Các dạng tình huống</a><a href="#submit">11. File nộp bài</a><a href="#score">12. Chấm điểm</a><a href="#rules">13. Ràng buộc</a><a href="#shift">14. Train và public</a><a href="#faq">15. Hỏi nhanh, thuật ngữ</a>
+  </nav>
+</header>
+
+<main>
+
+<section id="big">
+  <h2>1. Bức tranh tổng thể</h2>
+  <p class="lead">Hãy nghĩ đến một thư ký ảo. Ông chủ nói "chuyển cho mẹ 500 nghìn", thư ký phải mở đúng ứng dụng ngân hàng, tìm đúng người nhận, rồi bấm chuyển. Trong cuộc thi, "ứng dụng" là các chương trình mô phỏng, và "bấm" là gọi tool.</p>
+  <div class="flow">
+    <div class="st"><i class="n">1</i><b>Giọng nói</b><span>file <code>.wav</code> của người dùng</span></div><div class="ar">→</div>
+    <div class="st key"><i class="n">2</i><b>Nhận dạng (ASR)</b><span>biến audio thành chữ</span></div><div class="ar">→</div>
+    <div class="st key"><i class="n">3</i><b>Quyết định (LLM)</b><span>chọn tool nào, tham số gì</span></div><div class="ar">→</div>
+    <div class="st"><i class="n">4</i><b>Gọi tool</b><span>trong môi trường mô phỏng <code>ToolEnv</code></span></div><div class="ar">→</div>
+    <div class="st"><i class="n">5</i><b>Dữ liệu app đổi</b><span>và môi trường ghi lại mọi call</span></div><div class="ar">→</div>
+    <div class="st"><i class="n">6</i><b>Nộp bài</b><span>danh sách call + <code>state_hash</code></span></div>
+  </div>
+  <div class="cols">
+    <div class="card"><h4>Cái bạn nhận được (đầu vào)</h4><ul class="tight" style="margin:0"><li>Audio của yêu cầu cuối cùng.</li><li>Ngữ cảnh: giờ hiện tại, vị trí, hồ sơ người dùng, các app đã cài và tool của chúng.</li><li>Lịch sử các lượt nói trước (nếu có).</li><li>Một môi trường mô phỏng để thực thi tool.</li></ul></div>
+    <div class="card"><h4>Cái bạn phải nộp (đầu ra)</h4><ul class="tight" style="margin:0"><li>Danh sách có thứ tự các tool call (tên + tham số).</li><li>Mã băm <code>state_hash</code> do môi trường sinh ra sau khi gọi xong.</li><li>Nếu yêu cầu không làm được hoặc bị hủy: danh sách rỗng <code>[]</code>.</li><li>Nếu thiếu thông tin: gọi tool đặc biệt <code>sys.ask_missing_info</code>.</li></ul></div>
+  </div>
+  <div class="card warn"><b>Điểm cốt lõi:</b> hệ thống được chấm theo <b>việc nó làm</b>, không phải theo <b>câu nó nói</b>. Không có điểm cho lời phản hồi hay.</div>
+</section>
+
+<section id="given">
+  <h2>2. BTC cấp cho bạn những gì</h2>
+  <p class="lead">Một gói dữ liệu (phiên bản v3.2.0) gồm hai phần: <code>train</code> có đáp án để học, <code>public_test</code> không có đáp án để chạy thử và nộp lên bảng xếp hạng. Phần <code>private_test</code> được phát sau (09:00 ngày 20/11).</p>
+<pre><code>train+public_test/
+├── README.md, VERSION              hướng dẫn chính thức của BTC
+├── train/                          1.545 mẫu CÓ đáp án
+│   ├── train.jsonl                 mỗi dòng một mẫu (input + audio_text + label)
+│   ├── train_tools_catalog.json    mô tả 46 app, 147 tool
+│   ├── train_environment/&lt;id&gt;/state.json   dữ liệu app của từng mẫu (KHÔNG được đọc trực tiếp)
+│   ├── audio/&lt;id&gt;/                 &lt;id&gt;.wav (lượt cuối), &lt;id&gt;_u1.wav, _u2.wav... (lượt trong history)
+│   └── zaic_tools/                 thư viện mô phỏng app (ToolEnv)
+└── public_test/                    634 mẫu KHÔNG có đáp án
+    ├── public_test.jsonl           chỉ có input: id, audio, context, history
+    ├── public_test_tools_catalog.json   36 app, 122 tool
+    ├── public_test_environment/&lt;id&gt;/state.json
+    ├── audio/&lt;id&gt;/                 1.933 file wav
+    ├── sample_submission.jsonl     3 dòng nộp bài mẫu
+    └── zaic_tools/</code></pre>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th></th><th>train</th><th>public_test</th><th>private_test</th></tr></thead>
+    <tbody>
+      <tr><td>Số mẫu</td><td>1.545</td><td>634</td><td>phát 20/11</td></tr>
+      <tr><td>Có đáp án (<code>label</code>)</td><td>có</td><td>không</td><td>không</td></tr>
+      <tr><td>Có chữ của audio (<code>audio_text</code>)</td><td>có</td><td>không, chỉ có audio</td><td>không</td></tr>
+      <tr><td>Số file audio</td><td>5.036 (1.545 câu cuối + 3.491 câu trong history)</td><td>1.933</td><td>-</td></tr>
+      <tr><td>Số app, tool</td><td>46 app, 147 tool</td><td>36 app, 122 tool (có 34 tool mới)</td><td>chắc chắn có tool mới khác</td></tr>
+      <tr><td>Dùng để</td><td>học, thử nghiệm, tự chấm</td><td>nộp thử lên cổng (5 lần/ngày)</td><td>chấm xếp hạng cuối</td></tr>
+    </tbody></table></div>
+  <div class="card"><h4>Hai thứ dễ nhầm</h4><ul class="tight" style="margin:0"><li><b>Chỉ train có đáp án.</b> Với public_test bạn không biết mình đúng hay sai, chỉ biết điểm sau khi nộp lên cổng. Vì vậy mọi thử nghiệm của chúng ta đo trên train.</li><li><b>Chữ của audio chỉ có ở train.</b> Lúc thi thật chỉ có audio, nên bắt buộc phải có bước nhận dạng giọng nói (ASR) để biến audio thành chữ.</li></ul></div>
+</section>
+
+<section id="sample">
+  <h2>3. Một mẫu dữ liệu trông thế nào</h2>
+  <p class="lead">Mỗi dòng trong <code>train.jsonl</code> là một yêu cầu. Đây là mẫu <code>train_0001</code> (rút gọn), kèm giải thích từng trường.</p>
+<pre><code>{
+  "id": "train_0001",
+  "audio": "audio/train_0001/train_0001.wav",
+  "audio_text": "Nếu mai mưa thì dời chạy bộ muộn 1 tiếng, nhắn Sếp Dũng giờ mới; không mưa thì thôi.",
+  "context": {
+    "current_time": "2026-11-28T07:10:00+07:00",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "location": {"lat": 16.0544, "lng": 108.2022},
+    "user_profile": {"name": "Em Linh", "home_address": "88 Nguyễn Văn Linh, Hải Châu, Đà Nẵng",
+                     "work_address": "Công viên phần mềm, Hải Châu, Đà Nẵng", "city": "Đà Nẵng"},
+    "installed_apps": {"weather": {"tools": ["weather.get_current", "weather.get_forecast"]},
+                       "calendar": {"tools": ["calendar.list_events", "calendar.create_event", ...]},
+                       "contacts": {...}, "sms": {...}, ... (tổng 14 app)}
+  },
+  "history": [],
+  "label": {
+    "tool_calls":   [ 5 call đúng, xem mục 9 ],
+    "tool_results": [ kết quả môi trường trả về cho từng call ],
+    "final_state":  {"calendar": {...}, "sms": {...}}
+  }
+}</code></pre>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Trường</th><th>Ý nghĩa</th><th>Có ở public?</th></tr></thead>
+    <tbody>
+      <tr><td><code>id</code></td><td>Mã mẫu. Cũng là tên thư mục chứa audio và dữ liệu app của mẫu đó, và là <code>id</code> trong file nộp.</td><td>có</td></tr>
+      <tr><td><code>audio</code></td><td>Đường dẫn file âm thanh của <b>yêu cầu cuối cùng</b>, yêu cầu duy nhất được chấm.</td><td>có</td></tr>
+      <tr><td><code>audio_text</code></td><td>Chữ chính xác của audio đó (do con người viết).</td><td><b>không</b></td></tr>
+      <tr><td><code>context.current_time</code></td><td>"Bây giờ" là lúc nào. Rất quan trọng: ở đây là Thứ Bảy 28/11/2026 nên "mai" = 29/11/2026, và "7 giờ sáng" thì phải ghi <code>2026-11-29T07:00:00+07:00</code>.</td><td>có</td></tr>
+      <tr><td><code>context.location</code>, <code>user_profile</code></td><td>Vị trí, tên, địa chỉ nhà, địa chỉ cơ quan, thành phố. Dùng khi người dùng nói "từ nhà", "tới cơ quan".</td><td>có</td></tr>
+      <tr><td><code>context.installed_apps</code></td><td>Các app đã cài và tool của từng app. <b>Chỉ được gọi các tool này</b> (cộng <code>sys.ask_missing_info</code>). App không có trong danh sách nghĩa là không làm được.</td><td>có</td></tr>
+      <tr><td><code>history</code></td><td>Các lượt hội thoại trước đó (có thể rỗng). Xem mục 5.</td><td>có</td></tr>
+      <tr><td><code>label.tool_calls</code></td><td>Chuỗi tool call <b>đúng</b> (gọi là "gold", đáp án vàng). Rỗng nếu không cần làm gì.</td><td><b>không</b></td></tr>
+      <tr><td><code>label.tool_results</code></td><td>Kết quả môi trường trả về cho từng call đúng.</td><td><b>không</b></td></tr>
+      <tr><td><code>label.final_state</code></td><td>Dữ liệu của các app bị thay đổi sau khi chạy xong chuỗi call đúng.</td><td><b>không</b></td></tr>
+    </tbody></table></div>
+</section>
+
+<section id="audio">
+  <h2>4. Audio</h2>
+  <div class="cols">
+    <div class="card"><h4>Định dạng</h4><ul class="tight" style="margin:0"><li>File <code>.wav</code>, 16 kHz, mono, 16 bit.</li><li>Độ dài: câu cuối trung vị khoảng 7 giây (95% dưới 14 giây); các câu ngắn trong history trung vị 4 giây; clip dài nhất 22 giây.</li><li>Giọng thật của ba miền Bắc, Trung, Nam, có ngập ngừng, đổi ý giữa câu, từ mượn tiếng Anh ("book", "AC") và từ địa phương ("rứa", "chi", "mạ").</li><li>Số thường được đọc thành chữ ("một triệu hai", "chín giờ tối").</li></ul></div>
+    <div class="card"><h4>Tên file trong thư mục của một mẫu</h4>
+<pre style="margin:0"><code>audio/train_0008/
+├── train_0008.wav      yêu cầu CUỐI (được chấm)
+├── train_0008_u1.wav   lượt user thứ 1 trong history
+└── train_0008_u2.wav   lượt user thứ 2 trong history</code></pre></div>
+  </div>
+  <div class="card warn"><b>Vì sao audio là một nút thắt:</b> mô hình chỉ đọc được chữ, nên audio phải qua ASR trước. ASR nghe sai một tên riêng, một con số hay một chữ "không" thì lệnh gọi tool phía sau sai theo. Ví dụ ASR đã nghe "vé" thành "ví", "Mạ" thành "mã".</div>
+</section>
+
+<section id="history">
+  <h2>5. History: lịch sử hội thoại</h2>
+  <p class="lead">Một yêu cầu có thể nối tiếp những lượt trước. <code>history</code> là các lượt đó, theo thứ tự. Mỗi lượt user có audio riêng (<code>_u1.wav</code>...), mỗi lượt trợ lý có câu trả lời <code>text</code>, các tool đã gọi <code>tool_calls</code> và kết quả <code>tool_results</code>.</p>
+  <p>Ví dụ thật, mẫu <code>train_0008</code> (hiện tại là 13/11/2026 12:00):</p>
+  <div class="tl">
+    <div class="m user"><div class="who">Lượt 1 · user · <span class="wav">train_0008_u1.wav</span></div>"Mai tôi có những báo thức nào vậy?"</div>
+    <div class="m asst"><div class="who">Lượt 1 · trợ lý đã làm</div>gọi <code>alarm.list {}</code> → thấy hai báo thức: <code>alm_01</code> lúc 06:15 và <code>alm_02</code> lúc 07:00.<br>Trả lời: "Mai có 2 báo thức: 06:15 và 07:00."</div>
+    <div class="m user"><div class="who">Lượt 2 · user · <span class="wav">train_0008_u2.wav</span></div>"Xóa cái sớm nhất giúp tôi nhé."</div>
+    <div class="m asst"><div class="who">Lượt 2 · trợ lý đã làm</div>gọi <code>alarm.delete {"alarm_id": "alm_01"}</code>. Trả lời: "Đã xoá báo thức 06:15."</div>
+    <div class="m final"><div class="who">Yêu cầu CUỐI · user · <span class="wav">train_0008.wav</span> · <b>chỉ lượt này được chấm</b></div>"Cái còn lại nếu mai mưa thì dời muộn nửa tiếng, không mưa giữ nguyên."</div>
+  </div>
+  <div class="cols">
+    <div class="card"><h4>Vì sao history quan trọng</h4><ul class="tight" style="margin:0"><li><b>Hiểu tham chiếu:</b> "cái còn lại" chỉ có nghĩa nếu biết lượt trước đã xóa <code>alm_01</code>, nên "cái còn lại" là <code>alm_02</code>.</li><li><b>Dùng lại ID:</b> ID như <code>alm_02</code> nằm trong kết quả của lượt trước. Không cần gọi <code>alarm.list</code> lần nữa. Trong train có 326 tham số ID của đáp án chỉ lấy được từ kết quả trong history.</li><li>Khoảng <b>66% mẫu train có history</b> (1.018 trên 1.545 mẫu).</li></ul></div>
+    <div class="card"><h4>Điều cần nhớ</h4><ul class="tight" style="margin:0"><li>Các thao tác trong history <b>đã được áp dụng sẵn</b> vào dữ liệu app của mẫu. Bạn không phải làm lại, và nếu làm lại là sai.</li><li>Chỉ <b>yêu cầu cuối</b> bị chấm. Hành động trong history không được tính điểm.</li><li>Audio của các lượt user trong history cũng cần được nhận dạng nếu bạn muốn model đọc chữ của chúng.</li></ul></div>
+  </div>
+</section>
+
+<section id="tools">
+  <h2>6. Tool và catalog</h2>
+  <p class="lead">Một <b>tool</b> là một hàm điều khiển một app, tên dạng <code>&lt;app&gt;.&lt;hành động&gt;</code>, ví dụ <code>sms.send</code>, <code>calendar.list_events</code>. <b>Catalog</b> (<code>*_tools_catalog.json</code>) là cuốn "sách hướng dẫn" liệt kê mọi app, mọi tool và tham số của chúng.</p>
+  <h3>Ba loại tool (<code>kind</code>)</h3>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Loại</th><th>Làm gì</th><th>Ví dụ</th></tr></thead>
+    <tbody>
+      <tr><td><span class="tag read">read</span> đọc</td><td>Chỉ tra cứu, <b>không đổi</b> dữ liệu app. Thường dùng để lấy ID.</td><td><code>contacts.search</code>, <code>calendar.list_events</code>, <code>weather.get_forecast</code>, <code>smart_home.get_status</code></td></tr>
+      <tr><td><span class="tag write">write</span> ghi</td><td><b>Làm đổi</b> dữ liệu app.</td><td><code>sms.send</code>, <code>alarm.create</code>, <code>calendar.update_event</code>, <code>banking.transfer</code></td></tr>
+      <tr><td><span class="tag meta">meta</span></td><td>Dành riêng cho <code>sys.ask_missing_info</code>: hỏi lại người dùng. Luôn dùng được, không cần cài.</td><td><code>sys.ask_missing_info</code></td></tr>
+    </tbody></table></div>
+  <h3>Đọc một mô tả tool: <code>sms.send</code></h3>
+<pre><code>{
+  "name": "sms.send", "kind": "write",
+  "description": "Gửi SMS cho liên hệ hoặc số điện thoại. Bắt buộc một trong: contact_id hoặc phone_number; bắt buộc: content",
+  "parameters": {
+    "properties": {
+      "contact_id":   {"type": "string", "x-ref": "contacts.contacts"},
+      "phone_number": {"type": "string"},
+      "content":      {"type": "string", "x-match": "fuzzy"}
+    },
+    "required": ["content"],
+    "x-one-of": [["contact_id"], ["phone_number"]]
+  }
+}</code></pre>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Từ khóa trong schema</th><th>Nghĩa</th></tr></thead>
+    <tbody>
+      <tr><td><code>required</code></td><td>Tham số <b>bắt buộc</b>. Thiếu là môi trường từ chối (ở đây: <code>content</code>).</td></tr>
+      <tr><td><code>x-one-of</code></td><td>Phải có <b>ít nhất một</b> trong các nhóm tham số (ở đây: <code>contact_id</code> HOẶC <code>phone_number</code>).</td></tr>
+      <tr><td><code>x-ref</code></td><td>Tham số này là <b>ID phải có thật</b>, lấy từ kết quả của tool khác (ở đây: <code>contact_id</code> lấy từ <code>contacts.search</code>). Không được tự bịa.</td></tr>
+      <tr><td><code>x-match: "fuzzy"</code></td><td>Văn bản tự do (nội dung tin nhắn, ghi chú, tiêu đề). Khi chấm chỉ cần giống gần đúng, nhưng các tham số còn lại (ID, số, giờ) phải khớp tuyệt đối.</td></tr>
+      <tr><td>tham số tùy chọn</td><td>Tham số không nằm trong <code>required</code>. Đáp án của BTC rất hiếm khi truyền chúng, nên chỉ truyền khi người dùng nói rõ.</td></tr>
+    </tbody></table></div>
+  <div class="card wash"><h4><code>sys.ask_missing_info</code>: tool hỏi lại</h4>
+    <p style="margin:0 0 6px">Dùng khi <b>thiếu thông tin bắt buộc không suy ra được</b>, hoặc khi tra cứu ra <b>nhiều kết quả mà không rõ chọn cái nào</b>. Có hai tham số: <code>tool_name</code> là tool bạn định gọi, <code>params</code> là danh sách tên tham số còn thiếu.</p>
+<pre style="margin:0"><code>{"name": "sys.ask_missing_info", "arguments": {"tool_name": "phone.call", "params": ["contact_id"]}}</code></pre></div>
+</section>
+
+<section id="env">
+  <h2>7. ToolEnv: môi trường mô phỏng</h2>
+  <p class="lead">BTC cung cấp thư viện Python <code>zaic_tools</code>. Lớp <code>ToolEnv</code> giả lập các ứng dụng của người dùng <b>trong bộ nhớ</b>. Khi bạn gọi tool, <code>ToolEnv</code> chạy hàm tương ứng trên dữ liệu của mẫu, trả kết quả, và ghi nhớ bạn đã làm gì.</p>
+  <h3>Ba thứ bên trong một ToolEnv</h3>
+  <div class="cols">
+    <div class="card"><h4>1. Dữ liệu app (state)</h4><p style="margin:0">Danh bạ, lịch, đèn, tài khoản ngân hàng, hóa đơn... của người dùng tại thời điểm họ nói. Nạp từ <code>state.json</code> của mẫu. Gọi tool <b>ghi</b> thì dữ liệu này đổi trong RAM.</p></div>
+    <div class="card"><h4>2. Nhật ký call (log)</h4><p style="margin:0">Mọi call bạn đã gọi qua <code>env.call</code> được ghi lại, <b>kể cả call sai</b>. Danh sách này chính là thứ bạn nộp.</p></div>
+    <div class="card"><h4>3. Mã băm trạng thái (state hash)</h4><p style="margin:0">Một chuỗi SHA256 "đại diện" cho toàn bộ dữ liệu app lúc này. Hai trạng thái giống nhau thì cùng mã. BTC so mã của bạn với mã của đáp án.</p></div>
+  </div>
+  <h3>Các hàm bạn được dùng</h3>
+<pre><code>from zaic_tools import ToolEnv
+
+env = ToolEnv("public_test", "public_0001", root=".")     # tạo đúng 1 lần cho mỗi mẫu
+
+env.validate("smart_home.light_set", {"power": "off"})   # chỉ kiểm tra schema
+# -> {"ok": False, "error": "thiếu tham số bắt buộc: device_id"}
+
+env.call("smart_home.get_status", {})                    # chạy thật
+# -> {"ok": True, "devices": [...]}
+
+env.get_tool_calls()   # danh sách mọi call đã gọi (kể cả call lỗi) -> nộp
+env.get_state_hash()   # mã băm SHA256 của dữ liệu app hiện tại   -> nộp</code></pre>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Hàm</th><th>Chạy tool?</th><th>Ghi log?</th><th>Đổi dữ liệu?</th><th>Dùng để</th></tr></thead>
+    <tbody>
+      <tr><td><code>validate</code></td><td>không</td><td>không</td><td>không</td><td>kiểm tra thử, miễn phí. Nên dùng trước khi gọi thật</td></tr>
+      <tr><td><code>call</code></td><td>có</td><td><b>có</b></td><td>có (nếu là tool ghi)</td><td>thực hiện thật và lấy kết quả</td></tr>
+      <tr><td><code>get_tool_calls</code></td><td>-</td><td>-</td><td>-</td><td>lấy danh sách call để nộp</td></tr>
+      <tr><td><code>get_state_hash</code></td><td>-</td><td>-</td><td>-</td><td>lấy mã băm để nộp</td></tr>
+    </tbody></table></div>
+  <div class="card warn"><h4>Ba luật cấm (vi phạm là bị hủy kết quả)</h4><ol class="tight" style="margin:0"><li><b>Không được mở, đọc hay phân tích file <code>state.json</code>.</b> Mọi thông tin về danh bạ, thiết bị, tài khoản phải lấy qua tool call (ví dụ <code>contacts.search</code>). BTC kiểm tra mã nguồn Docker.</li><li><b>Mỗi mẫu chỉ được tạo <code>ToolEnv</code> đúng một lần.</b> Không được tạo lại để "chạy thử rồi làm lại".</li><li><b>Mọi call đều bị ghi nhận,</b> kể cả call sai schema (trả về <code>ok: false</code>, dữ liệu không đổi nhưng call vẫn nằm trong danh sách nộp và bị tính là call thừa).</li></ol></div>
+  <div class="card"><h4>Vì sao có hàm <code>validate</code></h4><p style="margin:0">Call sai schema vẫn bị ghi và bị phạt. <code>validate</code> cho phép kiểm tra trước, không tốn gì. Nếu báo lỗi thì sửa trong bộ nhớ rồi mới gọi <code>call</code>. Chương trình của chúng ta đang làm đúng như vậy: call sai được trả lỗi cho model tự sửa, call chỉ được ghi khi hợp lệ.</p></div>
+</section>
+
+<section id="call">
+  <h2>8. Cách gọi tool, định dạng thế nào</h2>
+  <p class="lead">Một tool call chỉ gồm hai thứ: <b>tên tool</b> và <b>tham số</b>.</p>
+<pre><code>{"name": "calendar.update_event",
+ "arguments": {"event_id": "evt_01",
+               "start": "2026-11-29T09:00:00+07:00",
+               "end":   "2026-11-29T10:00:00+07:00"}}</code></pre>
+  <h3>Quy tắc định dạng giá trị</h3>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Loại giá trị</th><th>Quy tắc</th><th>Ví dụ</th></tr></thead>
+    <tbody>
+      <tr><td>Thời điểm</td><td>ISO 8601 đầy đủ giây và múi giờ</td><td><code>"2026-11-29T09:00:00+07:00"</code></td></tr>
+      <tr><td>Ngày</td><td><code>YYYY-MM-DD</code></td><td><code>"2026-11-29"</code></td></tr>
+      <tr><td>Tiền</td><td>Số nguyên VND, không dấu chấm, phẩy hay đơn vị</td><td>"một triệu hai" thành <code>1200000</code></td></tr>
+      <tr><td>Số điện thoại</td><td>Chuỗi, giữ nguyên các số 0</td><td><code>"09123456785"</code></td></tr>
+      <tr><td>ID (<code>x-ref</code>)</td><td>Chỉ lấy từ kết quả tool trước hoặc từ history. Không bịa</td><td><code>"c_08"</code>, <code>"evt_01"</code></td></tr>
+      <tr><td>Giá trị cố định (enum)</td><td>Đúng một trong các giá trị trong schema</td><td><code>"on"</code>, <code>"off"</code></td></tr>
+      <tr><td>Văn bản tự do</td><td>Viết bằng tiếng Việt, chấm gần đúng</td><td><code>"mai chạy bộ dời sang 09:00 nhé"</code></td></tr>
+      <tr><td>Tham số tùy chọn</td><td>Bỏ trống nếu người dùng không nói</td><td>không thêm <code>label</code>, <code>repeat</code>, <code>note</code>...</td></tr>
+    </tbody></table></div>
+  <h3>Thứ tự và lặp lại</h3>
+  <ul class="tight"><li>Thường phải <b>tra cứu trước, thao tác sau</b>: muốn nhắn tin cho "Sếp Dũng" thì gọi <code>contacts.search</code> để lấy <code>contact_id</code>, rồi mới <code>sms.send</code>.</li><li>Kết quả của call trước là đầu vào của call sau. Đó là lý do đây là một <b>vòng lặp</b>: gọi một tool, đọc kết quả, quyết định tool tiếp theo.</li><li>Khi chấm, <b>thứ tự call không quan trọng</b>, nhưng thứ tự hợp lý vẫn cần để lấy được ID.</li></ul>
+  <h3>Một vòng lặp đơn giản</h3>
+<pre><code>env = ToolEnv("public_test", item["id"], root=".")
+while True:
+    call = llm_decide(prompt)                  # model đề xuất 1 tool call (hoặc kết thúc)
+    if call is None: break
+    if not env.validate(call["name"], call["arguments"])["ok"]:
+        prompt += "call sai schema, hãy sửa"; continue
+    result = env.call(call["name"], call["arguments"])
+    prompt += result                          # model đọc kết quả rồi quyết định tiếp
+submission_line = {"id": item["id"], "tool_calls": env.get_tool_calls(), "state_hash": env.get_state_hash()}</code></pre>
+</section>
+
+<section id="walk">
+  <h2>9. Chạy từng bước với ví dụ thật</h2>
+  <p class="lead">Bấm qua từng bước để xem mỗi tool call, kết quả môi trường trả về và lý do model chọn bước tiếp theo. Dữ liệu lấy từ đáp án thật của train.</p>
+  <div class="tabs" role="tablist" id="caseTabs"></div>
+  <div class="stepper" id="stepper" aria-live="polite"></div>
+</section>
+
+<section id="cases">
+  <h2>10. Các dạng tình huống thường gặp</h2>
+  <div class="cols">
+    <div class="card"><h4>Chuỗi nhiều bước</h4><p style="margin:0 0 6px">Đa số mẫu cần 2 đến 3 call, có mẫu tới 6. Trong train: 1 call 24%, 2 call 28%, 3 call 23%, 4 call 10%, 5 call 7%.</p><p class="small" style="margin:0">"Chuyển cho mẹ 500 nghìn": tìm người nhận, lấy số tài khoản, rồi chuyển.</p></div>
+    <div class="card"><h4>Câu điều kiện</h4><p style="margin:0 0 6px">"Nếu mai mưa thì...": gọi tool kiểm tra điều kiện trước. Nếu điều kiện <b>không thỏa thì dừng ngay</b>, gọi thêm bất kỳ tool nào cũng sai. Khoảng 7% mẫu train có câu điều kiện.</p><p class="small" style="margin:0">Xem ví dụ "train_0008" ở mục 9.</p></div>
+    <div class="card"><h4>Mơ hồ thì hỏi lại</h4><p style="margin:0 0 6px">Tra cứu ra từ 2 kết quả trở lên mà người dùng không nói rõ: <b>không đoán</b>, gọi <code>sys.ask_missing_info</code>. Chiếm 14% mẫu train (217 mẫu).</p><p class="small" style="margin:0">Xem ví dụ "train_0025" ở mục 9.</p></div>
+    <div class="card"><h4>Thiếu thông tin bắt buộc</h4><p style="margin:0 0 6px">"Chuyển cho mẹ ít tiền" nhưng không nói bao nhiêu: thiếu <code>amount</code>, phải hỏi lại. Không tự điền một số.</p><p class="small" style="margin:0"><code>{"tool_name": "ewallet.transfer", "params": ["amount"]}</code></p></div>
+    <div class="card"><h4>Người dùng đổi ý</h4><p style="margin:0 0 6px">"Tắt đèn phòng làm việc đi, à thôi khỏi, không cần." Đáp án là <b><code>[]</code></b>, không gọi tool nào. Gọi bất kỳ tool nào là 0 điểm.</p><p class="small" style="margin:0">Mẫu <code>train_0036</code>.</p></div>
+    <div class="card"><h4>App chưa cài</h4><p style="margin:0 0 6px">"Đặt xe ra sân bay" nhưng <code>installed_apps</code> chỉ có <code>smart_home</code>, <code>alarm</code>, <code>weather</code>. Không có app gọi xe nên đáp án là <b><code>[]</code></b>.</p><p class="small" style="margin:0">Mẫu <code>train_0043</code>.</p></div>
+    <div class="card"><h4>Trò chuyện, khen chê</h4><p style="margin:0 0 6px">"Hôm nay mày làm tốt lắm đó!" Đáp án <b><code>[]</code></b>.</p><p class="small" style="margin:0">Mẫu <code>train_0057</code>. Tổng cộng 7,2% mẫu train có đáp án rỗng (111 mẫu).</p></div>
+    <div class="card"><h4>Tham chiếu lịch sử</h4><p style="margin:0 0 6px">"Cái còn lại", "chuyến ấy", "bài hồi nãy": phải dựa vào history để biết là cái nào và lấy ID từ đó.</p><p class="small" style="margin:0">66% mẫu có history.</p></div>
+  </div>
+</section>
+
+<section id="submit">
+  <h2>11. File nộp bài <code>submission.jsonl</code></h2>
+  <p class="lead">Mỗi mẫu của tập test cho đúng một dòng JSON, mã hóa UTF-8. Ba dòng mẫu thật từ <code>sample_submission.jsonl</code> của BTC:</p>
+<pre><code>{"id": "public_0039", "tool_calls": [{"name": "alarm.list", "arguments": {}},
+                                    {"name": "alarm.create", "arguments": {"time": "2026-11-11T05:30:00+07:00"}}],
+ "state_hash": "461fcd40625c9968434b56ee113c0953f332f0c1189a3d385575e1dabec263f3"}
+
+{"id": "public_0003", "tool_calls": [{"name": "sys.ask_missing_info",
+                                    "arguments": {"tool_name": "music.add_to_playlist", "params": ["playlist_id", "track_id"]}}],
+ "state_hash": "23f1c7d2419741b689aaa6bf48a180d3d250730740bafdfe9e69a745fbb4bf7a"}
+
+{"id": "public_0002", "tool_calls": [],
+ "state_hash": "0c9a2ec0fff5f8137d1f5e256c0caabca26af73ff9f8619c1efbf7f321b07f98"}</code></pre>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Trường</th><th>Lấy từ đâu</th></tr></thead>
+    <tbody>
+      <tr><td><code>id</code></td><td>trường <code>id</code> của mẫu trong <code>public_test.jsonl</code></td></tr>
+      <tr><td><code>tool_calls</code></td><td><code>env.get_tool_calls()</code>, đúng thứ tự đã gọi, rỗng <code>[]</code> nếu không gọi gì</td></tr>
+      <tr><td><code>state_hash</code></td><td><code>env.get_state_hash()</code>, <b>không tự tính</b>. Ngay cả mẫu rỗng cũng có hash (của dữ liệu ban đầu)</td></tr>
+    </tbody></table></div>
+  <div class="card"><h4>Quy trình nộp</h4><ol class="tight" style="margin:0"><li>Chạy chương trình trên cả 634 mẫu public để tạo <code>submission.jsonl</code>.</li><li>Kiểm tra định dạng bằng lệnh của BTC: <code>python3 -m zaic_tools --split public_test --root train+public_test --validate submission.jsonl</code> (báo tool sai tên, thiếu tham số bắt buộc, sai kiểu).</li><li>Nộp lên cổng Zalo AI Challenge. Tối đa <b>5 lần mỗi ngày</b>.</li><li>Cuối cùng nộp cả chương trình đóng gói Docker. Khi chấm, BTC chạy lại Docker trên máy của họ với tập private.</li></ol></div>
+</section>
+
+<section id="score">
+  <h2>12. Chấm điểm</h2>
+  <p class="lead">Điểm mỗi mẫu từ 0 đến 1, điểm cuối là trung bình nhân 100. Có ba trường hợp.</p>
+  <div class="cols">
+    <div class="card"><h4>A. Đáp án rỗng <code>[]</code></h4><p style="margin:0">Nộp rỗng: <b>1 điểm</b>. Gọi bất kỳ tool nào: <b>0 điểm</b>.</p></div>
+    <div class="card"><h4>B. Đáp án có call, nhưng <code>state_hash</code> sai</h4><p style="margin:0">Dữ liệu app cuối cùng khác đáp án (hoặc không call nào khớp): <b>0 điểm</b>, dù đúng gần hết.</p></div>
+    <div class="card"><h4>C. <code>state_hash</code> đúng</h4><p style="margin:0">Điểm = <b>F1</b> của chuỗi call: <code>P = M / (M + U)</code>, <code>R = M / |G|</code>, <code>điểm = 2PR / (P + R)</code>.</p></div>
+  </div>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Ký hiệu</th><th>Ý nghĩa</th></tr></thead>
+    <tbody>
+      <tr><td><code>|G|</code></td><td>số call trong đáp án (gold)</td></tr>
+      <tr><td><code>M</code> (matched)</td><td>số call của bạn khớp với một call trong đáp án</td></tr>
+      <tr><td><code>U</code> (unmatched)</td><td>số call của bạn thừa, không khớp, hoặc bị môi trường từ chối</td></tr>
+      <tr><td><code>P</code>, <code>R</code></td><td>precision (bao nhiêu call của bạn đúng) và recall (bao nhiêu call đáp án bạn làm được)</td></tr>
+    </tbody></table></div>
+  <h3>Khi nào hai call được coi là khớp</h3>
+  <ol class="tight"><li><b>Cùng tên tool.</b></li><li>Mọi tham số không phải văn bản tự do phải <b>trùng tuyệt đối</b>: ID, số, enum, giờ (đúng từng giây và múi giờ).</li><li>Tham số văn bản tự do (<code>x-match: fuzzy</code>, như <code>content</code>, <code>title</code>, <code>note</code>, <code>address</code>) chỉ cần <b>Token-F1 lớn hơn 0,6</b> (bỏ dấu, chữ thường, tách từ rồi so độ trùng từ).</li><li>Mỗi call của bạn khớp tối đa một call của đáp án. <b>Thứ tự không ảnh hưởng.</b></li></ol>
+  <div class="card warn"><h4>Hai điều hay bị bỏ sót</h4><ul class="tight" style="margin:0"><li><b>Call tra cứu (đọc) cũng được tính.</b> Khoảng 45% call trong đáp án là call đọc. Bỏ qua <code>contacts.search</code> hoặc <code>calendar.list_events</code> làm bạn mất recall, dù vẫn làm đúng việc chính.</li><li><b>Call thừa bị phạt.</b> Truyền thêm một tham số tùy chọn mà đáp án không có (ví dụ <code>get_status {"room": "phòng khách"}</code> trong khi đáp án là <code>{}</code>) làm call đó thành "không khớp".</li></ul></div>
+  <h3>Máy tính điểm</h3>
+  <p class="small">Thử thay các số để xem điểm một mẫu thay đổi thế nào.</p>
+  <div class="stepper">
+    <div class="calc">
+      <div><label for="cMode">Đáp án</label><select id="cMode"><option value="calls">có call</option><option value="empty">rỗng</option></select></div>
+      <div id="wG"><label for="cG">|G|: số call đáp án</label><input id="cG" type="number" min="1" max="10" value="5"></div>
+      <div id="wM"><label for="cM">M: call của bạn khớp</label><input id="cM" type="number" min="0" max="10" value="5"></div>
+      <div id="wU"><label for="cU">U: call thừa hoặc lỗi</label><input id="cU" type="number" min="0" max="10" value="1"></div>
+      <div id="wH"><label for="cH">state_hash</label><select id="cH"><option value="ok">đúng</option><option value="bad">sai</option></select></div>
+      <div id="wE" hidden><label for="cE">Bạn nộp</label><select id="cE"><option value="empty">rỗng</option><option value="calls">có call</option></select></div>
+    </div>
+    <div class="result" id="calcOut" aria-live="polite"></div>
+  </div>
+</section>
+
+<section id="rules">
+  <h2>13. Ràng buộc và mốc thời gian</h2>
+  <div class="cols">
+    <div class="card"><h4>Về mô hình và máy chấm</h4><ul class="tight" style="margin:0"><li>Tổng tham số cả hệ thống (ASR + LLM + mô hình phụ) dưới <b>6B</b>, riêng LLM dưới <b>5B</b>.</li><li>Mỗi mẫu xử lý trong tối đa <b>30 giây</b>, quá hoặc lỗi là 0 điểm.</li><li>Máy chấm: 1 GPU NVIDIA A30 (24GB), CPU 16 nhân, RAM 64GB.</li><li>Chạy hoàn toàn <b>offline</b> trong Docker (<code>--network none</code>).</li><li>Độ dài ngữ cảnh LLM tối đa 16.384 token.</li><li>Giải mã tất định (greedy hoặc nhiệt độ 0), cố định seed.</li></ul></div>
+    <div class="card"><h4>Về dữ liệu và mô hình được dùng</h4><ul class="tight" style="margin:0"><li>Được dùng mô hình và dữ liệu mã nguồn mở <b>phát hành trước 26/10/2026</b>.</li><li>Lúc phát triển được dùng dịch vụ ngoài (Gemini, GPT...) để <b>sinh dữ liệu tổng hợp</b> huấn luyện.</li><li>Lúc suy luận <b>không</b> được gọi API ngoài.</li><li>Cấm dùng dịch vụ ngoài hoặc gán nhãn tay trên <code>public_test</code>, <code>private_test</code> để huấn luyện hay chỉnh.</li></ul></div>
+  </div>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Mốc</th><th>Việc</th></tr></thead>
+    <tbody>
+      <tr><td>26/10 đến 16/11</td><td>Vòng public: phát triển và nộp thử file kết quả (5 lần/ngày). Bảng xếp hạng chỉ để tham khảo.</td></tr>
+      <tr><td><b>16/11, 23:59</b></td><td>Hạn nộp giải pháp đóng gói Docker (tối đa 2 lần, chỉ chấm lần cuối): mã huấn luyện, mã suy luận, trọng số model.</td></tr>
+      <tr><td>20/11 09:00 đến 23/11 23:59</td><td>Vòng private: nhận tập private, chạy Docker đã đóng băng, nộp kết quả. BTC chạy lại Docker để đối chiếu (nếu lệch thì chạy 5 lần lấy trung bình).</td></tr>
+      <tr><td>02/12</td><td>Công bố Top 2.</td></tr>
+    </tbody></table></div>
+  <p class="small">Nếu hai đội bằng điểm: xét F1 khi bỏ điều kiện <code>state_hash</code>, rồi đến thời gian xử lý trung bình mỗi mẫu (thấp hơn thì xếp trên).</p>
+</section>
+
+<section id="shift">
+  <h2>14. Train khác public ở đâu: "lệch dữ liệu"</h2>
+  <p class="lead">Đây là điểm nguy hiểm nhất của cuộc thi. Public test có <b>11 app mới, 34 tool mới</b> mà train hoàn toàn không có (<code>recipes</code>, <code>translator</code>, <code>ecommerce</code>, <code>event_tickets</code>, <code>grocery</code>, <code>habit_tracker</code>, <code>parking</code>, <code>train_bus_tickets</code>, <code>pantry</code>, <code>public_transit</code>, <code>stocks</code>). Tập private chắc chắn còn có tool mới khác.</p>
+  <div class="cols">
+    <div class="card"><h4>Hệ quả</h4><p style="margin:0">Mô hình chỉ học thuộc tên tool của train sẽ "tê liệt" trước tool lạ. Chương trình phải <b>đọc hiểu mô tả và schema</b> của bất kỳ tool nào được đưa vào ngữ cảnh rồi dùng ngay.</p></div>
+    <div class="card"><h4>Vì sao điều này quan trọng với chúng ta</h4><p style="margin:0">Mọi điểm chúng ta đo đều trên train, nơi ví dụ tương tự thường có sẵn. Trên public, với tool mới, ví dụ tương tự không có, nên điểm thật sẽ thấp hơn. Chỉ nộp lên cổng mới đo được mức chênh.</p></div>
+  </div>
+</section>
+
+<section id="faq">
+  <h2>15. Hỏi nhanh và thuật ngữ</h2>
+  <h3>Những hiểu lầm hay gặp</h3>
+  <details class="twin" open><summary><b>Có cần trả lời người dùng bằng chữ không?</b></summary><p>Không. Câu trả lời không được chấm. Chỉ chuỗi tool call và dữ liệu app cuối cùng được chấm.</p></details>
+  <details class="twin"><summary><b>Vì sao <code>state_hash</code> sai là 0 điểm?</b></summary><p>Vì mã băm đại diện cho "dữ liệu app sau khi làm". Nếu khác đáp án nghĩa là việc đã làm không giống việc cần làm (ví dụ chuyển sai số tiền, dời sai giờ). Tool đọc không làm đổi dữ liệu nên không ảnh hưởng mã băm.</p></details>
+  <details class="twin"><summary><b>Văn bản tự do có làm đổi mã băm không?</b></summary><p>Theo tài liệu của BTC, các tham số <code>fuzzy</code> (nội dung tin nhắn, ghi chú, tiêu đề) không ảnh hưởng tới <code>state_hash</code>. Nhưng chúng vẫn cần Token-F1 lớn hơn 0,6 để call được tính là khớp.</p></details>
+  <details class="twin"><summary><b>Có được gọi tool dư cho chắc?</b></summary><p>Không nên. Mỗi call thừa tăng <code>U</code> và làm giảm điểm F1. Chỉ gọi những tool thật sự cần.</p></details>
+  <details class="twin"><summary><b>Khi gọi <code>sys.ask_missing_info</code> thì có dừng cả yêu cầu không?</b></summary><p>Không. Nếu yêu cầu có nhiều ý, các ý rõ ràng vẫn phải được làm; chỉ phần mơ hồ mới hỏi lại. Trong đáp án của BTC, lệnh hỏi lại thường nằm cuối chuỗi, sau các việc đã làm xong.</p></details>
+  <details class="twin"><summary><b>Làm sao biết điểm trên public?</b></summary><p>Không có đáp án public. Chỉ biết điểm sau khi nộp lên cổng (5 lần/ngày). Vì vậy chúng ta tự chấm trên train bằng bộ chấm cục bộ cài lại theo công thức của BTC.</p></details>
+  <h3>Thuật ngữ</h3>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Từ</th><th>Nghĩa</th></tr></thead>
+    <tbody>
+      <tr><td>ASR</td><td>Nhận dạng giọng nói: biến audio thành chữ. Mô hình đang dùng: PhoWhisper-medium.</td></tr>
+      <tr><td>LLM</td><td>Mô hình ngôn ngữ lớn: đọc chữ, ngữ cảnh, lịch sử rồi quyết định tool call. Hiện dùng Qwen3.5-4B.</td></tr>
+      <tr><td>Tool, tool call</td><td>Hàm điều khiển một app; một lần gọi hàm với tên và tham số cụ thể.</td></tr>
+      <tr><td>Catalog</td><td>Tài liệu liệt kê mọi app, tool và schema tham số.</td></tr>
+      <tr><td>Schema</td><td>Mô tả tham số của tool: tên, kiểu, bắt buộc hay không, giá trị cho phép.</td></tr>
+      <tr><td>ToolEnv</td><td>Môi trường mô phỏng chạy tool, ghi log và sinh mã băm.</td></tr>
+      <tr><td>State, <code>state_hash</code></td><td>Dữ liệu của các app, và mã băm SHA256 đại diện cho nó.</td></tr>
+      <tr><td>Gold</td><td>Đáp án chuẩn do BTC viết (<code>label</code>).</td></tr>
+      <tr><td>History</td><td>Các lượt hội thoại trước yêu cầu cuối.</td></tr>
+      <tr><td>Read / write</td><td>Tool chỉ đọc / tool làm đổi dữ liệu.</td></tr>
+      <tr><td>Fuzzy</td><td>Tham số văn bản tự do, so khớp gần đúng bằng Token-F1.</td></tr>
+      <tr><td>Few-shot, BM25</td><td>Đưa vài ví dụ giống vào prompt; BM25 là cách tìm ví dụ giống theo từ trùng nhau.</td></tr>
+      <tr><td>WER</td><td>Tỉ lệ từ sai của ASR so với chữ đúng (càng thấp càng tốt).</td></tr>
+      <tr><td>F1, precision, recall</td><td>Độ chính xác (call của bạn đúng bao nhiêu), độ phủ (làm được bao nhiêu call cần làm) và trung bình điều hòa của hai số đó.</td></tr>
+    </tbody></table></div>
+</section>
+
+<footer>Bài toán LifeMate · giải thích tạo ngày 28/10/2026 từ tài liệu của BTC (<code>docs/COMPETITION_GUIDE.md</code>, <code>train+public_test/README.md</code>) và dữ liệu train thật. Ví dụ không có số liệu nào do tôi tự bịa.</footer>
+</main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const J = o => JSON.stringify(o, null, 1);
+
+/* ---------- walk-through cases (answers taken from train labels) ---------- */
+const CASES = [
+  { id:'a', tab:'Điều kiện đúng, làm tiếp', title:'train_0001', say:'Nếu mai mưa thì dời chạy bộ muộn 1 tiếng, nhắn Sếp Dũng giờ mới; không mưa thì thôi.',
+    now:'Thứ Bảy 28/11/2026, 07:10, Đà Nẵng. Vậy "mai" là 29/11/2026.', hist:'Không có history.',
+    steps:[
+      {kind:'read', call:{name:'weather.get_forecast', arguments:{date:'2026-11-29'}}, result:{ok:true, forecast:[{location:'Đà Nẵng', date:'2026-11-29', condition:'mưa rào', rain:true, temp_min:25, temp_max:28}]},
+       why:'Đây là câu điều kiện ("nếu mai mưa"), nên phải kiểm tra thời tiết trước. Kết quả <code>rain: true</code>, điều kiện thỏa, nên làm tiếp phần còn lại.'},
+      {kind:'read', call:{name:'calendar.list_events', arguments:{}}, result:{ok:true, events:[{id:'evt_01', title:'chạy bộ', start:'2026-11-29T08:00:00+07:00', end:'2026-11-29T09:00:00+07:00', location:'Sân bóng Mini', status:'confirmed'},{id:'evt_02', title:'đá bóng', start:'2026-11-29T14:00:00+07:00', end:'2026-11-29T15:00:00+07:00', location:'Văn phòng', status:'confirmed'}]},
+       why:'Muốn dời sự kiện "chạy bộ" thì cần ID của nó. Không được bịa: gọi <code>list_events</code> (không cần tham số) rồi lấy <code>evt_01</code> từ kết quả.'},
+      {kind:'write', call:{name:'calendar.update_event', arguments:{event_id:'evt_01', start:'2026-11-29T09:00:00+07:00', end:'2026-11-29T10:00:00+07:00'}}, result:{ok:true, item:{id:'evt_01', title:'chạy bộ', start:'2026-11-29T09:00:00+07:00', end:'2026-11-29T10:00:00+07:00', status:'confirmed'}},
+       why:'"Dời muộn 1 tiếng": 08:00 thành 09:00 và 09:00 thành 10:00. Đây là tool <b>ghi</b>, dữ liệu lịch đổi. Giờ phải đúng từng giây, đúng múi giờ <code>+07:00</code>.'},
+      {kind:'read', call:{name:'contacts.search', arguments:{query:'Sếp Dũng'}}, result:{ok:true, contacts:[{id:'c_08', name:'Sếp Dũng', relation:'sếp', phone:'09925652941'}]},
+       why:'Muốn nhắn tin cần <code>contact_id</code>. Tìm đúng cụm tên người dùng nói ("Sếp Dũng"). Chỉ có một kết quả nên không cần hỏi lại.'},
+      {kind:'write', call:{name:'sms.send', arguments:{contact_id:'c_08', content:'mai chạy bộ dời sang 09:00 nhé'}}, result:{ok:true, message:{id:'msg_01', contact_id:'c_08', phone_number:'09925652941', direction:'outgoing', content:'mai chạy bộ dời sang 09:00 nhé'}},
+       why:'Tool <b>ghi</b>. <code>content</code> là văn bản tự do, chỉ cần giống gần đúng. Xong. Danh sách nộp có 5 call: 3 call đọc và 2 call ghi.'}
+    ]},
+  { id:'b', tab:'Điều kiện sai, dừng ngay', title:'train_0008', say:'Cái còn lại nếu mai mưa thì dời muộn nửa tiếng, không mưa giữ nguyên.',
+    now:'Thứ Sáu 13/11/2026, 12:00, TP.HCM. Vậy "mai" là 14/11/2026.', hist:'Có 2 lượt history (mục 5): đã xóa báo thức <code>alm_01</code>, còn lại <code>alm_02</code>.',
+    steps:[
+      {kind:'read', call:{name:'weather.get_forecast', arguments:{date:'2026-11-14'}}, result:{ok:true, forecast:[{location:'TP.HCM', date:'2026-11-14', condition:'có mây', rain:false, temp_min:21, temp_max:30}]},
+       why:'"Cái còn lại" là báo thức <code>alm_02</code> (biết nhờ history). Nhưng chỉ dời nếu mai mưa. Kết quả <code>rain: false</code>, điều kiện <b>không thỏa</b>.'},
+      {kind:'stop', call:null, result:'Không gọi thêm gì.',
+       why:'<b>Dừng ngay.</b> Danh sách nộp chỉ có đúng 1 call. Nếu bạn gọi thêm <code>alarm.update</code> thì dữ liệu app khác đáp án, <code>state_hash</code> sai và mẫu được 0 điểm. Chú ý đáp án này không có call ghi nào, và vẫn có 1 call đọc cần làm đúng.'}
+    ]},
+  { id:'c', tab:'Mơ hồ, hỏi lại', title:'train_0025', say:'Nếu mai mưa thì huỷ lịch đá bóng sáng mai với gọi cho bạn Minh nhé, còn không mưa thì thôi ạ.',
+    now:'Thứ Sáu 27/11/2026, 14:00, Hà Nội. Vậy "mai" là 28/11/2026.', hist:'Không có history.',
+    steps:[
+      {kind:'read', call:{name:'weather.get_forecast', arguments:{date:'2026-11-28'}}, result:{ok:true, forecast:[{location:'Hà Nội', date:'2026-11-28', condition:'mưa rào', rain:true, temp_min:21, temp_max:32}]}, why:'Kiểm tra điều kiện trước. Có mưa nên làm tiếp.'},
+      {kind:'read', call:{name:'calendar.list_events', arguments:{}}, result:{ok:true, events:[{id:'evt_01', title:'đá bóng', start:'2026-11-28T09:00:00+07:00', status:'confirmed'},{id:'evt_02', title:'đi chơi công viên', start:'2026-11-30T15:30:00+07:00', status:'confirmed'}]}, why:'Tìm ID sự kiện "đá bóng": <code>evt_01</code>.'},
+      {kind:'write', call:{name:'calendar.cancel_event', arguments:{event_id:'evt_01'}}, result:{ok:true, item:{id:'evt_01', title:'đá bóng', status:'cancelled'}}, why:'Tool ghi: hủy lịch đá bóng.'},
+      {kind:'read', call:{name:'contacts.search', arguments:{query:'Minh'}}, result:{ok:true, contacts:[{id:'c_05', name:'Minh', relation:'đồng nghiệp', phone:'09489210373'},{id:'c_08', name:'Minh', relation:'khách hàng', phone:'09686582183'}]},
+       why:'<b>Có hai người tên Minh</b>: đồng nghiệp và khách hàng. Người dùng chỉ nói "bạn Minh", không rõ là ai. <b>Không được đoán.</b>'},
+      {kind:'meta', call:{name:'sys.ask_missing_info', arguments:{tool_name:'phone.call', params:['contact_id']}}, result:{ok:true, waiting_for_user:true},
+       why:'Hỏi lại: tool định gọi là <code>phone.call</code>, tham số cần hỏi là <code>contact_id</code>. Chú ý việc hủy lịch ở trên vẫn được làm, chỉ phần gọi điện mới hỏi lại.'}
+    ]}
+];
+const KIND = {read:'<span class="tag read">đọc</span>', write:'<span class="tag write">ghi</span>', meta:'<span class="tag meta">hỏi lại</span>', stop:'<span class="tag">dừng</span>'};
+let cur = 0, step = -1;
+function renderTabs(){
+  $('caseTabs').innerHTML = CASES.map((c, i) => `<button role="tab" aria-selected="${i===cur}" data-i="${i}">${esc(c.tab)}</button>`).join('');
+  $('caseTabs').querySelectorAll('button').forEach(b => b.onclick = () => { cur = +b.dataset.i; step = -1; renderTabs(); renderStep(); });
+}
+function renderStep(){
+  const c = CASES[cur], n = c.steps.length;
+  let h = `<p class="say">"${esc(c.say)}"</p><p class="small" style="margin:0">${esc(c.title)} · ${esc(c.now)} ${c.hist}</p>`;
+  h += `<div class="stepbar"><button id="prev" ${step<0?'disabled':''}>Trước</button><button id="next" ${step>=n-1?'disabled':''}>Tiếp</button><div class="dots">${c.steps.map((_, i) => `<i class="${i<=step?'on':''}"></i>`).join('')}</div><span class="small">${step<0?'Bắt đầu':'Bước '+(step+1)+'/'+n}</span></div>`;
+  if (step < 0){
+    h += `<div class="why">Bấm "Tiếp" để xem từng tool call. Trước tiên hãy đọc câu nói và ngữ cảnh ở trên: <b>giờ hiện tại</b> cho biết "mai" là ngày nào, và model luôn phải nghĩ xem cần <b>tra cứu</b> gì trước khi <b>thao tác</b>.</div>`;
+  } else {
+    const s = c.steps[step];
+    h += `<div class="pane"><div><h5>Tool call ${KIND[s.kind]}</h5><pre>${s.call ? esc(J(s.call)) : 'không gọi thêm tool nào'}</pre></div><div><h5>Môi trường trả về</h5><pre>${esc(typeof s.result === 'string' ? s.result : J(s.result))}</pre></div></div><div class="why"><b>Vì sao:</b> ${s.why}</div>`;
+    const calls = c.steps.slice(0, step + 1).filter(x => x.call);
+    h += `<div class="log"><b>Nhật ký call đã ghi (${calls.length}):</b> ${calls.map(x => '<code>'+esc(x.call.name)+'</code>').join(' → ') || 'chưa có'}</div>`;
+    if (step === n - 1) h += `<div class="log">Cuối cùng chương trình nộp: <code>{"id": "${esc(c.title)}", "tool_calls": [${calls.length} call ở trên], "state_hash": "…do env.get_state_hash() trả về…"}</code></div>`;
+  }
+  $('stepper').innerHTML = h;
+  $('prev').onclick = () => { if (step >= 0){ step--; renderStep(); } };
+  $('next').onclick = () => { if (step < n - 1){ step++; renderStep(); } };
+}
+renderTabs(); renderStep();
+
+/* ---------- score calculator ---------- */
+function calc(){
+  const mode = $('cMode').value, empty = mode === 'empty';
+  ['wG','wM','wU','wH'].forEach(i => $(i).hidden = empty);
+  $('wE').hidden = !empty;
+  let h;
+  if (empty){
+    const ok = $('cE').value === 'empty';
+    h = `<b class="big">${ok ? '1.00' : '0.00'}</b>Đáp án rỗng: nộp rỗng được 1 điểm, gọi bất kỳ tool nào là 0 điểm.`;
+  } else {
+    const G = Math.max(1, +$('cG').value || 1), M = Math.min(G, Math.max(0, +$('cM').value || 0)), U = Math.max(0, +$('cU').value || 0), ok = $('cH').value === 'ok';
+    if (!ok || M === 0){
+      h = `<b class="big">0.00</b>${ok ? 'Không call nào khớp nên 0 điểm.' : '<code>state_hash</code> sai nên 0 điểm, dù có ' + M + ' call khớp.'}`;
+    } else {
+      const P = M / (M + U), R = M / G, F = 2 * P * R / (P + R);
+      h = `<b class="big">${F.toFixed(2)}</b>P = ${M}/(${M}+${U}) = ${P.toFixed(2)}, R = ${M}/${G} = ${R.toFixed(2)}, điểm = 2·P·R/(P+R) = ${F.toFixed(2)}.<br><span class="small">Thử: đặt U = 0 và M = |G| để được 1.00. Mỗi call thừa hay thiếu làm điểm tụt xuống.</span>`;
+    }
+  }
+  $('calcOut').innerHTML = h;
+}
+['cMode','cG','cM','cU','cH','cE'].forEach(i => $(i).addEventListener('input', calc));
+calc();
+
+/* ---------- theme toggle ---------- */
+(function(){
+  const root = document.documentElement;
+  try { const s = localStorage.getItem('lm-theme'); if (s) root.dataset.theme = s; } catch(e){}
+  $('themeBtn').addEventListener('click', () => {
+    const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme = dark ? 'light' : 'dark';
+    try { localStorage.setItem('lm-theme', root.dataset.theme); } catch(e){}
+  });
+})();
+</script>
+</body>
+</html>

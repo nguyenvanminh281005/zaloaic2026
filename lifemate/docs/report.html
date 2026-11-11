@@ -1,0 +1,1118 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LifeMate Báo cáo</title>
+<style>
+:root{
+  color-scheme: light;
+  --page:#f9f9f7; --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --muted:#898781;
+  --grid:#e1e0d9; --axis:#c3c2b7; --border:rgba(11,11,11,.10);
+  --s1:#2a78d6; --wash:rgba(42,120,214,.10); --ctx:#a9a89f; --good:#006300;
+}
+@media (prefers-color-scheme: dark){
+  :root:where(:not([data-theme="light"])){
+    color-scheme: dark;
+    --page:#0d0d0d; --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#898781;
+    --grid:#2c2c2a; --axis:#383835; --border:rgba(255,255,255,.10);
+    --s1:#3987e5; --wash:rgba(57,135,229,.16); --ctx:#5a5954; --good:#0ca30c;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --page:#0d0d0d; --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#898781;
+  --grid:#2c2c2a; --axis:#383835; --border:rgba(255,255,255,.10);
+  --s1:#3987e5; --wash:rgba(57,135,229,.16); --ctx:#5a5954; --good:#0ca30c;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:1040px;margin:0 auto;padding:0 16px}
+h1{font-size:clamp(26px,5vw,38px);line-height:1.15;margin:0 0 8px;letter-spacing:-.01em}
+h2{font-size:24px;line-height:1.25;margin:0 0 6px;letter-spacing:-.005em}
+h3{font-size:17px;margin:28px 0 8px}
+p{margin:0 0 12px}
+.lead{color:var(--ink2);max-width:72ch}
+.muted{color:var(--muted)}
+.small{font-size:13px;color:var(--ink2)}
+a{color:var(--s1)}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+code{background:var(--wash);padding:1px 5px;border-radius:4px}
+pre{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:10px 0;line-height:1.55}
+
+header.top{padding:32px 0 8px}
+.topbar{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.theme{flex:none;border:1px solid var(--border);background:var(--surface);color:var(--ink);border-radius:8px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
+.theme:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+nav.toc{display:flex;flex-wrap:wrap;gap:6px 16px;margin:18px 0 0;padding:12px 0;border-top:1px solid var(--grid);border-bottom:1px solid var(--grid);font-size:14px}
+nav.toc a{text-decoration:none;color:var(--ink2)}
+nav.toc a:hover{color:var(--s1)}
+section{margin:56px 0;scroll-margin-top:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:22px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px}
+.tile .k{font-size:13px;color:var(--ink2)}
+.tile .v{font-size:32px;font-weight:650;line-height:1.15;margin:4px 0}
+.tile .s{font-size:13px;color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin:14px 0}
+.card.wash{background:var(--wash);border-color:transparent}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+ul.tight{margin:6px 0 12px;padding-left:20px}
+ul.tight li{margin:4px 0}
+
+/* flow */
+.diagram-scroll{overflow-x:auto;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px}
+.diagram-scroll svg{display:block;min-width:900px;width:100%;height:auto}
+.bx{fill:var(--surface);stroke:var(--axis);stroke-width:1.2}
+.bx.key{stroke:var(--s1);stroke-width:2}
+.bx.side{fill:var(--page)}
+.bx.note{fill:var(--wash);stroke:none}
+.t1{font-size:14px;font-weight:600;fill:var(--ink)}
+.t2{font-size:12.5px;fill:var(--ink2)}
+.t3{font-size:12px;fill:var(--muted)}
+.ln{stroke:var(--ink2);stroke-width:1.5;fill:none}
+.ahp{fill:var(--ink2)}
+ol.stages{list-style:none;counter-reset:st;margin:18px 0 0;padding:0;display:grid;gap:12px}
+ol.stages li{counter-increment:st;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px 14px 56px;position:relative}
+ol.stages li::before{content:counter(st);position:absolute;left:16px;top:14px;width:28px;height:28px;border-radius:50%;background:var(--s1);color:#fff;font-weight:650;text-align:center;line-height:28px}
+ol.stages h4{margin:0 0 4px;font-size:16px}
+ol.stages p{margin:0;color:var(--ink2);font-size:15px}
+
+/* charts (plain HTML, scales with the page) */
+.fig{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin:16px 0}
+.fig h3{margin:0 0 2px;font-size:17px}
+.fig .sub{margin:0 0 14px;font-size:14px;color:var(--ink2)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--ink2);margin:0 0 12px}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--s1)}
+.sw.open{background:var(--surface);border:2px solid var(--muted)}
+.sw.bar{border-radius:2px;width:14px;height:10px}
+.sw.bar.ctx{background:var(--ctx)}
+.sw.ref{width:0;height:12px;border-radius:0;background:none;border-left:2px solid var(--ink2)}
+.chart{display:grid;gap:8px}
+.row{display:grid;grid-template-columns:minmax(160px,36%) 1fr;gap:6px 16px;align-items:center;border-radius:6px}
+.row:hover,.row:focus-visible{background:var(--wash)}
+.lab{font-size:14px;line-height:1.35}
+.lab small{display:block;color:var(--muted);font-size:12px;margin-top:1px}
+.track{position:relative;height:28px;border-bottom:1px solid var(--axis)}
+.track .g{position:absolute;top:0;bottom:0;width:1px;background:var(--grid)}
+.track .bar{position:absolute;left:0;top:5px;height:18px;background:var(--ctx);border-radius:0 4px 4px 0}
+.track .bar.hl{background:var(--s1)}
+.track .v{position:absolute;top:0;line-height:28px;font-size:13px;padding-left:8px;white-space:nowrap}
+.track .ref{position:absolute;top:-2px;bottom:0;width:0;border-left:2px solid var(--ink2)}
+.track .zero{position:absolute;top:0;bottom:0;width:1px;background:var(--ink2)}
+.track .ci{position:absolute;top:13px;height:2px;background:var(--s1)}
+.track .dot{position:absolute;top:9px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--s1);box-shadow:0 0 0 2px var(--surface)}
+.track .dot.open{background:var(--surface);border:2px solid var(--muted);width:12px;height:12px;margin-left:-6px;top:8px;box-sizing:border-box}
+.track .link{position:absolute;top:13px;height:2px;background:var(--axis)}
+.row.axis{pointer-events:none}
+.ticks{position:relative;height:16px}
+.ticks span{position:absolute;transform:translateX(-50%);font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ticks span:first-child{transform:none}
+@media (max-width:640px){.row{grid-template-columns:1fr}.row.axis>div:first-child{display:none}}
+
+.tblwrap{overflow-x:auto;margin:8px 0}
+table.tbl{border-collapse:collapse;width:100%;font-size:14px}
+.tbl th{text-align:left;font-weight:600;color:var(--ink2);font-size:13px;border-bottom:1px solid var(--axis);padding:7px 10px;white-space:nowrap}
+.tbl td{padding:8px 10px;border-bottom:1px solid var(--grid);vertical-align:top}
+.tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tbl tr.hl td{background:var(--wash)}
+details.twin{margin-top:10px;font-size:14px}
+details.twin summary{cursor:pointer;color:var(--ink2)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:2px 9px;border-radius:999px;border:1px solid var(--axis);white-space:nowrap}
+.chip.done{border-color:var(--s1);color:var(--s1)}
+.chip.run{background:var(--wash);border-color:transparent;color:var(--ink)}
+.meter{height:20px;background:var(--grid);border-radius:4px;overflow:hidden;display:flex;gap:2px}
+.meter i{display:block;height:100%}
+.meter i.a{background:var(--ctx)}
+.meter i.b{background:var(--s1)}
+.dates{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.dates li{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:14px}
+.dates b{display:block;font-size:15px}
+#tip{position:fixed;z-index:10;max-width:320px;background:var(--ink);color:var(--page);font-size:13px;line-height:1.4;padding:8px 10px;border-radius:8px;pointer-events:none;box-shadow:0 4px 18px rgba(0,0,0,.25)}
+#tip[hidden]{display:none}
+footer{margin:64px 0 40px;font-size:13px;color:var(--muted)}
+@media print{.theme,nav.toc{display:none}.diagram-scroll{overflow:visible}.diagram-scroll svg{min-width:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <div class="card warn"><b>Lưu ý khi đọc trong repo này:</b> báo cáo mô tả pipeline Kaggle (HF transformers, thư mục <code>baseline/</code> của Tân, không nằm trong repo). Thuật toán đã được port vào <code>src/</code>: <code>prompts.py</code> (prompt tiếng Anh), <code>dates.py</code> (bảng ngày, gợi ý ngày), <code>optfilter.py</code> (bộ lọc tham số), <code>agent.py</code> (vòng lặp và guard). Các đường dẫn <code>baseline/...</code> và <code>runs/...</code> trong báo cáo không có ở đây; điểm số tổng hợp ở <a href="RESULTS.md">RESULTS.md</a>.</div>
+  <div class="topbar">
+    <div>
+      <h1>LifeMate: thuật toán và kết quả benchmark</h1>
+      <p class="lead">Zalo AI Challenge 2026, track LifeMate. Trợ lý giọng nói tiếng Việt điều khiển các app giả lập bằng chuỗi tool call. Báo cáo cập nhật ngày 29/10/2026. Điểm benchmark đo trên 300 mẫu train ngẫu nhiên, riêng điểm public đo trên cổng của BTC.</p>
+    </div>
+    <button class="theme" id="themeBtn" type="button" aria-label="Đổi giao diện sáng/tối">Sáng / tối</button>
+  </div>
+  <div class="kpis">
+    <div class="tile"><div class="k">Điểm public (đã nộp 29/10)</div><div class="v">39.73</div><div class="s">cấu hình hiện tại, đầu-cuối, 634 mẫu</div></div>
+    <div class="tile"><div class="k">Điểm train, transcript chuẩn</div><div class="v">51.0</div><div class="s">300 mẫu; 51.52 chỉ với bộ lọc, 46.61 trước khi có bộ lọc</div></div>
+    <div class="tile"><div class="k">Điểm train, đầu-cuối (64 mẫu sạch)</div><div class="v">45.20</div><div class="s">với ASR fine-tune (chưa có bộ lọc); ASR gốc chỉ 31.94</div></div>
+    <div class="tile"><div class="k">Tổng tham số hệ thống</div><div class="v">5.42B</div><div class="s">giới hạn 6B; LLM 4.66B (giới hạn 5B)</div></div>
+    <div class="tile"><div class="k">Thời gian mỗi mẫu</div><div class="v">~30 s</div><div class="s">trên 1 GPU T4, HF chưa tối ưu. Giới hạn 30 s trên A30</div></div>
+  </div>
+  <nav class="toc" aria-label="Mục lục">
+    <a href="#flow">1. Sơ đồ thuật toán</a><a href="#prompt">2. Prompt</a><a href="#scoring">3. Cách chấm điểm</a><a href="#bench">4. Benchmark</a><a href="#llm">5. Chọn LLM</a><a href="#asr">6. ASR</a><a href="#budget">7. Ràng buộc, tốc độ</a><a href="#next">8. Việc tiếp theo</a><a href="#sources">9. Nguồn dữ liệu</a>
+  </nav>
+</header>
+
+<main>
+
+<section id="flow">
+  <h2>1. Sơ đồ thuật toán hiện tại</h2>
+  <p class="lead">Mỗi mẫu đi qua bảy bước: nhận dạng giọng nói, tìm ví dụ giống trong kho train, dựng prompt, rồi một vòng lặp tác tử (LLM gọi tool, simulator trả kết quả) cho đến khi xong. Hai khung viền xanh là hai model học máy.</p>
+
+  <div class="diagram-scroll">
+  <svg viewBox="0 0 1000 970" role="img" aria-labelledby="flowT flowD">
+    <title id="flowT">Sơ đồ luồng thuật toán LifeMate</title>
+    <desc id="flowD">Audio qua ASR, truy hồi BM25, dựng prompt, LLM, parser và chốt chặn, thực thi tool trong simulator, lặp lại đến khi xong, rồi ghi submission.</desc>
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ahp"/></marker></defs>
+
+    <!-- main lane -->
+    <rect class="bx" x="30" y="20" width="400" height="56" rx="10"/>
+    <text class="t1" x="46" y="44">Đầu vào: audio giọng nói</text>
+    <text class="t2" x="46" y="64">câu cuối + các lượt user trước (mỗi clip tối đa ~22 s)</text>
+
+    <rect class="bx key" x="30" y="112" width="400" height="76" rx="10"/>
+    <text class="t1" x="46" y="136">① ASR · PhoWhisper-medium fine-tune (0,76B)</text>
+    <text class="t2" x="46" y="156">fp16 · greedy · ép ngôn ngữ vi · tối đa 200 token</text>
+    <text class="t3" x="46" y="175">đang dùng bản fine-tune của bạn bạn (xem mục 6)</text>
+
+    <rect class="bx" x="30" y="226" width="400" height="76" rx="10"/>
+    <text class="t1" x="46" y="250">② Truy hồi BM25</text>
+    <text class="t2" x="46" y="270">từ + cặp từ, bỏ dấu · lấy 3 ví dụ giống nhất</text>
+    <text class="t3" x="46" y="289">chỉ ví dụ dùng tool đã cài · loại 300 mẫu benchmark</text>
+
+    <rect class="bx" x="30" y="340" width="400" height="134" rx="10"/>
+    <text class="t1" x="46" y="364">③ Dựng prompt</text>
+    <text class="t2" x="46" y="384">system: vai trò · ngữ cảnh · bảng 22 ngày có nhãn tuần</text>
+    <text class="t2" x="46" y="403">+ 8 luật + 5 ví dụ cố định + 3 ví dụ BM25</text>
+    <text class="t2" x="46" y="422">tools: schema app đã cài + sys.ask_missing_info</text>
+    <text class="t2" x="46" y="441">hội thoại: history (call + kết quả) + transcript</text>
+    <text class="t3" x="46" y="460">trung vị ~6.200 token, tối đa ~10.100 (giới hạn 16.384)</text>
+
+    <rect class="bx key" x="30" y="512" width="400" height="76" rx="10"/>
+    <text class="t1" x="46" y="536">④ LLM · Qwen3.5-4B (4,66B)</text>
+    <text class="t2" x="46" y="556">tắt suy nghĩ · greedy · tối đa 384 token mỗi bước</text>
+    <text class="t2" x="46" y="575">sinh tool_call dạng XML, hoặc trả lời (hết lượt)</text>
+
+    <rect class="bx" x="30" y="626" width="400" height="104" rx="10"/>
+    <text class="t1" x="46" y="650">⑤ Parser, bộ lọc tham số, chốt chặn</text>
+    <text class="t2" x="46" y="670">đọc XML thành {name, arguments}, ép kiểu (True/False)</text>
+    <text class="t2" x="46" y="689">bỏ tham số tùy chọn hiếm (dưới 20% call trong train)</text>
+    <text class="t2" x="46" y="708">trùng call cũ: bỏ qua · sai schema: báo lỗi, không ghi</text>
+
+    <rect class="bx" x="30" y="768" width="400" height="76" rx="10"/>
+    <text class="t1" x="46" y="792">⑥ Thực thi env.call (ToolEnv)</text>
+    <text class="t2" x="46" y="812">call hợp lệ được ghi log · state đổi trong bộ nhớ</text>
+    <text class="t2" x="46" y="831">kết quả trả về model (cắt ở 6.000 ký tự)</text>
+
+    <rect class="bx" x="30" y="882" width="400" height="62" rx="10"/>
+    <text class="t1" x="46" y="906">⑦ Đầu ra</text>
+    <text class="t2" x="46" y="926">{id, tool_calls, state_hash} ghi vào submission.jsonl</text>
+
+    <!-- main arrows -->
+    <path class="ln" d="M230,76 V108" marker-end="url(#ah)"/>
+    <path class="ln" d="M230,188 V222" marker-end="url(#ah)"/>
+    <text class="t3" x="242" y="210">transcript</text>
+    <path class="ln" d="M230,302 V336" marker-end="url(#ah)"/>
+    <text class="t3" x="242" y="324">transcript + 3 ví dụ</text>
+    <path class="ln" d="M230,474 V508" marker-end="url(#ah)"/>
+    <path class="ln" d="M230,588 V622" marker-end="url(#ah)"/>
+    <text class="t3" x="242" y="610">tool_call (XML)</text>
+    <path class="ln" d="M230,730 V764" marker-end="url(#ah)"/>
+    <text class="t3" x="242" y="752">call hợp lệ</text>
+    <path class="ln" d="M230,844 V878" marker-end="url(#ah)"/>
+    <text class="t3" x="242" y="866">khi hết vòng lặp</text>
+
+    <!-- loop -->
+    <path class="ln" d="M430,806 H500 V550 H434" marker-end="url(#ah)"/>
+
+    <!-- right lane -->
+    <rect class="bx side" x="560" y="226" width="410" height="76" rx="10"/>
+    <text class="t1" x="576" y="250">Kho ví dụ train có nhãn</text>
+    <text class="t2" x="576" y="270">nộp bài: cả 1.545 mẫu train</text>
+    <text class="t3" x="576" y="289">đo trên train: 1.240 mẫu (loại 300 benchmark, 5 cố định)</text>
+    <path class="ln" d="M560,264 H434" marker-end="url(#ah)"/>
+
+    <rect class="bx side" x="560" y="340" width="410" height="40" rx="10"/>
+    <text class="t1" x="576" y="357">Ngữ cảnh mẫu</text>
+    <text class="t3" x="576" y="373">giờ hiện tại · múi giờ · hồ sơ · vị trí · app đã cài</text>
+    <path class="ln" d="M560,360 H434" marker-end="url(#ah)"/>
+    <rect class="bx side" x="560" y="386" width="410" height="40" rx="10"/>
+    <text class="t1" x="576" y="403">Lịch sử hội thoại</text>
+    <text class="t3" x="576" y="419">lượt trước + tool call + kết quả đã có</text>
+    <path class="ln" d="M560,406 H434" marker-end="url(#ah)"/>
+    <rect class="bx side" x="560" y="432" width="410" height="40" rx="10"/>
+    <text class="t1" x="576" y="449">Catalog tool</text>
+    <text class="t3" x="576" y="465">schema JSON của các app đã cài</text>
+    <path class="ln" d="M560,452 H434" marker-end="url(#ah)"/>
+
+    <rect class="bx note" x="560" y="640" width="410" height="140" rx="10"/>
+    <text class="t1" x="576" y="664">Vòng lặp tác tử</text>
+    <text class="t2" x="576" y="686">Sau mỗi call, kết quả được thêm vào hội thoại,</text>
+    <text class="t2" x="576" y="704">model đọc rồi quyết định bước tiếp.</text>
+    <text class="t2" x="576" y="724">Dừng khi model trả lời mà không gọi tool,</text>
+    <text class="t2" x="576" y="742">hoặc đủ 8 bước.</text>
+    <text class="t3" x="576" y="764">Mỗi bước nạp lại toàn bộ prompt (chưa tái dùng KV cache).</text>
+
+    <rect class="bx note" x="560" y="882" width="410" height="62" rx="10"/>
+    <text class="t1" x="576" y="906">Chấm điểm (BTC)</text>
+    <text class="t2" x="576" y="925">state_hash sai: 0 điểm · đúng: F1 trên các call</text>
+  </svg>
+  </div>
+
+  <ol class="stages">
+    <li><h4>ASR: audio thành chữ</h4><p>PhoWhisper-medium (0,764B tham số) chạy fp16, giải mã greedy, ép ngôn ngữ tiếng Việt, tối đa 200 token. Phiên âm cả câu cuối và các lượt user trong history. Model gốc có WER khoảng 23% trên 150 clip train (29% với cách tính thô ở mục 6). Chúng ta dùng bản fine-tune của bạn bạn (cùng đội): WER 8,6% trên clip chưa từng nghe, nâng điểm đầu-cuối thêm 13 điểm (mục 6).</p></li>
+    <li><h4>Truy hồi BM25: tìm ví dụ giống</h4><p>Cắt transcript thành từ và cặp từ, bỏ dấu tiếng Việt, tính BM25 với câu nói của các mẫu train có nhãn (1.545 mẫu khi nộp bài, 1.240 mẫu khi đo trên train). Lấy 3 ví dụ giống nhất mà mọi tool trong đáp án đều thuộc app đã cài của mẫu hiện tại. Ví dụ chỉ hiện chuỗi lệnh gọi đúng, không hiện kết quả tool. Khi đo trên train, kho loại 300 mẫu benchmark và 5 mẫu ví dụ cố định để điểm không bị thổi phồng.</p></li>
+    <li><h4>Dựng prompt</h4><p>System prompt gồm vai trò, ngữ cảnh (giờ hiện tại, thứ, bảng 22 ngày từ hôm qua tới +21 ngày có ghi "tuần này / tuần sau", hồ sơ, vị trí), 8 luật, 5 ví dụ cố định và 3 ví dụ truy hồi. Schema các tool của app đã cài (cộng <code>sys.ask_missing_info</code>) được truyền qua chat template. History được dựng lại đúng thứ tự, gồm lệnh gọi và kết quả đã có, rồi tới transcript câu cuối. Prompt viết bằng tiếng Anh, giá trị chữ tự do (nội dung tin nhắn, ghi chú) vẫn bằng tiếng Việt.</p></li>
+    <li><h4>LLM: quyết định gọi tool nào</h4><p>Qwen3.5-4B, tắt suy nghĩ, greedy, tối đa 384 token mỗi bước. Mỗi bước model hoặc sinh một hay nhiều <code>tool_call</code> (XML), hoặc trả lời bằng chữ để kết thúc. Greedy giúp kết quả tất định, đúng yêu cầu tái lập của BTC.</p></li>
+    <li><h4>Parser, bộ lọc tham số và chốt chặn</h4><p>Đọc XML thành <code>{name, arguments}</code>, giá trị theo kiểu trong schema (tham số kiểu chuỗi giữ nguyên chữ, <code>True/False</code> đổi thành boolean). Sau đó <b>bộ lọc tham số tùy chọn</b> bỏ các tham số mà đáp án hiếm khi truyền: với từng cặp (tool, tham số), nếu dưới 20% call của tool đó trong train có tham số này thì bỏ. Không đụng tới tham số bắt buộc, và không áp dụng cho tool có dưới 10 call trong train (như 34 tool mới). Nếu call giống hệt call đã chạy thì không chạy lại. <code>env.validate</code> kiểm tra schema miễn phí và không ghi log: call sai schema bị trả lỗi cho model tự sửa, nên không làm tăng số call thừa trong điểm F1.</p></li>
+    <li><h4>Thực thi trong ToolEnv</h4><p>Call hợp lệ chạy bằng <code>env.call</code> trên trạng thái của mẫu, được ghi log và làm đổi state trong bộ nhớ. Kết quả tool (cắt ở 6.000 ký tự) được thêm vào hội thoại để model dùng cho bước sau, ví dụ lấy ID từ kết quả tra cứu. Vòng lặp tối đa 8 bước.</p></li>
+    <li><h4>Đầu ra</h4><p>Mỗi mẫu một dòng <code>{id, tool_calls, state_hash}</code>: danh sách call đã ghi log và hash của state cuối. File kiểm tra bằng <code>python3 -m zaic_tools --validate</code> trước khi nộp.</p></li>
+  </ol>
+
+  <div class="card">
+    <b>Chưa có trong thuật toán hiện tại:</b>
+    <ul class="tight">
+      <li>Ví dụ cho 34 tool mới chỉ có ở public_test: kho ví dụ BM25 không có gì cho chúng (mục 4.5, 8).</li>
+      <li>Ví dụ hỏi lại tốt hơn (hiện kết quả tool trong ví dụ), mô hình hỏi lại chỉ 2,4% mẫu public.</li>
+      <li>SFT cho LLM, tái dùng KV cache hoặc vLLM, đóng gói Docker cho máy chấm A30.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="prompt">
+  <h2>2. Prompt gồm những gì</h2>
+  <p class="lead">Prompt là phần dễ thay đổi nhất, nhưng thử nghiệm cho thấy chỉ ví dụ truy hồi mới làm điểm nhảy (mục 4). Luật thêm vào hoặc đổi ngôn ngữ gần như không có tác dụng.</p>
+<pre>[intro]    Bạn là LifeMate, trợ lý giọng nói điều khiển app trên thiết bị (viết bằng tiếng Anh)
+CONTEXT    Now: 2026-12-05T19:20:00+07:00 (Saturday), timezone, bảng 23 dòng (hôm qua … +21 ngày, ghi tuần này/tuần sau),
+           user, nhà, cơ quan, thành phố, vị trí
+RULES      8 luật (bảng bên dưới)
+EXAMPLES   5 ví dụ cố định (tra ID, hỏi lại, câu điều kiện, bỏ ý, dùng lại ID từ history)
+SIMILAR    3 ví dụ BM25 lấy từ kho train
+(tools=)   schema các app đã cài + sys.ask_missing_info
+(history)  lượt user + assistant + tool_calls + kết quả
+user       transcript của câu cuối</pre>
+  <div class="cols">
+    <div class="card">
+      <b>8 luật trong prompt</b>
+      <ol class="tight">
+        <li>Chỉ dùng tool được cấp. Ngoài phạm vi, xã giao, hay user đổi ý: không gọi tool.</li>
+        <li>Không bịa ID. Dùng lại kết quả tra cứu đã có trong history.</li>
+        <li>Tìm danh bạ bằng đúng tên user nói.</li>
+        <li>Từ 2 kết quả trở lên mà chưa rõ chọn cái nào, hoặc thiếu tham số bắt buộc: gọi <code>sys.ask_missing_info</code>, vẫn làm các việc còn lại.</li>
+        <li>Câu điều kiện: kiểm tra trước, không thỏa thì dừng.</li>
+        <li>Giờ theo ISO 8601 có múi giờ, tiền là số nguyên VND.</li>
+        <li>Chỉ gọi tool thật sự cần, xong thì trả lời một câu ngắn.</li>
+        <li>Giá trị chữ tự do viết bằng tiếng Việt.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <b>Ví dụ BM25 thực tế</b> (câu cần xử lý: "Gọi cho Hương giúp tôi cái.")
+<pre>[R1] Today is 2026-11-26 (Thursday).
+User: "Gọi điện cho Hương dùm tôi cái nha."
+ → contacts.search {"query": "Hương"}
+ → sys.ask_missing_info {"tool_name": "phone.call",
+                         "params": ["contact_id"]}
+ → done.</pre>
+      <p class="small">Cả ba ví dụ thêm khoảng 450 token vào prompt. Ví dụ nhắc rõ ID, ngày và tên trong đó thuộc tình huống khác, model phải lấy ID thật từ kết quả tool.</p>
+    </div>
+  </div>
+<!-- prompt-real:start -->
+<h3>2.1 Prompt nguyên văn cho một mẫu thật (train_0070)</h3>
+<p class="lead">Câu cần xử lý: <b>"Đặt xe bốn chỗ từ công ty tới chỗ hẹn cà phê với gia đình chiều nay, đón trước giờ hẹn nửa tiếng, nhắc tôi mang laptop trước lúc xe đón mười lăm phút."</b>. Chuỗi dưới đây dựng bằng chính code của repo (<code>src/agent.py</code>, <code>src/prompts.py</code>, <code>src/dates.py</code>, <code>src/tools.py</code>) rồi đưa qua chat template của Qwen3.5-4B (<code>enable_thinking=false</code>), tức đúng chuỗi mà model nhận ở bước 1. Mẫu này có 54 tool đã cài; ở đây chỉ in 3 tool đầu, bản đầy đủ nằm trong phần gập bên dưới. Dựng lại bằng <code>scripts/render_prompt.py</code>.</p>
+<p class="small"><b>Lưu ý:</b> mọi điểm benchmark và public đo bằng pipeline Kaggle (<code>baseline/lifemate.py</code>). Nó dùng cùng system prompt, ví dụ truy hồi và bảng ngày, nhưng phần mô tả tool khác một chút: không có câu "Trả về: ..." ở cuối mô tả (62 trên 122 tool public có trường <code>returns</code>), và giữ nguyên các khóa còn lại của schema. Prompt dưới đây là bản của <code>src/</code>, bản sẽ chạy trong Docker.</p>
+<ol class="tight"><li><b>Khối <code>&lt;tools&gt;</code></b> do template Qwen sinh ra từ tham số <code>tools=</code>, kèm định dạng gọi tool <code>&lt;tool_call&gt;&lt;function=…&gt;</code>.</li><li><b>System prompt của hệ thống</b>: INTRO, CONTEXT (giờ, bảng ngày 23 dòng, hồ sơ), 8 luật, 5 ví dụ cố định, 3 ví dụ truy hồi BM25.</li><li><b>History</b>: lượt user, lời gọi tool của assistant, kết quả tool, câu trả lời.</li><li><b>Câu cuối</b> của user (transcript) cộng gợi ý ngày nếu có cụm ngày.</li><li><b>Lời mở đầu lượt assistant</b> với suy nghĩ rỗng (<code>&lt;think&gt;\n\n&lt;/think&gt;</code>).</li></ol>
+<details class="twin" open><summary>Prompt bước 1 (rút gọn khối tool)</summary><pre>&lt;|im_start|&gt;system
+# Tools
+
+You have access to the following functions:
+
+&lt;tools&gt;
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;calendar.list_events&quot;, &quot;description&quot;: &quot;Danh sách sự kiện, lọc được theo khoảng ngày. Trả về: events[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;date_from&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;YYYY-MM-DD, ví dụ 2026-11-29&quot;}, &quot;date_to&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;YYYY-MM-DD, ví dụ 2026-11-29&quot;}}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;calendar.create_event&quot;, &quot;description&quot;: &quot;Tạo sự kiện&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;title&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;start&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00&quot;}, &quot;end&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00; bỏ trống thì mặc định bằng start + 1 giờ&quot;}, &quot;location&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;attendees&quot;: {&quot;type&quot;: &quot;array&quot;, &quot;items&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;description&quot;: &quot;Danh sách ID&quot;}}, &quot;required&quot;: [&quot;title&quot;, &quot;start&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;calendar.update_event&quot;, &quot;description&quot;: &quot;Sửa sự kiện&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;event_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID sự kiện, lấy từ calendar.list_events&quot;}, &quot;title&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;start&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00&quot;}, &quot;end&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00&quot;}, &quot;location&quot;: {&quot;type&quot;: &quot;string&quot;}}, &quot;required&quot;: [&quot;event_id&quot;]}}}
+… (51 tool nữa, mỗi tool một dòng JSON cùng dạng)
+&lt;/tools&gt;
+
+If you choose to call a function ONLY reply in the following format with NO suffix:
+
+&lt;tool_call&gt;
+&lt;function=example_function_name&gt;
+&lt;parameter=example_parameter_1&gt;
+value_1
+&lt;/parameter&gt;
+&lt;parameter=example_parameter_2&gt;
+This is the value for the second parameter
+that can span
+multiple lines
+&lt;/parameter&gt;
+&lt;/function&gt;
+&lt;/tool_call&gt;
+
+&lt;IMPORTANT&gt;
+Reminder:
+- Function calls MUST follow the specified format: an inner &lt;function=...&gt;&lt;/function&gt; block must be nested within &lt;tool_call&gt;&lt;/tool_call&gt; XML tags
+- Required parameters MUST be specified
+- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after
+- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls
+&lt;/IMPORTANT&gt;
+
+You are LifeMate, a voice assistant that controls the apps on the user&#x27;s device. Carry out the user&#x27;s LAST request by calling tools. You are scored on the tool calls and the final app state, not on your reply. The user&#x27;s words are a Vietnamese speech-recognition transcript and may contain errors.
+
+CONTEXT:
+- Now: 2026-11-27T09:00:00+07:00 (Friday), timezone Asia/Ho_Chi_Minh
+- Dates: Thursday 2026-11-26 (yesterday, this week); Friday 2026-11-27 (today, this week); Saturday 2026-11-28 (tomorrow, this week); Sunday 2026-11-29 (day after tomorrow, this week); Monday 2026-11-30 (next week); Tuesday 2026-12-01 (next week); Wednesday 2026-12-02 (next week); Thursday 2026-12-03 (next week); Friday 2026-12-04 (next week); Saturday 2026-12-05 (next week); Sunday 2026-12-06 (next week); Monday 2026-12-07 (week after next); Tuesday 2026-12-08 (week after next); Wednesday 2026-12-09 (week after next); Thursday 2026-12-10 (week after next); Friday 2026-12-11 (week after next); Saturday 2026-12-12 (week after next); Sunday 2026-12-13 (week after next); Monday 2026-12-14; Tuesday 2026-12-15; Wednesday 2026-12-16; Thursday 2026-12-17; Friday 2026-12-18
+- Weeks run Monday to Sunday: &quot;thứ X tuần sau&quot; is weekday X of the next week in the table
+- User: Bác Tư; home: 25 Láng Hạ, Đống Đa, Hà Nội; work: Tòa nhà Kim Cương, Nam Từ Liêm, Hà Nội; city: Hà Nội; location: 21.0285,105.8542
+
+RULES:
+1. Only use the tools provided. If the request needs an app that is not in the tool list, or is small talk/praise/thanks/greetings, or the user changes their mind or cancels (&quot;thôi khỏi&quot;, &quot;đừng&quot;, &quot;cứ để đó&quot;): call NO tool, just reply briefly.
+2. Never invent IDs. Every ID (device_id, contact_id, bill_id, event_id, ...) must come from the result of a tool you called or from a tool result in the conversation history. If the history already holds the lookup result you need, reuse it; do not call it again.
+3. Contact search: the query is exactly the name the user said (e.g. &quot;Sếp Dũng&quot;, &quot;Minh&quot;).
+4. If a lookup returns 2 or more matches and the user did not make clear which one: do not guess; call sys.ask_missing_info with tool_name = the tool you were going to call and params = the name of the ID parameter to choose. If required information is missing and cannot be inferred (e.g. &quot;chuyển chút tiền&quot; with no amount): call sys.ask_missing_info with params = the names of the missing parameters. Still carry out the other tasks in the request as usual.
+5. Conditional requests (&quot;nếu mai mưa thì ...&quot;, i.e. &quot;if it rains tomorrow then ...&quot;): call the checking tool first and read its result; if the condition is not met, stop and call no more tools.
+6. Times are ISO 8601 with timezone, e.g. 2026-11-08T05:00:00+07:00; dates are YYYY-MM-DD. Money is an integer number of VND (100 nghìn = 100000, 1 triệu rưỡi = 1500000).
+7. Only call the tools you really need; no unnecessary lookups. When finished, reply with one short sentence and call no more tools.
+8. The user speaks Vietnamese: write free-text argument values (message content, note text, titles, search queries) in Vietnamese.
+
+EXAMPLES (to show the method; the current user&#x27;s data will be different):
+[1] User: &quot;Trả giùm em tiền điện tháng chín đi, trừ thẳng vô ví điện tử nha.&quot;
+ → bill_payment.list_bills {}  ⇒ bill_01 water, bill_02 TV, bill_03 electricity EVN 812000 unpaid
+ → bill_payment.pay {&quot;bill_id&quot;: &quot;bill_03&quot;, &quot;source&quot;: &quot;ewallet&quot;}
+ → done.
+[2] Today is 2026-11-07. User: &quot;Đặt báo thức năm giờ sáng mai giúp em, rồi gửi Tuấn chút tiền qua ví nha.&quot;
+ → contacts.search {&quot;query&quot;: &quot;Tuấn&quot;}  ⇒ 1 match: c_04 Tuấn (older brother)
+ → alarm.create {&quot;time&quot;: &quot;2026-11-08T05:00:00+07:00&quot;}
+ → sys.ask_missing_info {&quot;tool_name&quot;: &quot;ewallet.transfer&quot;, &quot;params&quot;: [&quot;amount&quot;]}   (no amount was given, do not guess)
+ → done.
+[3] Today is 2026-11-27. User: &quot;Nếu mai mưa thì huỷ lịch đá bóng sáng mai với gọi cho bạn Minh nhé, còn không mưa thì thôi ạ.&quot;
+ → weather.get_forecast {&quot;date&quot;: &quot;2026-11-28&quot;}  ⇒ rain: true   (if rain: false, stop right here and call nothing else)
+ → calendar.list_events {}  ⇒ evt_01 &quot;đá bóng&quot; 2026-11-28 09:00, evt_02 &quot;đi chơi công viên&quot;
+ → calendar.cancel_event {&quot;event_id&quot;: &quot;evt_01&quot;}
+ → contacts.search {&quot;query&quot;: &quot;Minh&quot;}  ⇒ 2 matches: c_05 Minh (colleague), c_08 Minh (customer)
+ → sys.ask_missing_info {&quot;tool_name&quot;: &quot;phone.call&quot;, &quot;params&quot;: [&quot;contact_id&quot;]}   (unclear which Minh, do not guess)
+ → done.
+[4] User: &quot;Tắt đèn phòng làm việc đi à thôi khỏi, không cần.&quot;
+ → no tool call (the user changed their mind).
+[5] History: the assistant already called smart_home.get_status; the result has the living-room light id light_living, currently on.
+    User: &quot;Thảo nào. Em tắt cái đèn ấy đi, rồi bỏ luôn hẹn giờ bật nó buổi sáng giúp chị nhé.&quot;
+ → smart_home.light_set {&quot;device_id&quot;: &quot;light_living&quot;, &quot;power&quot;: &quot;off&quot;}   (ID taken from the history, get_status is not called again)
+ → home_automation.list_rules {}  ⇒ ... rule_39: light_living turns on at 06:15 &quot;Bật đèn phòng khách buổi sáng&quot; ...
+ → home_automation.delete_rule {&quot;rule_id&quot;: &quot;rule_39&quot;}
+ → done.
+
+SIMILAR SOLVED REQUESTS (real examples with the correct calls; their IDs, dates and names belong to other situations: take real IDs from tool results and resolve dates from the table above):
+[R1] Today is 2026-11-17 (Tuesday). User: &quot;Đặt xe bốn chỗ từ công ty đến chỗ hẹn cà phê với gia đình chiều nay, đón sớm bốn mươi lăm phút, nhắc tôi mang laptop trước giờ xe đón mười lăm phút.&quot;
+ → calendar.list_events {}
+ → ride_hailing.book {&quot;pickup&quot;: &quot;Công viên phần mềm, Hải Châu, Đà Nẵng&quot;, &quot;dropoff&quot;: &quot;Cà phê Long, 123 Lê Lợi, Hải Châu, Đà Nẵng&quot;, &quot;vehicle&quot;: &quot;car4&quot;, &quot;schedule_time&quot;: &quot;2026-11-17T13:45:00+07:00&quot;}
+ → reminders.create {&quot;content&quot;: &quot;mang laptop&quot;, &quot;time&quot;: &quot;2026-11-17T13:30:00+07:00&quot;}
+ → done.
+[R2] Today is 2026-11-16 (Monday). Earlier user turn: &quot;Mở bài Hoa nở không màu đi.&quot;. The history already holds results of: alarm.create, tv.guide, tv.tune, contacts.search, music.list_tracks, music.play. User: &quot;Chiều nay đặt ô tô bốn chỗ đón tôi ở công ty tới chỗ hẹn cà phê với gia đình, trước giờ hẹn 45 phút, nhắc tôi mang laptop 15 phút trước lúc xe đón.&quot;
+ → calendar.list_events {}
+ → ride_hailing.book {&quot;pickup&quot;: &quot;Tòa nhà Kim Cương, Nam Từ Liêm, Hà Nội&quot;, &quot;dropoff&quot;: &quot;Cà phê Phố Cổ, 11 Hàng Gai, Hoàn Kiếm, Hà Nội&quot;, &quot;vehicle&quot;: &quot;car4&quot;, &quot;schedule_time&quot;: &quot;2026-11-16T13:15:00+07:00&quot;}
+ → reminders.create {&quot;content&quot;: &quot;mang laptop&quot;, &quot;time&quot;: &quot;2026-11-16T13:00:00+07:00&quot;}
+ → done.
+[R3] Today is 2026-11-23 (Monday). Earlier user turn: &quot;Xăng RON95 hôm nay lên hay xuống rồi?&quot;. The history already holds results of: smart_home.get_status, smart_home.light_set, music.list_tracks, music.play, fuel_price.get_price. User: &quot;Đặt ô tô 4 chỗ từ công ty tới chỗ hẹn cà phê với gia đình chiều nay, đón trước giờ hẹn 45 phút, nhắc chị mang laptop trước lúc xe đón 15 phút.&quot;
+ → calendar.list_events {}
+ → ride_hailing.book {&quot;pickup&quot;: &quot;Công viên phần mềm, Hải Châu, Đà Nẵng&quot;, &quot;dropoff&quot;: &quot;Cà phê Bạch Đằng, 41 Bạch Đằng, Hải Châu, Đà Nẵng&quot;, &quot;vehicle&quot;: &quot;car4&quot;, &quot;schedule_time&quot;: &quot;2026-11-23T14:15:00+07:00&quot;}
+ → reminders.create {&quot;content&quot;: &quot;mang laptop&quot;, &quot;time&quot;: &quot;2026-11-23T14:00:00+07:00&quot;}
+ → done.&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+Tài khoản ngân hàng của tôi giờ còn được bao nhiêu nhỉ?&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;tool_call&gt;
+&lt;function=banking.get_balance&gt;
+&lt;/function&gt;
+&lt;/tool_call&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+&lt;tool_response&gt;
+{&quot;ok&quot;:true,&quot;accounts&quot;:[{&quot;id&quot;:&quot;acc_01&quot;,&quot;name&quot;:&quot;Tài khoản thanh toán&quot;,&quot;balance&quot;:8900000},{&quot;id&quot;:&quot;acc_02&quot;,&quot;name&quot;:&quot;Tài khoản tiết kiệm&quot;,&quot;balance&quot;:50000000}]}
+&lt;/tool_response&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+Tài khoản thanh toán còn 8.9 triệu.&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+Chào buổi sáng nhé, dạo này vẫn khoẻ chứ?&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+Chào bạn, hôm nay bạn cần gì?&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+Giá vàng SJC hôm nay thế nào rồi?&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;tool_call&gt;
+&lt;function=gold_price.get_price&gt;
+&lt;parameter=type&gt;
+sjc
+&lt;/parameter&gt;
+&lt;/function&gt;
+&lt;/tool_call&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+&lt;tool_response&gt;
+{&quot;ok&quot;:true,&quot;prices&quot;:[{&quot;type&quot;:&quot;sjc&quot;,&quot;buy&quot;:126700000,&quot;sell&quot;:128700000,&quot;unit&quot;:&quot;VND/lượng&quot;}]}
+&lt;/tool_response&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+Vàng SJC hôm nay mua vào 126.7 triệu, bán ra 128.7 triệu một lượng.&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+Đặt xe bốn chỗ từ công ty tới chỗ hẹn cà phê với gia đình chiều nay, đón trước giờ hẹn nửa tiếng, nhắc tôi mang laptop trước lúc xe đón mười lăm phút.&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;think&gt;
+
+&lt;/think&gt;
+
+</pre></details>
+<details class="twin"><summary>Prompt bước 1, đầy đủ 54 tool (28,918 ký tự)</summary><pre>&lt;|im_start|&gt;system
+# Tools
+
+You have access to the following functions:
+
+&lt;tools&gt;
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;calendar.list_events&quot;, &quot;description&quot;: &quot;Danh sách sự kiện, lọc được theo khoảng ngày. Trả về: events[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;date_from&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;YYYY-MM-DD, ví dụ 2026-11-29&quot;}, &quot;date_to&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;YYYY-MM-DD, ví dụ 2026-11-29&quot;}}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;calendar.create_event&quot;, &quot;description&quot;: &quot;Tạo sự kiện&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;title&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;start&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00&quot;}, &quot;end&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00; bỏ trống thì mặc định bằng start + 1 giờ&quot;}, &quot;location&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;attendees&quot;: {&quot;type&quot;: &quot;array&quot;, &quot;items&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;description&quot;: &quot;Danh sách ID&quot;}}, &quot;required&quot;: [&quot;title&quot;, &quot;start&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;calendar.update_event&quot;, &quot;description&quot;: &quot;Sửa sự kiện&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;event_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID sự kiện, lấy từ calendar.list_events&quot;}, &quot;title&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;start&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00&quot;}, &quot;end&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00&quot;}, &quot;location&quot;: {&quot;type&quot;: &quot;string&quot;}}, &quot;required&quot;: [&quot;event_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;calendar.cancel_event&quot;, &quot;description&quot;: &quot;Huỷ sự kiện&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;event_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID sự kiện, lấy từ calendar.list_events&quot;}}, &quot;required&quot;: [&quot;event_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;ride_hailing.get_quotes&quot;, &quot;description&quot;: &quot;Báo giá và thời gian đón. Trả về: quotes[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;pickup&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;dropoff&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;vehicle&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;bike&quot;, &quot;car4&quot;, &quot;car7&quot;]}}, &quot;required&quot;: [&quot;pickup&quot;, &quot;dropoff&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;ride_hailing.book&quot;, &quot;description&quot;: &quot;Đặt chuyến&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;pickup&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;Điểm đón: địa chỉ hoặc tên địa điểm; &#x27;nhà&#x27;/&#x27;công ty&#x27; → home_address/work_address của profile&quot;}, &quot;dropoff&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;Điểm đến: địa chỉ hoặc tên địa điểm (lấy từ lịch/kết quả tìm kiếm khi người dùng chỉ việc đó)&quot;}, &quot;vehicle&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;bike&quot;, &quot;car4&quot;, &quot;car7&quot;]}, &quot;schedule_time&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;Giờ đón khi đặt trước, ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00; bỏ trống khi đặt ngay (giờ bằng hoặc trước current_time cũng coi là đặt ngay)&quot;}, &quot;payment&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;cash&quot;, &quot;ewallet&quot;]}}, &quot;required&quot;: [&quot;pickup&quot;, &quot;dropoff&quot;, &quot;vehicle&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;ride_hailing.cancel&quot;, &quot;description&quot;: &quot;Huỷ chuyến&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;ride_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID chuyến xe, lấy từ ride_hailing.get_ride&quot;}}, &quot;required&quot;: [&quot;ride_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;ride_hailing.get_ride&quot;, &quot;description&quot;: &quot;Trạng thái chuyến hiện tại. Trả về: ride&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;ride_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID chuyến xe, lấy từ ride_hailing.get_ride&quot;}}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;reminders.list&quot;, &quot;description&quot;: &quot;Danh sách nhắc việc. Trả về: reminders[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;date&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;YYYY-MM-DD, ví dụ 2026-11-29&quot;}}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;reminders.create&quot;, &quot;description&quot;: &quot;Tạo nhắc việc&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;content&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;time&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00&quot;}, &quot;repeat&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;once&quot;, &quot;daily&quot;, &quot;weekly&quot;]}}, &quot;required&quot;: [&quot;content&quot;, &quot;time&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;reminders.complete&quot;, &quot;description&quot;: &quot;Đánh dấu xong&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;reminder_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID nhắc việc, lấy từ reminders.list&quot;}}, &quot;required&quot;: [&quot;reminder_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;reminders.delete&quot;, &quot;description&quot;: &quot;Xoá nhắc việc&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;reminder_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID nhắc việc, lấy từ reminders.list&quot;}}, &quot;required&quot;: [&quot;reminder_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;medication.list&quot;, &quot;description&quot;: &quot;Lịch thuốc. Trả về: schedules[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;medication.add&quot;, &quot;description&quot;: &quot;Thêm nhắc thuốc&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;name&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;times&quot;: {&quot;type&quot;: &quot;array&quot;, &quot;items&quot;: {&quot;type&quot;: &quot;string&quot;}}, &quot;days&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;daily&quot;, &quot;weekdays&quot;]}}, &quot;required&quot;: [&quot;name&quot;, &quot;times&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;medication.log_taken&quot;, &quot;description&quot;: &quot;Ghi đã uống&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;schedule_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID lịch thuốc, lấy từ medication.list&quot;}, &quot;time&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00&quot;}}, &quot;required&quot;: [&quot;schedule_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;medication.remove&quot;, &quot;description&quot;: &quot;Xoá lịch thuốc&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;schedule_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID lịch thuốc, lấy từ medication.list&quot;}}, &quot;required&quot;: [&quot;schedule_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;tv.guide&quot;, &quot;description&quot;: &quot;Danh sách kênh đang có và lịch phát sóng (gọi trước khi chuyển kênh). Trả về: programs[], channels[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;channel&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;date&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;YYYY-MM-DD, ví dụ 2026-11-29&quot;}}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;tv.tune&quot;, &quot;description&quot;: &quot;Chuyển kênh (tự bật TV nếu đang tắt); kênh phải có trong channels của tv.guide&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;channel&quot;: {&quot;type&quot;: &quot;string&quot;}}, &quot;required&quot;: [&quot;channel&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;tv.control&quot;, &quot;description&quot;: &quot;Bật/tắt/âm lượng TV&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;action&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;on&quot;, &quot;off&quot;, &quot;volume&quot;, &quot;mute&quot;]}, &quot;volume&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm hay phẩy, ví dụ 2&quot;}}, &quot;required&quot;: [&quot;action&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;tv.record&quot;, &quot;description&quot;: &quot;Đặt ghi hình chương trình&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;program_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID chương trình, lấy từ tv.guide&quot;}}, &quot;required&quot;: [&quot;program_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;chat_ott.list_chats&quot;, &quot;description&quot;: &quot;Danh sách cuộc trò chuyện/nhóm. Trả về: chats[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;chat_ott.read_chat&quot;, &quot;description&quot;: &quot;Đọc tin gần đây trong cuộc trò chuyện. Trả về: messages[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;chat_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID cuộc trò chuyện, lấy từ chat_ott.list_chats&quot;}, &quot;limit&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm hay phẩy, ví dụ 2&quot;}}, &quot;required&quot;: [&quot;chat_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;chat_ott.send_message&quot;, &quot;description&quot;: &quot;Gửi tin vào cuộc trò chuyện&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;chat_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID cuộc trò chuyện, lấy từ chat_ott.list_chats&quot;}, &quot;content&quot;: {&quot;type&quot;: &quot;string&quot;}}, &quot;required&quot;: [&quot;chat_id&quot;, &quot;content&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;chat_ott.send_location&quot;, &quot;description&quot;: &quot;Gửi vị trí hiện tại&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;chat_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID cuộc trò chuyện, lấy từ chat_ott.list_chats&quot;}}, &quot;required&quot;: [&quot;chat_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;chat_ott.call&quot;, &quot;description&quot;: &quot;Gọi thoại/video qua OTT&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;chat_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID cuộc trò chuyện, lấy từ chat_ott.list_chats&quot;}, &quot;video&quot;: {&quot;type&quot;: &quot;boolean&quot;}}, &quot;required&quot;: [&quot;chat_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;ewallet.get_balance&quot;, &quot;description&quot;: &quot;Số dư ví. Trả về: balance&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;ewallet.transfer&quot;, &quot;description&quot;: &quot;Chuyển tiền ví tới liên hệ hoặc số điện thoại. Bắt buộc một trong: contact_id hoặc phone; bắt buộc: amount&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;contact_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID liên hệ, lấy từ contacts.search&quot;}, &quot;phone&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;Số điện thoại, giữ nguyên chuỗi, ví dụ 09123456785&quot;}, &quot;amount&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm, phẩy hay đơn vị, ví dụ 1200000&quot;, &quot;exclusiveMinimum&quot;: 0}, &quot;note&quot;: {&quot;type&quot;: &quot;string&quot;}}, &quot;required&quot;: [&quot;amount&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;ewallet.topup_mobile&quot;, &quot;description&quot;: &quot;Nạp tiền điện thoại&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;phone&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;Giữ nguyên chuỗi, ví dụ 09123456785&quot;}, &quot;amount&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm, phẩy hay đơn vị, ví dụ 1200000&quot;, &quot;exclusiveMinimum&quot;: 0}}, &quot;required&quot;: [&quot;phone&quot;, &quot;amount&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;ewallet.pay_qr&quot;, &quot;description&quot;: &quot;Thanh toán QR của một quán/merchant bằng ví; merchant_id lấy từ food_delivery.list_restaurants (trường merchant_id của quán)&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;merchant_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID merchant của quán (trường merchant_id trong kết quả food_delivery.list_restaurants), không phải id quán&quot;}, &quot;amount&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm, phẩy hay đơn vị, ví dụ 1200000&quot;, &quot;exclusiveMinimum&quot;: 0}}, &quot;required&quot;: [&quot;merchant_id&quot;, &quot;amount&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;banking.get_balance&quot;, &quot;description&quot;: &quot;Số dư các tài khoản. Trả về: accounts[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;banking.list_transactions&quot;, &quot;description&quot;: &quot;Giao dịch gần đây. Trả về: transactions[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;account_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID tài khoản, lấy từ banking.get_balance&quot;}, &quot;limit&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm hay phẩy, ví dụ 2&quot;}}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;banking.list_beneficiaries&quot;, &quot;description&quot;: &quot;Người thụ hưởng đã lưu. Trả về: beneficiaries[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;banking.transfer&quot;, &quot;description&quot;: &quot;Chuyển tiền cho người thụ hưởng&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;from_account_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID tài khoản, lấy từ banking.get_balance&quot;}, &quot;beneficiary_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID người thụ hưởng, lấy từ banking.list_beneficiaries&quot;}, &quot;amount&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm, phẩy hay đơn vị, ví dụ 1200000&quot;, &quot;exclusiveMinimum&quot;: 0}, &quot;note&quot;: {&quot;type&quot;: &quot;string&quot;}}, &quot;required&quot;: [&quot;from_account_id&quot;, &quot;beneficiary_id&quot;, &quot;amount&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;banking.open_savings&quot;, &quot;description&quot;: &quot;Gửi tiết kiệm&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;from_account_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID tài khoản, lấy từ banking.get_balance&quot;}, &quot;amount&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm, phẩy hay đơn vị, ví dụ 1200000&quot;, &quot;exclusiveMinimum&quot;: 0}, &quot;term_months&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm hay phẩy, ví dụ 2&quot;, &quot;exclusiveMinimum&quot;: 0}}, &quot;required&quot;: [&quot;from_account_id&quot;, &quot;amount&quot;, &quot;term_months&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;smart_home.get_status&quot;, &quot;description&quot;: &quot;Lấy thiết bị và trạng thái; lọc theo phòng/tầng/loại; không lọc thì trả về cả danh sách ngữ cảnh (scenes) đã lưu. Trả về: devices[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;room&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;floor&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm hay phẩy, ví dụ 2&quot;}, &quot;type&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;light&quot;, &quot;fan&quot;, &quot;climate&quot;, &quot;curtain&quot;, &quot;plug&quot;, &quot;tv&quot;]}}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;smart_home.light_set&quot;, &quot;description&quot;: &quot;Bật/tắt/chỉnh sáng đèn&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;device_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID thiết bị, lấy từ smart_home.get_status&quot;}, &quot;power&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;on&quot;, &quot;off&quot;]}, &quot;brightness&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm hay phẩy, ví dụ 2&quot;}, &quot;color&quot;: {&quot;type&quot;: &quot;string&quot;}}, &quot;required&quot;: [&quot;device_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;smart_home.fan_set&quot;, &quot;description&quot;: &quot;Bật/tắt/chỉnh tốc độ quạt&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;device_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID thiết bị, lấy từ smart_home.get_status&quot;}, &quot;power&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;on&quot;, &quot;off&quot;]}, &quot;speed&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm hay phẩy, ví dụ 2&quot;}}, &quot;required&quot;: [&quot;device_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;smart_home.climate_set&quot;, &quot;description&quot;: &quot;Đặt chế độ/nhiệt độ điều hoà&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;device_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID thiết bị, lấy từ smart_home.get_status&quot;}, &quot;mode&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;cool&quot;, &quot;heat&quot;, &quot;dry&quot;, &quot;fan&quot;, &quot;off&quot;]}, &quot;temperature&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm hay phẩy, ví dụ 2&quot;}}, &quot;required&quot;: [&quot;device_id&quot;, &quot;mode&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;smart_home.switch_set&quot;, &quot;description&quot;: &quot;Bật/tắt ổ cắm, rèm, TV thông minh&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;device_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID thiết bị, lấy từ smart_home.get_status&quot;}, &quot;power&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;on&quot;, &quot;off&quot;]}}, &quot;required&quot;: [&quot;device_id&quot;, &quot;power&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;smart_home.scene_run&quot;, &quot;description&quot;: &quot;Chạy ngữ cảnh đã đặt sẵn (đi ngủ, ra khỏi nhà...)&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;scene_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID ngữ cảnh, lấy từ smart_home.get_status (không lọc)&quot;}}, &quot;required&quot;: [&quot;scene_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;weather.get_current&quot;, &quot;description&quot;: &quot;Thời tiết hiện tại. Trả về: current&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;location&quot;: {&quot;type&quot;: &quot;string&quot;}}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;weather.get_forecast&quot;, &quot;description&quot;: &quot;Dự báo theo ngày. Trả về: forecast&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;location&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;Tên thành phố; bỏ trống = thành phố của người dùng (địa điểm trong thành phố cũng trả dữ liệu thành phố)&quot;}, &quot;date&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;YYYY-MM-DD, ví dụ 2026-11-29&quot;}}, &quot;required&quot;: [&quot;date&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;sms.send&quot;, &quot;description&quot;: &quot;Gửi SMS cho liên hệ hoặc số điện thoại. Bắt buộc một trong: contact_id hoặc phone_number; bắt buộc: content&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;contact_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID liên hệ, lấy từ contacts.search&quot;}, &quot;phone_number&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;Số điện thoại, giữ nguyên chuỗi, ví dụ 09123456785&quot;}, &quot;content&quot;: {&quot;type&quot;: &quot;string&quot;}}, &quot;required&quot;: [&quot;content&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;sms.read_recent&quot;, &quot;description&quot;: &quot;Tin nhắn gần đây. Trả về: messages[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;contact_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID liên hệ, lấy từ contacts.search&quot;}, &quot;limit&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm hay phẩy, ví dụ 2&quot;}}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;gold_price.get_price&quot;, &quot;description&quot;: &quot;Giá mua/bán theo loại. Trả về: prices[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;type&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;sjc&quot;, &quot;ring&quot;, &quot;world&quot;]}}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;alarm.list&quot;, &quot;description&quot;: &quot;Danh sách báo thức. Trả về: alarms[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;alarm.create&quot;, &quot;description&quot;: &quot;Tạo báo thức&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;time&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00&quot;}, &quot;label&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;repeat&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;once&quot;, &quot;daily&quot;, &quot;weekdays&quot;, &quot;weekends&quot;]}}, &quot;required&quot;: [&quot;time&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;alarm.update&quot;, &quot;description&quot;: &quot;Sửa giờ/nhãn báo thức&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;alarm_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID báo thức, lấy từ alarm.list&quot;}, &quot;time&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ISO-8601 đầy đủ giây và offset múi giờ, ví dụ 2026-11-11T05:30:00+07:00&quot;}, &quot;label&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;enabled&quot;: {&quot;type&quot;: &quot;boolean&quot;}}, &quot;required&quot;: [&quot;alarm_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;alarm.delete&quot;, &quot;description&quot;: &quot;Xoá báo thức&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;alarm_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID báo thức, lấy từ alarm.list&quot;}}, &quot;required&quot;: [&quot;alarm_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;music.list_tracks&quot;, &quot;description&quot;: &quot;Thư viện bài hát và playlist. Trả về: tracks[], playlists[]&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;music.play&quot;, &quot;description&quot;: &quot;Phát một bài hoặc một playlist. Bắt buộc một trong: track_id hoặc playlist_id&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;track_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID bài hát, lấy từ music.list_tracks&quot;}, &quot;playlist_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID playlist, lấy từ music.list_tracks&quot;}, &quot;device&quot;: {&quot;type&quot;: &quot;string&quot;}}, &quot;required&quot;: []}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;music.control&quot;, &quot;description&quot;: &quot;Tạm dừng/tiếp tục/chuyển bài/âm lượng&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;action&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;pause&quot;, &quot;resume&quot;, &quot;next&quot;, &quot;previous&quot;, &quot;volume&quot;]}, &quot;volume&quot;: {&quot;type&quot;: &quot;integer&quot;, &quot;description&quot;: &quot;Số nguyên, không dấu chấm hay phẩy, ví dụ 2&quot;}}, &quot;required&quot;: [&quot;action&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;music.add_to_playlist&quot;, &quot;description&quot;: &quot;Thêm bài vào playlist&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;track_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID bài hát, lấy từ music.list_tracks&quot;}, &quot;playlist_id&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;ID playlist, lấy từ music.list_tracks&quot;}}, &quot;required&quot;: [&quot;track_id&quot;, &quot;playlist_id&quot;]}}}
+{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: {&quot;name&quot;: &quot;sys.ask_missing_info&quot;, &quot;description&quot;: &quot;Báo các tham số bắt buộc còn thiếu của một tool&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;tool_name&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;Tên tool bị thiếu tham số, dạng app_name.tool_name, ví dụ sms.send&quot;}, &quot;params&quot;: {&quot;type&quot;: &quot;array&quot;, &quot;items&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;description&quot;: &quot;Tên các tham số bắt buộc còn thiếu, đúng tên trong schema, ví dụ [\&quot;contact_id\&quot;]&quot;}}, &quot;required&quot;: [&quot;tool_name&quot;, &quot;params&quot;]}}}
+&lt;/tools&gt;
+
+If you choose to call a function ONLY reply in the following format with NO suffix:
+
+&lt;tool_call&gt;
+&lt;function=example_function_name&gt;
+&lt;parameter=example_parameter_1&gt;
+value_1
+&lt;/parameter&gt;
+&lt;parameter=example_parameter_2&gt;
+This is the value for the second parameter
+that can span
+multiple lines
+&lt;/parameter&gt;
+&lt;/function&gt;
+&lt;/tool_call&gt;
+
+&lt;IMPORTANT&gt;
+Reminder:
+- Function calls MUST follow the specified format: an inner &lt;function=...&gt;&lt;/function&gt; block must be nested within &lt;tool_call&gt;&lt;/tool_call&gt; XML tags
+- Required parameters MUST be specified
+- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after
+- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls
+&lt;/IMPORTANT&gt;
+
+You are LifeMate, a voice assistant that controls the apps on the user&#x27;s device. Carry out the user&#x27;s LAST request by calling tools. You are scored on the tool calls and the final app state, not on your reply. The user&#x27;s words are a Vietnamese speech-recognition transcript and may contain errors.
+
+CONTEXT:
+- Now: 2026-11-27T09:00:00+07:00 (Friday), timezone Asia/Ho_Chi_Minh
+- Dates: Thursday 2026-11-26 (yesterday, this week); Friday 2026-11-27 (today, this week); Saturday 2026-11-28 (tomorrow, this week); Sunday 2026-11-29 (day after tomorrow, this week); Monday 2026-11-30 (next week); Tuesday 2026-12-01 (next week); Wednesday 2026-12-02 (next week); Thursday 2026-12-03 (next week); Friday 2026-12-04 (next week); Saturday 2026-12-05 (next week); Sunday 2026-12-06 (next week); Monday 2026-12-07 (week after next); Tuesday 2026-12-08 (week after next); Wednesday 2026-12-09 (week after next); Thursday 2026-12-10 (week after next); Friday 2026-12-11 (week after next); Saturday 2026-12-12 (week after next); Sunday 2026-12-13 (week after next); Monday 2026-12-14; Tuesday 2026-12-15; Wednesday 2026-12-16; Thursday 2026-12-17; Friday 2026-12-18
+- Weeks run Monday to Sunday: &quot;thứ X tuần sau&quot; is weekday X of the next week in the table
+- User: Bác Tư; home: 25 Láng Hạ, Đống Đa, Hà Nội; work: Tòa nhà Kim Cương, Nam Từ Liêm, Hà Nội; city: Hà Nội; location: 21.0285,105.8542
+
+RULES:
+1. Only use the tools provided. If the request needs an app that is not in the tool list, or is small talk/praise/thanks/greetings, or the user changes their mind or cancels (&quot;thôi khỏi&quot;, &quot;đừng&quot;, &quot;cứ để đó&quot;): call NO tool, just reply briefly.
+2. Never invent IDs. Every ID (device_id, contact_id, bill_id, event_id, ...) must come from the result of a tool you called or from a tool result in the conversation history. If the history already holds the lookup result you need, reuse it; do not call it again.
+3. Contact search: the query is exactly the name the user said (e.g. &quot;Sếp Dũng&quot;, &quot;Minh&quot;).
+4. If a lookup returns 2 or more matches and the user did not make clear which one: do not guess; call sys.ask_missing_info with tool_name = the tool you were going to call and params = the name of the ID parameter to choose. If required information is missing and cannot be inferred (e.g. &quot;chuyển chút tiền&quot; with no amount): call sys.ask_missing_info with params = the names of the missing parameters. Still carry out the other tasks in the request as usual.
+5. Conditional requests (&quot;nếu mai mưa thì ...&quot;, i.e. &quot;if it rains tomorrow then ...&quot;): call the checking tool first and read its result; if the condition is not met, stop and call no more tools.
+6. Times are ISO 8601 with timezone, e.g. 2026-11-08T05:00:00+07:00; dates are YYYY-MM-DD. Money is an integer number of VND (100 nghìn = 100000, 1 triệu rưỡi = 1500000).
+7. Only call the tools you really need; no unnecessary lookups. When finished, reply with one short sentence and call no more tools.
+8. The user speaks Vietnamese: write free-text argument values (message content, note text, titles, search queries) in Vietnamese.
+
+EXAMPLES (to show the method; the current user&#x27;s data will be different):
+[1] User: &quot;Trả giùm em tiền điện tháng chín đi, trừ thẳng vô ví điện tử nha.&quot;
+ → bill_payment.list_bills {}  ⇒ bill_01 water, bill_02 TV, bill_03 electricity EVN 812000 unpaid
+ → bill_payment.pay {&quot;bill_id&quot;: &quot;bill_03&quot;, &quot;source&quot;: &quot;ewallet&quot;}
+ → done.
+[2] Today is 2026-11-07. User: &quot;Đặt báo thức năm giờ sáng mai giúp em, rồi gửi Tuấn chút tiền qua ví nha.&quot;
+ → contacts.search {&quot;query&quot;: &quot;Tuấn&quot;}  ⇒ 1 match: c_04 Tuấn (older brother)
+ → alarm.create {&quot;time&quot;: &quot;2026-11-08T05:00:00+07:00&quot;}
+ → sys.ask_missing_info {&quot;tool_name&quot;: &quot;ewallet.transfer&quot;, &quot;params&quot;: [&quot;amount&quot;]}   (no amount was given, do not guess)
+ → done.
+[3] Today is 2026-11-27. User: &quot;Nếu mai mưa thì huỷ lịch đá bóng sáng mai với gọi cho bạn Minh nhé, còn không mưa thì thôi ạ.&quot;
+ → weather.get_forecast {&quot;date&quot;: &quot;2026-11-28&quot;}  ⇒ rain: true   (if rain: false, stop right here and call nothing else)
+ → calendar.list_events {}  ⇒ evt_01 &quot;đá bóng&quot; 2026-11-28 09:00, evt_02 &quot;đi chơi công viên&quot;
+ → calendar.cancel_event {&quot;event_id&quot;: &quot;evt_01&quot;}
+ → contacts.search {&quot;query&quot;: &quot;Minh&quot;}  ⇒ 2 matches: c_05 Minh (colleague), c_08 Minh (customer)
+ → sys.ask_missing_info {&quot;tool_name&quot;: &quot;phone.call&quot;, &quot;params&quot;: [&quot;contact_id&quot;]}   (unclear which Minh, do not guess)
+ → done.
+[4] User: &quot;Tắt đèn phòng làm việc đi à thôi khỏi, không cần.&quot;
+ → no tool call (the user changed their mind).
+[5] History: the assistant already called smart_home.get_status; the result has the living-room light id light_living, currently on.
+    User: &quot;Thảo nào. Em tắt cái đèn ấy đi, rồi bỏ luôn hẹn giờ bật nó buổi sáng giúp chị nhé.&quot;
+ → smart_home.light_set {&quot;device_id&quot;: &quot;light_living&quot;, &quot;power&quot;: &quot;off&quot;}   (ID taken from the history, get_status is not called again)
+ → home_automation.list_rules {}  ⇒ ... rule_39: light_living turns on at 06:15 &quot;Bật đèn phòng khách buổi sáng&quot; ...
+ → home_automation.delete_rule {&quot;rule_id&quot;: &quot;rule_39&quot;}
+ → done.
+
+SIMILAR SOLVED REQUESTS (real examples with the correct calls; their IDs, dates and names belong to other situations: take real IDs from tool results and resolve dates from the table above):
+[R1] Today is 2026-11-17 (Tuesday). User: &quot;Đặt xe bốn chỗ từ công ty đến chỗ hẹn cà phê với gia đình chiều nay, đón sớm bốn mươi lăm phút, nhắc tôi mang laptop trước giờ xe đón mười lăm phút.&quot;
+ → calendar.list_events {}
+ → ride_hailing.book {&quot;pickup&quot;: &quot;Công viên phần mềm, Hải Châu, Đà Nẵng&quot;, &quot;dropoff&quot;: &quot;Cà phê Long, 123 Lê Lợi, Hải Châu, Đà Nẵng&quot;, &quot;vehicle&quot;: &quot;car4&quot;, &quot;schedule_time&quot;: &quot;2026-11-17T13:45:00+07:00&quot;}
+ → reminders.create {&quot;content&quot;: &quot;mang laptop&quot;, &quot;time&quot;: &quot;2026-11-17T13:30:00+07:00&quot;}
+ → done.
+[R2] Today is 2026-11-16 (Monday). Earlier user turn: &quot;Mở bài Hoa nở không màu đi.&quot;. The history already holds results of: alarm.create, tv.guide, tv.tune, contacts.search, music.list_tracks, music.play. User: &quot;Chiều nay đặt ô tô bốn chỗ đón tôi ở công ty tới chỗ hẹn cà phê với gia đình, trước giờ hẹn 45 phút, nhắc tôi mang laptop 15 phút trước lúc xe đón.&quot;
+ → calendar.list_events {}
+ → ride_hailing.book {&quot;pickup&quot;: &quot;Tòa nhà Kim Cương, Nam Từ Liêm, Hà Nội&quot;, &quot;dropoff&quot;: &quot;Cà phê Phố Cổ, 11 Hàng Gai, Hoàn Kiếm, Hà Nội&quot;, &quot;vehicle&quot;: &quot;car4&quot;, &quot;schedule_time&quot;: &quot;2026-11-16T13:15:00+07:00&quot;}
+ → reminders.create {&quot;content&quot;: &quot;mang laptop&quot;, &quot;time&quot;: &quot;2026-11-16T13:00:00+07:00&quot;}
+ → done.
+[R3] Today is 2026-11-23 (Monday). Earlier user turn: &quot;Xăng RON95 hôm nay lên hay xuống rồi?&quot;. The history already holds results of: smart_home.get_status, smart_home.light_set, music.list_tracks, music.play, fuel_price.get_price. User: &quot;Đặt ô tô 4 chỗ từ công ty tới chỗ hẹn cà phê với gia đình chiều nay, đón trước giờ hẹn 45 phút, nhắc chị mang laptop trước lúc xe đón 15 phút.&quot;
+ → calendar.list_events {}
+ → ride_hailing.book {&quot;pickup&quot;: &quot;Công viên phần mềm, Hải Châu, Đà Nẵng&quot;, &quot;dropoff&quot;: &quot;Cà phê Bạch Đằng, 41 Bạch Đằng, Hải Châu, Đà Nẵng&quot;, &quot;vehicle&quot;: &quot;car4&quot;, &quot;schedule_time&quot;: &quot;2026-11-23T14:15:00+07:00&quot;}
+ → reminders.create {&quot;content&quot;: &quot;mang laptop&quot;, &quot;time&quot;: &quot;2026-11-23T14:00:00+07:00&quot;}
+ → done.&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+Tài khoản ngân hàng của tôi giờ còn được bao nhiêu nhỉ?&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;tool_call&gt;
+&lt;function=banking.get_balance&gt;
+&lt;/function&gt;
+&lt;/tool_call&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+&lt;tool_response&gt;
+{&quot;ok&quot;:true,&quot;accounts&quot;:[{&quot;id&quot;:&quot;acc_01&quot;,&quot;name&quot;:&quot;Tài khoản thanh toán&quot;,&quot;balance&quot;:8900000},{&quot;id&quot;:&quot;acc_02&quot;,&quot;name&quot;:&quot;Tài khoản tiết kiệm&quot;,&quot;balance&quot;:50000000}]}
+&lt;/tool_response&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+Tài khoản thanh toán còn 8.9 triệu.&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+Chào buổi sáng nhé, dạo này vẫn khoẻ chứ?&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+Chào bạn, hôm nay bạn cần gì?&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+Giá vàng SJC hôm nay thế nào rồi?&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;tool_call&gt;
+&lt;function=gold_price.get_price&gt;
+&lt;parameter=type&gt;
+sjc
+&lt;/parameter&gt;
+&lt;/function&gt;
+&lt;/tool_call&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+&lt;tool_response&gt;
+{&quot;ok&quot;:true,&quot;prices&quot;:[{&quot;type&quot;:&quot;sjc&quot;,&quot;buy&quot;:126700000,&quot;sell&quot;:128700000,&quot;unit&quot;:&quot;VND/lượng&quot;}]}
+&lt;/tool_response&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+Vàng SJC hôm nay mua vào 126.7 triệu, bán ra 128.7 triệu một lượng.&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+Đặt xe bốn chỗ từ công ty tới chỗ hẹn cà phê với gia đình chiều nay, đón trước giờ hẹn nửa tiếng, nhắc tôi mang laptop trước lúc xe đón mười lăm phút.&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;think&gt;
+
+&lt;/think&gt;
+
+</pre></details>
+<details class="twin"><summary>Bước 2: phần được thêm vào sau khi model gọi tool (lời gọi của model rồi kết quả tool)</summary><p class="small">Toàn bộ prompt bước 1 được giữ nguyên (prefix caching của vLLM tận dụng điều này), phần dưới đây nối thêm vào cuối, trước lời mở đầu lượt assistant mới.</p><pre>&lt;|im_start|&gt;assistant
+&lt;think&gt;
+
+&lt;/think&gt;
+
+&lt;tool_call&gt;
+&lt;function=calendar.list_events&gt;
+&lt;/function&gt;
+&lt;/tool_call&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+&lt;tool_response&gt;
+{&quot;ok&quot;:true,&quot;events&quot;:[{&quot;id&quot;:&quot;evt_01&quot;,&quot;title&quot;:&quot;cà phê với gia đình&quot;,&quot;start&quot;:&quot;2026-11-27T15:30:00+07:00&quot;,&quot;end&quot;:&quot;2026-11-27T16:30:00+07:00&quot;,&quot;location&quot;:&quot;Cà phê Giảng, 39 Nguyễn Hữu Huân, Hoàn Kiếm, Hà Nội&quot;,&quot;status&quot;:&quot;confirmed&quot;},{&quot;id&quot;:&quot;evt_02&quot;,&quot;title&quot;:&quot;họp phụ huynh&quot;,&quot;start&quot;:&quot;2026-11-28T08:00:00+07:00&quot;,&quot;end&quot;:&quot;2026-11-28T09:00:00+07:00&quot;,&quot;location&quot;:&quot;Sân bóng Mini&quot;,&quot;status&quot;:&quot;confirmed&quot;}]}
+&lt;/tool_response&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;think&gt;
+
+&lt;/think&gt;
+
+</pre></details>
+<details class="twin"><summary>Thông điệp guard và gợi ý (nguyên văn trong <code>src/prompts.py</code>)</summary><div class="tblwrap"><table class="tbl"><thead><tr><th>Tên</th><th>Nội dung</th><th>Khi nào</th></tr></thead><tbody><tr><td><code>NUDGE</code></td><td>Do not ask the user in plain text. If a required value is missing, or a lookup returned several candidates and the user did not say which one, call sys.ask_missing_info with tool_name (the tool you were about to call) and params (the names of the missing parameters). If the request is already fully handled, reply with one short statement and no question.</td><td>model trả lời chữ có dấu hỏi thay vì gọi <code>sys.ask_missing_info</code>; gửi lại đúng một lần như tin nhắn user</td></tr><tr><td><code>EMPTY_HINT</code></td><td>Nothing was found. The request text comes from speech recognition, so names may be misspelled: retry at most once with a different or shorter value, or with no filter to list everything and pick the closest match. If there is still nothing, call sys.ask_missing_info or stop.</td><td>kết quả tra cứu rỗng (tool không có gợi ý riêng); nằm trong trường <code>hint</code> của kết quả gửi cho model, không vào log</td></tr><tr><td><code>EMPTY_HINTS[&#x27;contacts.search&#x27;]</code></td><td>Nothing matched. The search compares ONE field (name, relation or phone) as a substring, so a name plus a role word never matches, and speech recognition may have changed the name. Your next contacts.search must have NO query (the whole address book); then pick the contact whose name sounds closest. Do not guess other names.</td><td>danh bạ rỗng</td></tr><tr><td><code>EMPTY_HINTS[&#x27;stocks.get_quote&#x27;]</code></td><td>No such symbol. Do not invent tickers: call stocks.get_portfolio to see the symbols the user holds and pick the one that matches what the user said. If it is not there, call sys.ask_missing_info with params [&quot;symbol&quot;].</td><td>mã cổ phiếu không có</td></tr><tr><td><code>EMPTY_HINTS[&#x27;event_tickets.search&#x27;]</code></td><td>Nothing found. The query is optional: call event_tickets.search again with NO query to list all events, then pick the closest title.</td><td>tìm sự kiện rỗng</td></tr><tr><td><code>EMPTY_HINT_KEYWORD</code></td><td>Nothing found. Retry once with a single common keyword (a noun only, e.g. &#x27;trứng&#x27;). If there is still nothing, call sys.ask_missing_info or stop.</td><td>grocery.search, recipes.search, ecommerce.search rỗng</td></tr><tr><td><code>EMPTY_HINT_PLACE</code></td><td>Nothing found. The place name comes from speech recognition and may be distorted: correct it to the most plausible real Vietnamese place name and retry ONCE (e.g. &#x27;Hồ Tầy&#x27; is &#x27;Hồ Tây&#x27;); never try a list of different cities or airports. If there is still nothing, call sys.ask_missing_info or stop.</td><td>tra cứu địa điểm rỗng (xe buýt, vé tàu xe, chuyến bay, bản đồ, bãi đỗ)</td></tr><tr><td><code>BLOCKED_SEARCH</code></td><td>this tool already found nothing twice: do not search again; call sys.ask_missing_info for the missing value or finish</td><td>lời gọi thứ ba tới một tool đã trả rỗng hai lần; lời gọi không được chạy</td></tr><tr><td><code>UNAVAILABLE_HINT</code></td><td>This tool is not available for this user. Use only the available tools; if none can do the request, answer without calling tools.</td><td>gọi tool không thuộc app đã cài; kèm danh sách <code>available_tools</code></td></tr><tr><td><code>DUPLICATE_ERROR</code></td><td>this call was already made above; do not call it again</td><td>lặp lại đúng một lời gọi đã chạy</td></tr><tr><td><code>INVALID_SUFFIX</code></td><td> (the call was NOT executed, fix it)</td><td>nối vào lỗi schema của <code>env.validate</code>; lời gọi bị từ chối không chạy</td></tr></tbody></table></div></details>
+<!-- prompt-real:end -->
+</section>
+
+<section id="scoring">
+  <h2>3. Cách chấm điểm (công thức của BTC, đã cài lại cục bộ)</h2>
+  <div class="cols">
+    <div class="card">
+      <ul class="tight">
+        <li>Đáp án rỗng: được 1 điểm nếu dự đoán cũng rỗng, ngược lại 0.</li>
+        <li>Đáp án có call: <b>0 điểm</b> nếu <code>state_hash</code> cuối sai hoặc không khớp call nào. Nếu đúng thì điểm là F1 với P = M/(M+U), R = M/|G|.</li>
+        <li>Hai call khớp khi cùng tên tool, tham số chính xác phải trùng tuyệt đối, tham số "fuzzy" đạt token-F1 > 0,6.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <ul class="tight">
+        <li>Call đọc (tra cứu) cũng được tính: khoảng 45% call trong đáp án là call đọc.</li>
+        <li>Call thừa làm giảm P, call thiếu làm giảm R.</li>
+        <li>Bộ chấm cục bộ cho 24.82, bộ chấm của bạn bạn cho 25.59 trên cùng kết quả. Cùng tỉ lệ khớp hash (38.4%), khác nhau do cách ghép call.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="bench">
+  <h2>4. Kết quả benchmark</h2>
+  <div class="card wash">
+    <b>Cách đo.</b> 300 mẫu lấy ngẫu nhiên (seed 2026) từ 1.540 mẫu train (loại 5 mẫu ví dụ cố định); phân bố gần giống toàn bộ train. Sai số lấy mẫu khoảng ±2–2,5 điểm, nên so sánh giữa các cấu hình dùng <b>so cặp từng mẫu</b> và khoảng tin cậy bootstrap 95%. "Transcript chuẩn" nghĩa là đưa thẳng câu nói đúng của BTC cho LLM, bỏ qua ASR, để đo riêng phần LLM.
+  </div>
+
+  <h3>4.1 Từng bước cải thiện</h3>
+  <div class="fig">
+    <h3>Điểm trung bình trên 300 mẫu</h3>
+    <p class="sub">Cấu hình hiện tại màu xanh, các cấu hình đã thử màu xám.</p>
+    <div class="legend"><span><i class="sw bar"></i> cấu hình hiện tại</span><span><i class="sw bar ctx"></i> đã thử</span></div>
+    <div id="chLadder"></div>
+  </div>
+  <div class="cols">
+    <div class="card"><b>Ngôn ngữ và luật prompt không phải đòn bẩy.</b> Tiếng Anh chỉ hơn tiếng Việt 0,85 điểm (khoảng tin cậy gồm 0, 278/300 mẫu cho cùng điểm). Thêm 11 luật, một ví dụ mới và nhắc ngày (v2) không cải thiện. Model không làm theo luật về tham số tùy chọn và hỏi lại.</div>
+    <div class="card"><b>Ví dụ truy hồi là bước nhảy đầu tiên (+11,3)</b>, rồi <b>đổi sang Qwen3.5-4B thêm +9,65</b>, rồi <b>bộ lọc tham số thêm +4,90</b>. Qwen-SEA-LION (huấn luyện thêm tiếng Việt) ngang Qwen3-4B-Instruct, không đáng đổi. Bảng ngày 22 ngày trung tính trên tập train (−0,52, nằm trong nhiễu).</div>
+  </div>
+
+  <h3>4.2 So cặp: chênh lệch có thật hay chỉ là nhiễu?</h3>
+  <div class="fig">
+    <h3>Chênh lệch điểm, khoảng tin cậy 95%</h3>
+    <p class="sub">Chấm đặc: khoảng tin cậy loại trừ 0, chênh lệch đáng tin. Chấm rỗng: gồm 0, không phân biệt được với nhiễu.</p>
+    <div class="legend"><span><i class="sw"></i> loại trừ 0</span><span><i class="sw open"></i> gồm 0</span></div>
+    <div id="chForest"></div>
+  </div>
+
+  <h3>4.3 Qwen3.5-4B mạnh ở đâu, yếu ở đâu</h3>
+  <div class="fig">
+    <h3>Điểm theo nhóm mẫu: Qwen3-4B-Instruct và Qwen3.5-4B (cùng BM25 3-shot)</h3>
+    <p class="sub">Qwen3.5 hơn rõ ở mẫu nhiều call và mẫu có history. Hai nhóm "hỏi lại" và "đáp án rỗng" bị kém đi.</p>
+    <div class="legend"><span><i class="sw open"></i> Qwen3-4B-Instruct-2507</span><span><i class="sw"></i> Qwen3.5-4B</span></div>
+    <div id="chGroups"></div>
+  </div>
+
+  <div class="fig">
+    <h3>Các chỉ số hành vi (300 mẫu)</h3>
+    <p class="sub">Bộ lọc kéo tham số tùy chọn thừa từ 66 xuống 18 và số call bị từ chối từ 15 xuống 3. Hỏi lại thiếu (chỉ 12 mẫu hỏi trong 43 mẫu cần hỏi) vẫn là lỗi lớn nhất còn lại.</p>
+    <div id="tbBehav"></div>
+  </div>
+
+  <h3>4.4 Vì sao nhóm tool mới sẽ khó</h3>
+  <div class="fig">
+    <h3>Điểm của Qwen3-4B-Instruct theo mức giống của ví dụ truy hồi</h3>
+    <p class="sub">Khi top-3 có ví dụ cùng chuỗi tool, điểm tăng gần 20. Khi không có (như với 34 tool mới), chỉ tăng khoảng 6.</p>
+    <div class="legend"><span><i class="sw open"></i> prompt EN, không ví dụ truy hồi</span><span><i class="sw"></i> thêm BM25 3-shot</span></div>
+    <div id="chRetr"></div>
+  </div>
+
+  <h3>4.5 Điểm thật trên public</h3>
+  <div class="fig">
+    <h3>Cùng hệ thống, ba môi trường đo</h3>
+    <p class="sub">Bài nộp public đầu tiên (29/10/2026) được <b>39.73</b>, thấp hơn 11 điểm so với điểm train có transcript chuẩn. Ba cột không cùng điều kiện: cột 2 chưa có bộ lọc và chỉ 64 mẫu.</p>
+    <div id="chPub"></div>
+    <div id="tbPub"></div>
+    <p class="small">Chưa có đáp án public nên chưa tách được nguyên nhân bằng phép đo. Các nghi vấn dưới đây dựa trên số liệu của bài nộp, chưa kiểm chứng.</p>
+    <ul class="tight small">
+      <li><b>Tool mới:</b> 282 trên 634 mẫu (45%) có call tới 34 tool mới (561 call). Kho ví dụ BM25 không có ví dụ nào cho chúng, tương tự nhóm "không có chuỗi đúng trong top-3" ở mục 4.4, nơi điểm chỉ tăng khoảng 6 thay vì 20.</li>
+      <li><b>Vòng lặp:</b> 19 mẫu (3,0%) chạm giới hạn 8 bước, so với 2 mẫu (0,7%) trên train; 81 call trùng bị chặn, so với 14. Tool lạ làm model lặp lại hoặc thử nhiều lần.</li>
+      <li><b>Hỏi lại ít:</b> 2,4% mẫu có hỏi lại, trong khi đáp án train hỏi ở 14%.</li>
+      <li><b>ASR:</b> chưa biết WER thật trên audio public (không có chữ đúng).</li>
+    </ul>
+  </div>
+</section>
+
+<section id="llm">
+  <h2>5. Chọn LLM</h2>
+  <p class="lead">Điều kiện: dưới 5B tham số, tổng với ASR dưới 6B, nguồn mở phát hành trước 26/10/2026, chạy offline, tiếng Việt, gọi tool, và mỗi mẫu không quá 30 s.</p>
+  <div class="fig">
+    <h3>Các model đã xét</h3>
+    <div class="tblwrap"><table class="tbl">
+      <thead><tr><th>Model</th><th class="num">Tham số</th><th>Số liệu chính thức</th><th class="num">Điểm đo được</th><th>Quyết định</th></tr></thead>
+      <tbody>
+        <tr class="hl"><td><b>Qwen3.5-4B</b> (tắt suy nghĩ)</td><td class="num">4,66B (có vision encoder)</td><td>BFCL-V4 50,3 · IFEval 89,8 · MMLU-ProX 71,5</td><td class="num">46.61 (51.52 với bộ lọc)</td><td><b>Chọn</b></td></tr>
+        <tr><td>Qwen3-4B-Instruct-2507</td><td class="num">4,02B</td><td>BFCL-v3 61,9 · IFEval 83,4 · MMLU-ProX 61,6</td><td class="num">36.96</td><td>Dự phòng</td></tr>
+        <tr><td>Qwen-SEA-LION-v4-4B-VL</td><td class="num">4,44B</td><td>chỉ có biểu đồ ảnh</td><td class="num">37.64</td><td>Không hơn Qwen3-4B</td></tr>
+        <tr><td>Qwen3-4B-Thinking-2507</td><td class="num">4,02B</td><td>BFCL-v3 71,2</td><td class="num">chỉ 6 mẫu</td><td>Loại: sinh ~2.400 token/mẫu</td></tr>
+        <tr><td>Gemma 4 E4B / E2B</td><td class="num">8B / 5,1B tổng</td><td>MMLU-Pro 69,4 / 60,0</td><td class="num">chưa đo</td><td>Loại: vượt ngân sách, nên hỏi BTC</td></tr>
+        <tr><td>Ministral-3-3B, Phi-4-mini, SmolLM3, Granite, Llama 3.2</td><td class="num">3–4B</td><td>không nêu tiếng Việt</td><td class="num">chưa đo</td><td>Không thử</td></tr>
+      </tbody></table></div>
+    <p class="small">BFCL v3 và V4 là hai phiên bản khác nhau nên không so trực tiếp. Chưa có benchmark gọi tool bằng tiếng Việt cho cỡ 4B.</p>
+  </div>
+
+  <div class="fig">
+    <h3>Bật suy nghĩ có đáng không? Số token sinh ra mỗi mẫu</h3>
+    <p class="sub">Vạch đứng là ngưỡng ước tính: 30 s trên A30 chỉ đủ cho khoảng 2.000 token nếu sinh ~70–80 token/giây (giả định, chưa đo trên A30).</p>
+    <div class="legend"><span><i class="sw bar ctx"></i> token sinh ra mỗi mẫu</span><span><i class="sw ref"></i> ngưỡng ước tính ~2.000 token</span></div>
+    <div id="chTok"></div>
+    <p class="small">Qwen3.5 bật suy nghĩ: điểm 56,7 so với 65,0 khi tắt trên cùng 10 mẫu, một mẫu chạm giới hạn 2.048 token mà chưa trả lời. Mẫu quá ít để kết luận, nhưng bản bật suy nghĩ chậm gần gấp đôi và không cho thấy lợi ích. Qwen3-4B-Thinking-2507 mất ~500 s/mẫu trên T4, chạy 300 mẫu cần khoảng 21 giờ.</p>
+  </div>
+</section>
+
+<section id="asr">
+  <h2>6. ASR (nhận dạng giọng nói)</h2>
+  <p class="lead">Audio là giọng thật, có vùng miền và ngập ngừng, số đọc thành chữ. ASR là nút thắt lớn: với cấu hình cũ, điểm giảm từ 24.82 xuống 13.82 khi thay transcript chuẩn bằng ASR (mất 11 điểm, ~44%). ASR fine-tune của bạn bạn thu hẹp phần lớn khoảng mất mát này.</p>
+
+  <div class="fig">
+    <h3>WER của các ASR (150 clip train, ASR chưa fine-tune)</h3>
+    <p class="sub">WER chuẩn hóa: số viết thành chữ, bỏ dấu. Ba model đầu không phân biệt được về thống kê. PhoWhisper-medium gần bằng large, nhanh hơn, nên được chọn.</p>
+    <div id="chWer"></div>
+  </div>
+
+  <div class="cols">
+    <div class="card">
+      <b>Model ASR fine-tune của bạn bạn</b>
+      <ul class="tight">
+        <li>PhoWhisper-medium fine-tune, 0,764B tham số, fp16, chỉ có tệp safetensors.</li>
+        <li>Huấn luyện toàn bộ trên 4.094 clip (câu cuối và các lượt user trước) của 1.245 mẫu train, 3 epoch, lr 1e-5, 33 phút trên RTX 3090.</li>
+        <li>WER trên dev của họ (942 clip): <b>28,1% xuống 9,3%</b>.</li>
+        <li>Đã upload dưới dạng dataset riêng tư trên Kaggle để thử.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <b>Lưu ý khi so sánh công bằng</b>
+      <ul class="tight">
+        <li>Trong 300 mẫu benchmark của tôi, chỉ <b>64 mẫu</b> (194 clip) nằm trong tập dev mà ASR này chưa từng nghe.</li>
+        <li>236 mẫu còn lại đã nằm trong dữ liệu huấn luyện của nó, nên điểm trên đủ 300 mẫu sẽ cao hơn thực tế.</li>
+        <li>Phép so sánh đáng tin: ASR gốc và ASR fine-tune, cùng cài đặt giải mã (<code>language=vi</code>, 200 token), cùng 64 mẫu sạch.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="fig">
+    <h3>WER theo tập clip: ASR gốc và ASR fine-tune</h3>
+    <p class="sub">WER thô (chữ thường, bỏ dấu câu), cùng cài đặt giải mã, trên 941 clip của 300 mẫu benchmark. Tập "đã huấn luyện" cho 0,6% là dấu hiệu model học thuộc, nên bỏ qua con số đó khi đánh giá.</p>
+    <div id="tbWer"></div>
+  </div>
+
+  <div class="fig">
+    <h3>Điểm đầu-cuối trên 64 mẫu sạch</h3>
+    <p class="sub">Qwen3.5-4B + BM25 3-shot, cùng prompt và cùng cài đặt giải mã ASR. Chỉ khác ASR: ASR fine-tune hơn ASR gốc <b>+13,27 điểm</b> (khoảng tin cậy 95% [+3,0, +23,7], 17 mẫu tốt hơn, 4 mẫu kém hơn). So với trần transcript chuẩn, ASR fine-tune còn kém 6,99 điểm nhưng khoảng tin cậy [−16,0, +1,5] gồm 0, tức chưa phân biệt được với nhiễu.</p>
+    <div id="chE2E"></div>
+    <div id="tbE2E"></div>
+    <p class="small">Chỉ 64 mẫu nên khoảng tin cậy rộng (±10 điểm). Chưa chạy e2e trên đủ 300 mẫu vì 236 mẫu đã nằm trong dữ liệu huấn luyện của ASR fine-tune.</p>
+  </div>
+</section>
+
+<section id="budget">
+  <h2>7. Ràng buộc và tốc độ</h2>
+  <div class="cols">
+    <div class="fig">
+      <h3>Ngân sách tham số</h3>
+      <p class="sub">Qwen3.5-4B + PhoWhisper-medium</p>
+      <div class="legend"><span><i class="sw bar ctx"></i> ASR 0,76B</span><span><i class="sw bar"></i> LLM 4,66B</span></div>
+      <p class="small" style="margin-bottom:4px">Tổng: 5,42B trên giới hạn 6B</p>
+      <div class="meter" role="img" aria-label="Tổng 5,42B trên 6B"><i class="a" style="width:12.7%"></i><i class="b" style="width:77.7%"></i></div>
+      <p class="small" style="margin:12px 0 4px">LLM riêng: 4,66B trên giới hạn 5B</p>
+      <div class="meter" role="img" aria-label="LLM 4,66B trên 5B"><i class="b" style="width:93.2%"></i></div>
+      <p class="small" style="margin-top:10px">Trang Hugging Face làm tròn Qwen3.5-4B thành "5B"; số chính xác là 4,66B tính cả vision encoder. Nên hỏi BTC cách đếm.</p>
+    </div>
+    <div class="fig">
+      <h3>Tốc độ mỗi mẫu</h3>
+      <div class="tblwrap"><table class="tbl">
+        <thead><tr><th>Môi trường</th><th class="num">Thời gian/mẫu</th></tr></thead>
+        <tbody>
+          <tr><td>T4, HF transformers, batch 1 (của tôi)</td><td class="num">~30 s</td></tr>
+          <tr><td>RTX 3090, vLLM + prefix caching (bạn bạn)</td><td class="num">4,5 s, p95 ~9 s</td></tr>
+          <tr><td>A30, giới hạn BTC</td><td class="num">≤ 30 s (quá là 0 điểm)</td></tr>
+        </tbody></table></div>
+      <p class="small">Chưa đo trên A30. Dùng vLLM với prefix caching để không nạp lại prompt mỗi bước. Bạn bạn ghi chú vLLM cho Qwen3.5 cần <code>max_num_seqs</code> không vượt số khối cache Mamba.</p>
+    </div>
+  </div>
+  <div class="card">
+    <b>Các ràng buộc khác:</b> chạy offline (<code>--network none</code>), giải mã tất định (greedy, cố định seed; nếu kết quả lệch, BTC chạy 5 lần và lấy trung bình), ngữ cảnh tối đa 16.384 token (prompt hiện tại tối đa ~10.100), không dùng API ngoài lúc suy luận, không đọc trực tiếp <code>state.json</code>.
+  </div>
+</section>
+
+<section id="next">
+  <h2>8. Việc tiếp theo</h2>
+  <ul class="dates">
+    <li><b>29/10</b>Nộp public lần 1: 39.73</li>
+    <li><b>16/11, 23:59</b>Hạn nộp Docker (tối đa 2 lần, chấm lần cuối)</li>
+    <li><b>20/11 09:00 – 23/11</b>Vòng private test</li>
+    <li><b>02/12</b>Công bố Top 2</li>
+  </ul>
+  <div class="fig">
+    <div class="tblwrap"><table class="tbl">
+      <thead><tr><th>Việc</th><th>Trạng thái</th><th>Ghi chú</th></tr></thead>
+      <tbody>
+        <tr><td>Baseline và bộ chấm cục bộ</td><td><span class="chip done">✓ xong</span></td><td>bộ chấm khớp tỉ lệ hash với bộ chấm của bạn bạn</td></tr>
+        <tr><td>Ví dụ truy hồi BM25</td><td><span class="chip done">✓ xong</span></td><td>+11,3 điểm</td></tr>
+        <tr><td>Chọn LLM</td><td><span class="chip done">✓ xong</span></td><td>Qwen3.5-4B, +9,65 điểm so với Qwen3-4B-Instruct</td></tr>
+        <tr><td>So sánh ASR gốc và fine-tune (e2e, 64 mẫu sạch)</td><td><span class="chip done">✓ xong</span></td><td>ASR fine-tune hơn ASR gốc +13,27 điểm (mục 6); cùng đội nên được dùng</td></tr>
+        <tr><td>Bộ lọc tham số tùy chọn</td><td><span class="chip done">✓ xong</span></td><td>+4,90 điểm trên train; áp dụng cho tool có thống kê, không cho 34 tool mới</td></tr>
+        <tr><td>Bảng ngày 22 ngày có nhãn tuần</td><td><span class="chip done">✓ xong</span></td><td>trung bình trên train (−0,52); giữ lại cho ngày xa</td></tr>
+        <tr><td>Bài nộp public đầu tiên</td><td><span class="chip done">✓ xong</span></td><td><b>39.73</b> (29/10). Còn tối đa 4 lần nộp hôm nay</td></tr>
+        <tr><td>Ví dụ tổng hợp cho 34 tool mới</td><td><span class="chip">○ chưa</span></td><td>ưu tiên cao: 45% mẫu public dùng tool mới. Cần API key LLM ngoài; kiểm chứng trước bằng cách giả vờ 5 app train là "chưa thấy"</td></tr>
+        <tr><td>Xem các mẫu public bị lặp (19 mẫu chạm 8 bước)</td><td><span class="chip">○ chưa</span></td><td>tìm tool nào gây lặp, có thể là lỗi tham số hoặc mô tả tool khó hiểu</td></tr>
+        <tr><td>Hỏi lại tốt hơn, giờ ngày</td><td><span class="chip">○ chưa</span></td><td>hiện kết quả tool trong ví dụ BM25, thử K=5; công cụ tính giờ nội bộ</td></tr>
+        <tr><td>Docker, vLLM, thử trên GPU giống A30</td><td><span class="chip">○ chưa</span></td><td>Kaggle không chạy được Docker, cần thuê GPU; bắt đầu muộn nhất ~10/11</td></tr>
+        <tr><td>SFT LLM</td><td><span class="chip">○ để cuối</span></td><td>chỉ làm nếu còn thời gian; dễ học thuộc tool của train</td></tr>
+      </tbody></table></div>
+  </div>
+  <div class="card wash">
+    <b>Cần bạn quyết định:</b>
+    <ul class="tight">
+      <li>Có API key và ngân sách cho LLM ngoài (Gemini, GPT) để sinh dữ liệu cho 34 tool mới không.</li>
+      <li>Có thuê GPU để thử Docker không.</li>
+      <li>Gửi BTC hai câu hỏi: cách đếm tham số, và việc dùng catalog public để sinh dữ liệu.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="sources">
+  <h2>9. Nguồn dữ liệu</h2>
+  <p class="small">Mọi kết quả nằm trong <code>LifeMate/baseline/runs/</code>; mã trong <code>LifeMate/baseline/</code>.</p>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Thư mục</th><th>Nội dung</th></tr></thead>
+    <tbody>
+      <tr><td><code>runs/v3</code></td><td>prompt tiếng Việt zero-shot, Qwen3-4B-Instruct: transcript chuẩn 24.82, e2e 13.82</td></tr>
+      <tr><td><code>runs/v3_en</code>, <code>runs/v3_en2</code></td><td>prompt tiếng Anh; prompt tiếng Anh v2 (11 luật)</td></tr>
+      <tr><td><code>runs/v3_bm25</code></td><td>tiếng Anh + BM25 3-shot, Qwen3-4B-Instruct: 36.96</td></tr>
+      <tr><td><code>runs/sealion</code></td><td>Qwen-SEA-LION-v4-4B-VL: 37.64</td></tr>
+      <tr><td><code>runs/q35</code></td><td>Qwen3.5-4B: 46.61 (3 phần gộp trong <code>preds_gold.jsonl</code>), bản bật suy nghĩ 10 mẫu</td></tr>
+      <tr><td><code>runs/q35_optf</code>, <code>runs/q35_en3</code>, <code>runs/q35_en4</code></td><td>Qwen3.5-4B với bộ lọc tham số (51.52), thêm bảng ngày 22 ngày (50.99), thêm gợi ý ngày và guard (51.21)</td></tr>
+      <tr><td><code>runs/public</code></td><td>kết quả public_test: <code>asr_pub.json</code>, hai nửa <code>preds_pub_a/b.jsonl</code> và <code>submission.jsonl</code> đã nộp (39.73)</td></tr>
+      <tr><td><code>runs/e2e_asr</code></td><td>ASR gốc và ASR fine-tune cùng cài đặt giải mã (<code>asr_zs.json</code>, <code>asr_ft.json</code>), e2e Qwen3.5-4B trên 64 mẫu sạch (<code>preds_e2e_zs*</code>, <code>preds_e2e_ft*</code>)</td></tr>
+      <tr><td><code>runs/smoke</code></td><td>thử nghiệm ngắn Qwen3.5 (fp16 và bf16) và Qwen3-4B-Thinking-2507</td></tr>
+      <tr><td><code>lifemate.py</code>, <code>build_kernel.py</code>, <code>paired.py</code>, <code>analyze.py</code></td><td>thư viện chính (ASR, agent, chấm điểm, chạy public_test, gộp bài nộp); dựng kernel Kaggle; so cặp hai lần chạy; phân loại lỗi</td></tr>
+    </tbody></table></div>
+</section>
+
+<footer>LifeMate · báo cáo cập nhật ngày 29/10/2026 · điểm train đo trên 300 mẫu, điểm public đo trên cổng của BTC, chưa có điểm private.</footer>
+</main>
+</div>
+
+<div id="tip" role="tooltip" hidden></div>
+
+<script>
+const DATA = {
+  ladder: [
+    {label:'Prompt tiếng Việt (7 luật + 5 ví dụ)', sub:'Qwen3-4B-Instruct-2507', v:24.82, hash:38.4, perfect:52},
+    {label:'Prompt tiếng Anh', sub:'Qwen3-4B-Instruct-2507', v:25.66, hash:39.8, perfect:55},
+    {label:'Prompt tiếng Anh v2 (11 luật, nhắc ngày)', sub:'Qwen3-4B-Instruct-2507', v:24.52, hash:38.0, perfect:53},
+    {label:'Tiếng Anh + BM25 3-shot', sub:'Qwen3-4B-Instruct-2507', v:36.96, hash:49.3, perfect:77},
+    {label:'Tiếng Anh + BM25 3-shot', sub:'Qwen-SEA-LION-v4-4B-VL', v:37.64, hash:50.0, perfect:82},
+    {label:'Tiếng Anh + BM25 3-shot', sub:'Qwen3.5-4B', v:46.61, hash:62.7, perfect:100},
+    {label:'+ bộ lọc tham số tùy chọn', sub:'Qwen3.5-4B', v:51.52, hash:64.8, perfect:122},
+    {label:'+ bảng ngày 22 ngày có nhãn tuần', sub:'Qwen3.5-4B', v:50.99, hash:64.4, perfect:122},
+    {label:'+ gợi ý ngày, guard, prompt en4 (cấu hình hiện tại)', sub:'Qwen3.5-4B', v:51.21, hash:64.4, perfect:122, hl:true}
+  ],
+  forest: [
+    {label:'Prompt tiếng Anh so với tiếng Việt', d:0.85, lo:-1.14, hi:2.88},
+    {label:'Prompt v2 so với prompt cũ (tiếng Việt)', d:-0.29, lo:-3.54, hi:2.94},
+    {label:'Thêm BM25 3-shot (cùng model)', d:11.29, lo:7.55, hi:15.21},
+    {label:'SEA-LION so với Qwen3-4B-Instruct', d:0.68, lo:-3.36, hi:4.78},
+    {label:'Qwen3.5-4B so với Qwen3-4B-Instruct', d:9.65, lo:4.91, hi:14.83},
+    {label:'Thêm bộ lọc tham số (Qwen3.5-4B)', d:4.90, lo:2.76, hi:7.24},
+    {label:'Thêm bảng ngày 22 ngày (so với chỉ có bộ lọc)', d:-0.52, lo:-2.12, hi:1.07}
+  ],
+  groups: [
+    {label:'Đáp án 1 call', n:77, a:51.9, b:53.3},
+    {label:'Đáp án 2–3 call', n:152, a:31.7, b:43.0},
+    {label:'Đáp án 4 call trở lên', n:55, a:21.1, b:42.6},
+    {label:'Có history', n:197, a:33.0, b:44.7},
+    {label:'Không có history', n:103, a:44.6, b:50.3},
+    {label:'Mẫu phải hỏi lại', n:43, a:27.4, b:23.2},
+    {label:'Đáp án rỗng (không làm gì)', n:16, a:68.8, b:62.5}
+  ],
+  behav: {
+    head:['Chỉ số','Qwen3-4B-Instruct','SEA-LION 4B','Qwen3.5-4B','Qwen3.5 + bộ lọc'],
+    rows:[
+      ['Hỏi lại: số mẫu hỏi đúng / số mẫu model có hỏi (đáp án có hỏi ở 43 mẫu)','14 / 19','14 / 22','10 / 12','10 / 12'],
+      ['Tham số tùy chọn thừa (đáp án: 1)','79','79','66','18'],
+      ['Giờ nhắc nhở và báo thức đúng (29)','19','14','20','20'],
+      ['Ít call hơn / nhiều hơn / bằng đáp án','79 / 36 / 185','51 / 66 / 183','26 / 61 / 213','25 / 58 / 217'],
+      ['Số call trung bình mỗi mẫu (đáp án: 2,33)','2,14','2,44','2,53','2,49'],
+      ['Call sai schema bị simulator từ chối (Qwen3.5: chủ yếu do lỗi parser True/False, đã sửa)','9','5','15','3'],
+      ['Điểm nhóm đáp án rỗng (16 mẫu)','68.8','43.8','62.5','62.5']
+    ]
+  },
+  retr: [
+    {label:'Top-1 có đúng chuỗi tool', n:101, a:27.6, b:46.5},
+    {label:'Chuỗi đúng nằm trong top-3', n:35, a:28.5, b:44.2},
+    {label:'Không có chuỗi đúng trong top-3', n:164, a:23.9, b:29.5}
+  ],
+  tokens: [
+    {label:'Qwen3.5-4B tắt suy nghĩ', sub:'trung bình 300 mẫu', v:150},
+    {label:'Qwen3.5-4B bật suy nghĩ', sub:'10 mẫu', v:468},
+    {label:'Qwen3-4B-Thinking-2507', sub:'6 mẫu, 2 mẫu chạm giới hạn 2.048 token/bước', v:2402}
+  ],
+  wer: [
+    {label:'PhoWhisper-large', v:21.9},
+    {label:'Qwen3-ASR-1.7B', v:22.6},
+    {label:'PhoWhisper-medium (đang dùng)', v:23.2, hl:true},
+    {label:'Whisper-large-v3', v:26.4},
+    {label:'Qwen3-ASR-0.6B', v:27.5},
+    {label:'Whisper-large-v3-turbo', v:27.5},
+    {label:'PhoWhisper-small', v:28.5}
+  ],
+  // e2e: điền số khi kernel xong; null = đang chạy
+  e2e: {
+    head:['Cấu hình','Điểm','Hash đúng','Ghi chú'],
+    rows:[
+      ['Cấu hình cũ (Qwen3-4B-Instruct, prompt VI zero-shot), 300 mẫu, transcript chuẩn','24.82','38.4%','mốc cũ'],
+      ['Cấu hình cũ, ASR PhoWhisper-medium gốc, 300 mẫu','13.82','26.4%','mất 11 điểm vì ASR; 42 mẫu dự đoán rỗng'],
+      ['Qwen3.5-4B + BM25, transcript chuẩn, 64 mẫu sạch','52.19','70.0%','trần của 64 mẫu này'],
+      ['Qwen3.5-4B + BM25, ASR gốc, 64 mẫu sạch','31.94','40.0%','mất 20,25 điểm so với trần, khoảng tin cậy [−30,0, −11,4]'],
+      ['Qwen3.5-4B + BM25, ASR fine-tune, 64 mẫu sạch','45.20','58.3%','mất 6,99 điểm so với trần, khoảng tin cậy [−16,0, +1,5] gồm 0']
+    ]
+  },
+  wersub: {
+    head:['Tập clip','Số clip','ASR gốc','ASR fine-tune'],
+    rows:[
+      ['Sạch: 64 mẫu chưa từng nghe','194','28,7%','<b>8,6%</b>'],
+      ['Đã huấn luyện: 236 mẫu còn lại','747','29,3%','0,6% (học thuộc)'],
+      ['Cả 300 mẫu','941','29,2%','2,3% (số này sai lệch)'],
+      ['Chỉ câu cuối của 64 mẫu sạch','64','28,1%','9,4%']
+    ]
+  }
+};
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const sign = x => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(2);
+const $ = id => document.getElementById(id);
+
+function table(head, rows){
+  return '<div class="tblwrap"><table class="tbl"><thead><tr>' + head.map((h,i)=>'<th>'+h+'</th>').join('') +
+    '</tr></thead><tbody>' + rows.map(r=>'<tr>'+r.map(c=>'<td>'+(c===null?'<span class="muted" title="đang chạy">—</span>':c)+'</td>').join('')+'</tr>').join('') +
+    '</tbody></table></div>';
+}
+function twin(head, rows){ return '<details class="twin"><summary>Xem bảng số liệu</summary>' + table(head, rows) + '</details>'; }
+function gridLines(ticks, max, min){ return ticks.map(t=>'<i class="g" style="left:'+((t-min)/(max-min)*100)+'%"></i>').join(''); }
+function axis(ticks, max, min, f){ return '<div class="row axis"><div></div><div class="ticks">'+ticks.map(t=>'<span style="left:'+((t-min)/(max-min)*100)+'%">'+esc(f?f(t):t)+'</span>').join('')+'</div></div>'; }
+
+function bars(el, items, o){
+  const min = 0;
+  let h = '<div class="chart">';
+  for (const it of items){
+    const w = Math.min(100, it.v / o.max * 100);
+    const tip = it.tip || (it.label + ': ' + o.fmt(it.v));
+    h += '<div class="row" tabindex="0" data-tip="'+esc(tip)+'"><div class="lab">'+esc(it.label)+(it.sub?'<small>'+esc(it.sub)+'</small>':'')+'</div>' +
+      '<div class="track">'+gridLines(o.ticks,o.max,min)+(o.ref?'<i class="ref" style="left:'+(o.ref/o.max*100)+'%"></i>':'')+
+      '<i class="bar'+(it.hl?' hl':'')+'" style="width:'+w+'%"></i><span class="v" style="left:'+w+'%">'+esc(o.fmt(it.v))+'</span></div></div>';
+  }
+  h += axis(o.ticks, o.max, min, o.tickFmt) + '</div>';
+  el.innerHTML = h + (o.twin ? twin(o.twin.head, o.twin.rows) : '');
+}
+
+function forest(el, items, o){
+  const pos = x => (x - o.min) / (o.max - o.min) * 100;
+  let h = '<div class="chart">';
+  for (const it of items){
+    const sig = it.lo > 0 || it.hi < 0;
+    const txt = sign(it.d) + ' điểm, khoảng tin cậy 95% [' + sign(it.lo) + ', ' + sign(it.hi) + ']';
+    h += '<div class="row" tabindex="0" data-tip="'+esc(it.label+': '+txt+(sig?' (loại trừ 0)':' (gồm 0)'))+'"><div class="lab">'+esc(it.label)+'<small>'+esc(txt)+'</small></div>' +
+      '<div class="track">'+gridLines(o.ticks,o.max,o.min)+'<i class="zero" style="left:'+pos(0)+'%"></i><i class="ci" style="left:'+pos(it.lo)+'%;width:'+(pos(it.hi)-pos(it.lo))+'%"></i><i class="dot'+(sig?'':' open')+'" style="left:'+pos(it.d)+'%"></i></div></div>';
+  }
+  h += axis(o.ticks, o.max, o.min, t => (t>0?'+':t<0?'−':'')+Math.abs(t)) + '</div>';
+  el.innerHTML = h + twin(['So sánh','Chênh lệch','CI 95% thấp','CI 95% cao','Loại trừ 0'],
+    items.map(it=>[esc(it.label), sign(it.d), sign(it.lo), sign(it.hi), (it.lo>0||it.hi<0)?'có':'không']));
+}
+
+function dumbbell(el, items, o){
+  const pos = x => x / o.max * 100;
+  let h = '<div class="chart">';
+  for (const it of items){
+    const lo = Math.min(it.a, it.b), hi = Math.max(it.a, it.b);
+    const txt = 'n=' + it.n + ' · ' + it.a.toFixed(1) + ' → ' + it.b.toFixed(1);
+    h += '<div class="row" tabindex="0" data-tip="'+esc(it.label+' ('+txt+')')+'"><div class="lab">'+esc(it.label)+'<small>'+esc(txt)+'</small></div>' +
+      '<div class="track">'+gridLines(o.ticks,o.max,0)+'<i class="link" style="left:'+pos(lo)+'%;width:'+(pos(hi)-pos(lo))+'%"></i><i class="dot open" style="left:'+pos(it.a)+'%"></i><i class="dot" style="left:'+pos(it.b)+'%"></i></div></div>';
+  }
+  h += axis(o.ticks, o.max, 0) + '</div>';
+  el.innerHTML = h + twin(['Nhóm','Số mẫu',o.aName,o.bName], items.map(it=>[esc(it.label), it.n, it.a.toFixed(1), it.b.toFixed(1)]));
+}
+
+bars($('chLadder'), DATA.ladder.map(d=>({...d, tip:d.label+' · '+d.sub+': '+d.v.toFixed(2)+' điểm, hash đúng '+d.hash+'%, '+d.perfect+' mẫu điểm tuyệt đối'})),
+  {max:60, ticks:[0,10,20,30,40,50,60], fmt:v=>v.toFixed(2),
+   twin:{head:['Cấu hình','Model','Điểm','Hash đúng (%)','Mẫu điểm tuyệt đối'], rows:DATA.ladder.map(d=>[esc(d.label),esc(d.sub),d.v.toFixed(2),d.hash.toFixed(1),d.perfect])}});
+forest($('chForest'), DATA.forest, {min:-6, max:18, ticks:[-6,0,6,12,18]});
+dumbbell($('chGroups'), DATA.groups, {max:80, ticks:[0,20,40,60,80], aName:'Qwen3-4B-Instruct', bName:'Qwen3.5-4B'});
+dumbbell($('chRetr'), DATA.retr, {max:60, ticks:[0,10,20,30,40,50,60], aName:'Không ví dụ truy hồi', bName:'BM25 3-shot'});
+$('tbBehav').innerHTML = table(DATA.behav.head, DATA.behav.rows);
+bars($('chPub'), [
+  {label:'Train, transcript chuẩn', sub:'300 mẫu, bộ lọc + bảng ngày + guard', v:51.21},
+  {label:'Train, đầu-cuối với ASR fine-tune', sub:'64 mẫu sạch, trước khi có bộ lọc', v:45.20},
+  {label:'Public, đầu-cuối', sub:'634 mẫu, cấu hình hiện tại (cổng BTC)', v:39.73, hl:true}
+], {max:60, ticks:[0,10,20,30,40,50,60], fmt:v=>v.toFixed(2)});
+$('tbPub').innerHTML = table(['Chỉ số','Bài nộp public','Train (300 mẫu, cùng cấu hình)'], [
+  ['Mẫu đáp án rỗng','31 (4,9%)','14 (4,7%)'],
+  ['Mẫu có hỏi lại','15 (2,4%)','11 (3,7%)'],
+  ['Call trung bình mỗi mẫu','2,62','2,49'],
+  ['Mẫu chạm giới hạn 8 bước','19 (3,0%)','2 (0,7%)'],
+  ['Call trùng bị chặn','81','14'],
+  ['Call sai schema bị từ chối','24','2'],
+  ['Mẫu có call tới tool mới','282 (44%)','không có tool mới']
+]);
+bars($('chTok'), DATA.tokens, {max:2800, ticks:[0,500,1000,1500,2000,2500], ref:2000, tickFmt:t=>t.toLocaleString('vi-VN'), fmt:v=>Math.round(v).toLocaleString('vi-VN')+' token',
+  twin:{head:['Cấu hình','Số mẫu đo','Token sinh ra mỗi mẫu'], rows:DATA.tokens.map(d=>[esc(d.label),esc(d.sub),Math.round(d.v)])}});
+bars($('chWer'), DATA.wer, {max:35, ticks:[0,5,10,15,20,25,30,35], fmt:v=>v.toFixed(1)+'%', tickFmt:t=>t+'%',
+  twin:{head:['ASR','WER (%)'], rows:DATA.wer.map(d=>[esc(d.label),d.v.toFixed(1)])}});
+$('tbE2E').innerHTML = table(DATA.e2e.head, DATA.e2e.rows);
+$('tbWer').innerHTML = table(DATA.wersub.head, DATA.wersub.rows);
+bars($('chE2E'), [
+  {label:'Transcript chuẩn (trần)', sub:'không qua ASR', v:52.19},
+  {label:'ASR gốc (PhoWhisper-medium)', sub:'chưa fine-tune', v:31.94},
+  {label:'ASR fine-tune của bạn bạn', sub:'chưa từng nghe 64 mẫu này', v:45.20, hl:true}
+], {max:60, ticks:[0,10,20,30,40,50,60], fmt:v=>v.toFixed(2)});
+
+/* tooltip: hover and keyboard focus show the same text */
+const tip = $('tip');
+function showTip(text, x, y){
+  tip.textContent = text; tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, x + 14)) + 'px';
+  tip.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, y + 16)) + 'px';
+}
+document.addEventListener('pointermove', e => { const t = e.target.closest && e.target.closest('[data-tip]'); if (t) showTip(t.dataset.tip, e.clientX, e.clientY); else tip.hidden = true; });
+document.addEventListener('focusin', e => { const t = e.target.closest && e.target.closest('[data-tip]'); if (t){ const r = t.getBoundingClientRect(); showTip(t.dataset.tip, r.left + 24, r.bottom - 12); } });
+document.addEventListener('focusout', () => { tip.hidden = true; });
+document.addEventListener('pointerleave', () => { tip.hidden = true; });
+
+/* theme toggle */
+(function(){
+  const root = document.documentElement;
+  try { const s = localStorage.getItem('lm-theme'); if (s) root.dataset.theme = s; } catch(e){}
+  $('themeBtn').addEventListener('click', () => {
+    const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme = dark ? 'light' : 'dark';
+    try { localStorage.setItem('lm-theme', root.dataset.theme); } catch(e){}
+  });
+})();
+</script>
+</body>
+</html>

@@ -5,7 +5,7 @@ import json
 import time
 from pathlib import Path
 
-from src.asr import build_asr, read_wav, wer
+from src.asr import build_asr, change_speed, consensus, read_wav, wer
 from src.data import DEFAULT_ROOT, audio_path, gold_transcripts, load_samples, load_transcripts, read_ids, user_audios
 
 
@@ -20,7 +20,11 @@ def main() -> None:
     parser.add_argument("--device", default=None)
     parser.add_argument("--dtype", default=None, help="torch dtype, default float16 (Whisper) / bfloat16 (Qwen3-ASR)")
     parser.add_argument("--out", type=Path, default=None, help="Default: outputs/transcripts/<split>__<model>.jsonl")
+    parser.add_argument("--tta", type=float, nargs="*", default=[], help="Test-time augmentation: also decode the audio at these speeds (e.g. 0.9 1.1) and keep the consensus hypothesis")
+    parser.add_argument("--tta-weights", type=float, nargs="*", default=[], help="Vote weight per variant, speed 1.0 first then --tta order (scripts/asr_tta.py tune); default equal")
     args = parser.parse_args()
+    if args.tta_weights and len(args.tta_weights) != len(args.tta) + 1:
+        parser.error("--tta-weights needs 1 + len(--tta) values (speed 1.0 first)")
 
     samples = load_samples(args.root, args.split, read_ids(args.ids) if args.ids else None)
     audios = list(dict.fromkeys(a for s in samples for a in user_audios(s)))[: args.limit]
@@ -39,7 +43,11 @@ def main() -> None:
                 batch = todo[i : i + args.batch_size]
                 waves = [read_wav(audio_path(args.root, args.split, a)) for a in batch]
                 seconds += sum(len(w) for w in waves) / 16000
-                for a, text in zip(batch, asr.transcribe(waves)):
+                texts = asr.transcribe(waves)
+                if args.tta:
+                    variants = [asr.transcribe([change_speed(w, f) for w in waves]) for f in args.tta]
+                    texts = [consensus([t, *(v[i] for v in variants)], args.tta_weights or None) for i, t in enumerate(texts)]
+                for a, text in zip(batch, texts):
                     f.write(json.dumps({"audio": a, "text": text}, ensure_ascii=False) + "\n")
                     done[a] = text
                 f.flush()
@@ -52,8 +60,10 @@ def main() -> None:
         finals = {s["audio"] for s in samples}
         for name, keys in (("all", audios), ("final request", [a for a in audios if a in finals]), ("history turns", [a for a in audios if a not in finals])):
             if keys:
-                score, words = wer([gold[a] for a in keys], [done[a] for a in keys])
-                print(f"WER {name:<14}: {100 * score:.2f}%  ({len(keys)} clips, {words} words)")
+                refs, hyps = [gold[a] for a in keys], [done[a] for a in keys]
+                score, words = wer(refs, hyps)
+                norm, _ = wer(refs, hyps, canonical=True)
+                print(f"WER {name:<14}: {100 * score:.2f}%  normalized {100 * norm:.2f}%  ({len(keys)} clips, {words} words)")
 
 
 if __name__ == "__main__":

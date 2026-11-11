@@ -12,6 +12,7 @@ from src.agent import AgentConfig, run_agent
 from src.examples import ExampleBank
 from src.data import DEFAULT_ROOT, gold_transcripts, load_catalog, load_samples, load_transcripts, open_env, read_ids, split_dir, tool_specs, user_audios
 from src.llm import build_llm
+from src.optfilter import OptFilter
 
 
 def validate_submission(root: Path, split: str, path: Path) -> int:
@@ -40,9 +41,17 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=None, help="Default: outputs/<split>/submission.jsonl")
     parser.add_argument("--max-steps", type=int, default=AgentConfig.max_steps)
     parser.add_argument("--time-limit", type=float, default=AgentConfig.time_limit)
+    parser.add_argument("--prompt", choices=["en", "vi"], default=AgentConfig.prompt, help="en: English rules + 22-day date table + date hints; vi: the original Vietnamese prompt")
+    parser.add_argument("--opt-filter", type=float, default=AgentConfig.opt_filter, help="Drop optional arguments that gold passes in fewer than this share of a tool's calls (0 = off)")
+    parser.add_argument("--guards", action=argparse.BooleanOptionalAction, default=AgentConfig.guards, help="Plain-text question sent back once, hints for missing tools and empty results, stop when stuck")
+    parser.add_argument("--block-repeats", action=argparse.BooleanOptionalAction, default=AgentConfig.block_repeats, help="Skip an exact repeat of any executed call (off: only reads since the last write)")
+    parser.add_argument("--rules", action=argparse.BooleanOptionalAction, default=AgentConfig.rules, help="No query on contacts.search for a mail draft or after an empty answer, no date range on list_events without a date in the request, tool-specific empty hints, block a tool after two empty answers")
+    parser.add_argument("--offset-hints", action="store_true", help="With --rules: spell out 'before / after N minutes' phrases in the request (off by default: no measured gain)")
+    parser.add_argument("--ask-ends-run", action="store_true", help="sys.ask_missing_info ends the sample (the old rule); by default the LLM goes on with the other parts of the request")
     parser.add_argument("--no-validate", action="store_true", help="Skip the zaic_tools schema check of the output")
     parser.add_argument("--n-examples", type=int, default=AgentConfig.n_examples, help="Few-shot examples per request (0 = none)")
-    parser.add_argument("--bank-ids", type=Path, default=Path("splits/train_fit.txt"), help="Labelled train samples the few-shot examples come from")
+    parser.add_argument("--bank-ids", default="splits/train_fit.txt", help="Labelled train samples the few-shot examples and the OptFilter statistics come from: "
+                        "a file of ids, or 'all' for every train sample (use it for public/private runs, never when scoring on train)")
     args = parser.parse_args()
 
     samples = load_samples(args.root, args.split, read_ids(args.ids) if args.ids else None)
@@ -52,8 +61,11 @@ def main() -> None:
     if missing:
         parser.error(f"{len(missing)} audio files have no transcript, e.g. {missing[0]}")
     llm = build_llm(args.llm, samples)
-    config = AgentConfig(max_steps=args.max_steps, time_limit=args.time_limit, n_examples=args.n_examples)
-    bank = ExampleBank(load_samples(args.root, "train", read_ids(args.bank_ids))) if args.n_examples else None
+    config = AgentConfig(max_steps=args.max_steps, time_limit=args.time_limit, n_examples=args.n_examples, prompt=args.prompt, opt_filter=args.opt_filter,
+                         guards=args.guards, block_repeats=args.block_repeats, ask_ends_run=args.ask_ends_run, rules=args.rules, offset_hints=args.offset_hints)
+    bank_samples = load_samples(args.root, "train", None if args.bank_ids == "all" else read_ids(Path(args.bank_ids))) if (args.n_examples or args.opt_filter) else []
+    bank = ExampleBank(bank_samples) if args.n_examples else None
+    optf = OptFilter(bank_samples, specs, args.opt_filter) if args.opt_filter else None
 
     out = args.out or Path("outputs") / args.split / "submission.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -61,7 +73,7 @@ def main() -> None:
     stops, times = Counter(), []
     with open(out, "w", encoding="utf-8") as sub, open(trace_path, "w", encoding="utf-8") as trace:
         for i, sample in enumerate(samples, 1):
-            result = run_agent(sample, llm, open_env(args.root, args.split, sample["id"]), specs, transcripts, config, bank)
+            result = run_agent(sample, llm, open_env(args.root, args.split, sample["id"]), specs, transcripts, config, bank, optf)
             sub.write(json.dumps(result.submission_line(), ensure_ascii=False) + "\n")
             trace.write(json.dumps(result.__dict__, ensure_ascii=False) + "\n")
             sub.flush()

@@ -7,6 +7,7 @@ SYS_TOOLS = ("sys.ask_missing_info",)  # always available, even though they are 
 
 # Characters per token for the fallback estimate (Vietnamese text + JSON); replaced by the real tokenizer on the GPU backend.
 CHARS_PER_TOKEN = 3.0
+OBS_CHARS = 6000  # a tool result longer than this is cut in the prompt (the fine-tuned model was trained on prompts built this way)
 
 
 def installed_tool_names(sample: Dict[str, Any]) -> List[str]:
@@ -19,35 +20,26 @@ def available_tools(sample: Dict[str, Any], specs: Dict[str, Dict[str, Any]]) ->
     return [specs[name] for name in installed_tool_names(sample) if name in specs]
 
 
-def _clean_property(prop: Dict[str, Any]) -> Dict[str, Any]:
-    """Drop scorer-only keys (x-match, x-ref); keep everything the validator checks."""
-    out = {k: v for k, v in prop.items() if not k.startswith("x-")}
-    if isinstance(out.get("items"), dict):
-        out["items"] = _clean_property(out["items"])
-    return out
+def _clean(value: Any) -> Any:
+    """Drop scorer-only keys (x-match, x-ref, x-one-of) at every level; keep everything the validator checks."""
+    if isinstance(value, dict):
+        return {k: _clean(v) for k, v in value.items() if not k.startswith("x-")}
+    if isinstance(value, list):
+        return [_clean(v) for v in value]
+    return value
 
 
 def function_spec(spec: Dict[str, Any]) -> Dict[str, Any]:
-    """Catalog tool spec -> OpenAI-style function spec, the format HF chat templates take via `tools=`."""
+    """Catalog tool spec -> OpenAI-style function spec, the format HF chat templates take via `tools=`.
+
+    The description is the catalog's own plus the x-one-of rule; the `returns` text is not added (the SFT model never saw it).
+    """
     params = spec.get("parameters", {})
     description = spec.get("description", "")
     one_of = params.get("x-one-of")
-    if one_of and "một trong" not in description:
-        description += ". Bắt buộc một trong: " + " | ".join("+".join(group) for group in one_of)
-    if spec.get("returns"):
-        description += f". Trả về: {spec['returns']}"
-    return {
-        "type": "function",
-        "function": {
-            "name": spec["name"],
-            "description": description,
-            "parameters": {
-                "type": "object",
-                "properties": {name: _clean_property(p) for name, p in params.get("properties", {}).items()},
-                "required": list(params.get("required", [])),
-            },
-        },
-    }
+    if one_of:
+        description += " (requires one of: " + " / ".join(" + ".join(group) for group in one_of) + ")"
+    return {"type": "function", "function": {"name": spec["name"], "description": description, "parameters": _clean(params)}}
 
 
 def function_specs(specs: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -89,6 +81,11 @@ def compact_listing(functions: Sequence[Dict[str, Any]]) -> str:
 
 def to_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def observation(value: Any) -> str:
+    """A tool result as the model reads it: plain json.dumps (default separators), cut at OBS_CHARS."""
+    return json.dumps(value, ensure_ascii=False)[:OBS_CHARS]
 
 
 def estimate_tokens(messages: Sequence[Dict[str, Any]], functions: Sequence[Dict[str, Any]] = ()) -> int:

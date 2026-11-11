@@ -32,8 +32,8 @@ PYTHONPATH=. .venv/Scripts/python scripts/make_splits.py
 # 3. Score a submission on train, optionally on a subset
 PYTHONPATH=. .venv/Scripts/python scripts/evaluate.py --pred outputs/dev/submission.jsonl --ids splits/dev.txt
 
-# 4. Run the agent (MockLLM replays gold: pipeline check, must score 100) and score it
-PYTHONPATH=. .venv/Scripts/python scripts/predict.py --ids splits/dev.txt --llm mock --out outputs/dev_mock/submission.jsonl
+# 4. Run the agent (MockLLM replays gold: pipeline check, scores 100 with the filter and repeat blocking off) and score it
+PYTHONPATH=. .venv/Scripts/python scripts/predict.py --ids splits/dev.txt --llm mock --opt-filter 0 --no-block-repeats --out outputs/dev_mock/submission.jsonl
 PYTHONPATH=. .venv/Scripts/python scripts/evaluate.py --pred outputs/dev_mock/submission.jsonl --ids splits/dev.txt
 
 # 5. Organisers' schema check of a submission (run from data/lifemate)
@@ -41,6 +41,35 @@ PYTHONUTF8=1 PYTHONPATH=public_test python -m zaic_tools --split public_test --r
 ```
 
 On Windows set `PYTHONUTF8=1` when printing Vietnamese to the console.
+
+## Agent options (v3)
+
+`scripts/predict.py` defaults to the measured setup; each piece can be switched off to compare:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--prompt en\|vi` | `en` | English rules, 23-row date table with week labels, date hints computed from the request (`src/prompts.py`, `src/dates.py`); `vi` is the original Vietnamese prompt |
+| `--opt-filter T` | `0.2` | drop optional arguments that gold passes in fewer than `T` of a tool's calls (`src/optfilter.py`); `0` = off |
+| `--guards` / `--no-guards` | on | send a plain-text question back once (the LLM must call `sys.ask_missing_info`), list the tools when a missing one is called, hint on empty look-ups, stop after two dead steps |
+| `--rules` / `--no-rules` | on | `src/rules.py`: no query on `contacts.search` for a mail draft or after an empty answer, no date range on `list_events` without a date in the request, tool-specific hints for empty results, a tool is blocked after two empty answers |
+| `--offset-hints` | off | with rules: spell out "before / after N minutes" in the request (no measured gain) |
+| `--block-repeats` / `--no-block-repeats` | on | skip any exact repeat of an executed call (off: only reads since the last write) |
+| `--ask-ends-run` | off | `sys.ask_missing_info` ends the sample; by default the LLM goes on with the other parts of the request |
+| `--bank-ids all` | `splits/train_fit.txt` | the examples and the filter statistics come from every train sample; use it for public/private runs, never when scoring on train |
+
+## Best model so far: LoRA SFT at strength 0.75 (public 54.63)
+
+Qwen3.5-4B fine-tuned with LoRA on the 1,061 `sft_train` rows (code in the team member's `run/sft/`, not in this repo), merged into the base weights at strength 0.75 (same 4.66B parameters). The weights are not in git; to rebuild them from the trained `lora_final.pt`:
+
+```bash
+PYTHONPATH=. .venv/bin/python scripts/merge_lora.py --lora <lora_final.pt>     # -> models/lifemate-sft-lam0.75 (--lam 0.75 by default)
+PYTHONPATH=. .venv/bin/python scripts/predict.py --split public_test --llm configs/qwen3.5-4b-sft.json \
+    --transcripts outputs/transcripts/<asr cache>.jsonl --bank-ids all --out outputs/public_sft/submission.jsonl
+```
+
+The model was trained on the exact prompts `src/` builds, so these must stay byte-identical unless it is trained again: the system prompt and examples, the BM25 retrieval over words and word pairs (`src/examples.py`), the tool descriptions (the catalog's own text plus the x-one-of rule, no `returns`), and tool results as `json.dumps` cut at 6,000 characters (`src/tools.py: observation`). This was checked against the pipeline that produced the scores: 300 dev samples and 634 public samples, 3,170 steps, identical text after the chat template, identical calls and `state_hash`.
+
+Measurements, failure analysis and next steps: [docs/RESULTS.md](docs/RESULTS.md). The HTML reports in `docs/` explain the algorithm (`report.html`) and the task from scratch (`bai_toan.html`).
 
 ## GPU machine (Vast.ai)
 
@@ -61,6 +90,9 @@ bash scripts/sync_vast.sh pull           # outputs/ back to the local machine
 
 GPU stack: vllm 0.31.0, torch 2.13.0 (CUDA 13.0, NVIDIA driver >= 580), transformers 5.17.0. LLM backends are JSON configs in `configs/`
 (`engine`: `vllm` or `hf`; `tool_mode`: `native` passes the tools to the chat template, `text` lists them compactly in the system prompt).
+
+`docs/report.html` section 2.1 shows the exact prompt of one sample; regenerate it after a prompt change with
+`PYTHONPATH=. python scripts/render_prompt.py --id train_0070 --template <chat_template.jinja of Qwen/Qwen3.5-4B>` (needs `../data/lifemate`, jinja2).
 
 ## Splits
 
