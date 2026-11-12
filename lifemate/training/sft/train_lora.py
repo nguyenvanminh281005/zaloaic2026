@@ -65,6 +65,24 @@ def lora_modules(model):
     return [(n, m) for n, m in model.named_modules() if isinstance(m, LoRALinear)]
 
 
+def load_lora(model, path):
+    """--init_lora: start from a finished LoRA (lora_final.pt of another run, same rank, alpha and target layers) instead of a fresh one."""
+    saved = torch.load(path, map_location="cpu")
+    mods = dict(lora_modules(model))
+    if set(saved) != set(mods):
+        raise SystemExit(f"--init_lora {path}: its {len(saved)} LoRA modules are not this model's {len(mods)} (names differ, e.g. "
+                         f"{sorted(set(saved) ^ set(mods))[:3]}); same --rank/--alpha as that run?")
+    with torch.no_grad():
+        for n, m in mods.items():
+            p = saved[n]
+            if p["a"].shape != m.a.shape or p["b"].shape != m.b.shape or abs(p["scale"] - m.scale) > 1e-9:
+                raise SystemExit(f"--init_lora {path}: {n} has shapes {tuple(p['a'].shape)}/{tuple(p['b'].shape)}, scale {p['scale']}; "
+                                 f"this run has {tuple(m.a.shape)}/{tuple(m.b.shape)}, scale {m.scale}")
+            m.a.copy_(p["a"].to(m.a.device, m.a.dtype))
+            m.b.copy_(p["b"].to(m.b.device, m.b.dtype))
+    print(f"initial LoRA: {len(mods)} modules loaded from {path} (a fresh optimizer and a new warmup/cosine schedule start from them)", flush=True)
+
+
 def read(path):
     return [json.loads(l) for l in open(path, encoding="utf-8")]
 
@@ -114,6 +132,7 @@ def main():
     ap.add_argument("--log_every", type=int, default=20)
     ap.add_argument("--dtype", default="bfloat16")
     ap.add_argument("--save_every", type=int, default=250, help="samples between LoRA checkpoints (lora_latest.pt, overwritten); 0 = off")
+    ap.add_argument("--init_lora", help="start from this lora_*.pt (continue the training of a finished run; optimizer and schedule start fresh)")
     ap.add_argument("--no_merge", action="store_true")
     ap.add_argument("--longest_first", type=int, default=0, help="test only: the N longest samples go first (with --stop_after N: does the worst case fit in memory?)")
     ap.add_argument("--stop_after", type=int, default=0, help="test only: stop after this many samples; order, learning-rate schedule and losses stay those of the full run, so the first lines can be compared with another run's log")
@@ -132,6 +151,8 @@ def main():
     for p in model.parameters():
         p.requires_grad_(False)
     targets = add_lora(model, a.rank, a.alpha, a.dropout)
+    if a.init_lora:
+        load_lora(model, a.init_lora)
     params = [p for _, m in lora_modules(model) for p in (m.a, m.b)]
     print(f"LoRA r={a.rank} alpha={a.alpha} on {len(targets)} linear layers, e.g. {targets[:3]}; trainable {sum(p.numel() for p in params) / 1e6:.1f}M", flush=True)
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})

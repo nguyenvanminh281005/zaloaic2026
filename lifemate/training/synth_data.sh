@@ -28,7 +28,8 @@
 # so the A/B on dev stays clean), N_PARA (1) and N_NEW (2) texts per source, LIMIT (first K sources), RULE (strict | agree | hybrid; round 1 used agree), C_MODEL (the merged
 # model of solver a, default outputs/sft/v4_mix25/merged), CONC_GEN (16), plus the Gemma settings of gemma_lib.sh (GEMMA, GEMMA_GPU_UTIL, GEMMA_KV...).
 # Time on one H100, guessed from the dev runs (300 samples: Gemma ~13.5 min, C a few minutes): 1,061 sources x 3 texts = ~3,200 rows ->
-# gen ~20-30 min, label_gemma ~2-2.5 h, label_c ~20-30 min. Each stage resumes nothing except gen (an existing gen.jsonl is continued).
+# gen ~20-30 min, label_gemma ~2-2.5 h, label_c ~20-30 min. Each stage resumes nothing except gen (an existing gen.jsonl is continued) and the labelling
+# stages with LABEL_CHUNK=N (N rows per run, finished chunks are kept and skipped on a rerun; invent_data.sh uses it).
 #
 # A/B on dev afterwards (variant C recipe on the 1,061 samples + the kept synthetic rows, ~45 min with the fla env, then the usual dev eval):
 #   GPU_ID=5 VLLM_PORT=62556 SYNTH=synth1 SFT_NAME=v6_synth1 GOLD_SHARE=0.25 LAMS=1.0 \
@@ -66,9 +67,40 @@ PY
 label_run() {  # out_dir, then the backend flags
   local d=$1; shift
   mkdir -p "$d"
-  "$PYTHON" lifemate.py llm --data "$ROOT_DATA" --mode gold --select "$D/ids_synth.txt" "${POOL_ARGS[@]}" \
-    --lang en4 --shots 3 --opt_filter 0.2 --guards --rules --template_kwargs '{"enable_thinking": false}' --out "$d/preds_gold.jsonl" "$@" 2>&1 \
-    | grep --line-buffered -v "^\[gold\]   " | tee "$d/run.log"
+  local ids="$D/ids_synth.txt" chunk="${LABEL_CHUNK:-0}"
+  local common=(--data "$ROOT_DATA" --mode gold "${POOL_ARGS[@]}" --lang en4 --shots 3 --opt_filter 0.2 --guards --rules --template_kwargs '{"enable_thinking": false}')
+  if [ "$chunk" -le 0 ]; then  # one run over every row; the predictions are written at the end, so an interrupted run starts again
+    "$PYTHON" lifemate.py llm "${common[@]}" --select "$ids" --out "$d/preds_gold.jsonl" "$@" 2>&1 | grep --line-buffered -v "^\[gold\]   " | tee "$d/run.log"
+    return
+  fi
+  # LABEL_CHUNK=N: N rows per run, each chunk's predictions kept in $d/chunks/cNNN/ when it finishes; a rerun skips the finished chunks, so an
+  # interruption costs at most one chunk. A chunk counts as finished only with one prediction line per id. Afterwards the chunks are joined in
+  # order into $d/preds_gold.jsonl (what `select` reads); that file is only written once every chunk is complete.
+  local cd="$d/chunks"
+  mkdir -p "$cd"
+  if [ -f "$cd/ids.copy" ] && ! cmp -s "$cd/ids.copy" "$ids"; then
+    echo "$ids changed since the chunks of $d were made: delete $cd (and $d/preds_gold.jsonl) to label again from the start"; exit 2
+  fi
+  if [ ! -f "$cd/ids.copy" ]; then
+    rm -f "$cd"/c*.ids
+    split -l "$chunk" -d -a 3 --additional-suffix=.ids "$ids" "$cd/c"
+    cp "$ids" "$cd/ids.copy"
+  fi
+  local f b total=0 skipped=0 n_chunks
+  n_chunks=$(ls "$cd"/c*.ids | wc -l)
+  for f in "$cd"/c*.ids; do
+    b="${f%.ids}"
+    total=$((total + 1))
+    if [ -s "$b/preds_gold.jsonl" ] && [ "$(grep -c . "$b/preds_gold.jsonl")" -eq "$(grep -c . "$f")" ]; then skipped=$((skipped + 1)); continue; fi
+    echo "[label] chunk $total/$n_chunks ($(grep -c . "$f") rows, $skipped already done) -> $b"
+    mkdir -p "$b"
+    "$PYTHON" lifemate.py llm "${common[@]}" --select "$f" --out "$b/preds_gold.jsonl" "$@" 2>&1 | grep --line-buffered -v "^\[gold\]   " | tee -a "$d/run.log"
+    [ "$(grep -c . "$b/preds_gold.jsonl" 2>/dev/null || echo 0)" -eq "$(grep -c . "$f")" ] || { echo "chunk $b incomplete: see $d/run.log"; exit 1; }
+  done
+  cat "$cd"/c*/preds_gold.jsonl > "$d/preds_gold.jsonl.tmp"
+  [ "$(grep -c . "$d/preds_gold.jsonl.tmp")" -eq "$(grep -c . "$ids")" ] || { echo "joined predictions: wrong line count"; exit 1; }
+  mv "$d/preds_gold.jsonl.tmp" "$d/preds_gold.jsonl"
+  echo "[label] $d/preds_gold.jsonl: $(grep -c . "$d/preds_gold.jsonl") rows from $n_chunks chunks"
 }
 
 stage_gen() {

@@ -5,7 +5,7 @@
 > Kế hoạch trực quan: https://claude.ai/artifact/PsR3c7swuKb4sYhbvJMmJp
 > Ghi chú cho Claude Code: [CLAUDE.md](CLAUDE.md)
 
-**Đang làm:** Bước 6 (11/11). Bản tốt nhất: Qwen3.5-4B + LoRA `v8_full_synth12` (1.545 mẫu train đọc qua ASR k-fold + 5.988 mẫu tổng hợp, gộp hệ số 1,0) + ASR `G1F2DM1_optuna_tta7` của bạn + các luật bằng mã (timeguard, moneyguard, recheck-new, opt-keep-said): **public 65,54** (ASR `D_specaug_e8_tta`: 64,38; điểm ASR-LLM tăng nhờ ASR và dữ liệu, mọi thử nghiệm đổi LLM khác từ 10/11 đều hòa hoặc giảm). `src/` đã khớp từng ký tự với pipeline đã đo (634/634 mẫu public); code huấn luyện nằm ở `training/` (xem `training/README.md`). Việc tiếp theo: **Docker offline chưa dựng** (hạn 16/11 23:59): predict.py chạy từng mẫu, ASR của bạn (trọng số, mã TTA, mã huấn luyện), `training_code/` cho BTC tái tạo, đo độ trễ ≤ 30 giây/mẫu trên GPU giống A30 và kiểm tra tương thích CUDA/Blackwell. Chi tiết: [docs/RESULTS.md](docs/RESULTS.md).
+**Đang làm:** Bước 6 (12/11). Bản tốt nhất: Qwen3.5-4B, trọng số là trung bình đều của hai LoRA đã gộp hệ số 1,0 (`v8_full_synth12`: 1.545 mẫu train đọc qua ASR k-fold + 5.988 mẫu tổng hợp; `v17_full_aug`: v8 + 630 mẫu augmentation của bạn) = **v18**, + ASR `G1F2DM1_optuna_tta7` của bạn + các luật bằng mã (timeguard, moneyguard, recheck-new, opt-keep-said): **public 66,60** (v17 66,14, v8 65,54, cùng ASR; ba bản hòa trong nhiễu ±1,4; ASR `D_specaug_e8_tta`: v8 64,38; mọi thử nghiệm đổi LLM khác từ 10/11 đều hòa hoặc giảm). `src/` đã khớp từng ký tự với pipeline đã đo (634/634 mẫu public); code huấn luyện nằm ở `training/` (xem `training/README.md`), dựng v18 từ hai file LoRA bằng `scripts/build_v18.sh`. Việc tiếp theo: **Docker offline chưa dựng** (hạn 16/11 23:59): predict.py chạy từng mẫu, ASR của bạn (trọng số, mã TTA, mã huấn luyện), `training_code/` cho BTC tái tạo, đo độ trễ ≤ 30 giây/mẫu trên RTX 5090 32 GB theo hướng dẫn Docker (cũ ghi A30) và kiểm tra tương thích CUDA/Blackwell. Chi tiết: [docs/RESULTS.md](docs/RESULTS.md).
 
 > Quy ước git: mọi thay đổi chỉ nằm trong `lifemate/` (kể cả `lifemate/.gitignore`), không sửa file ở gốc repo hay `datamate/`, để không xung đột với nhóm DataMate.
 
@@ -56,7 +56,7 @@ zaloaic2026/
     │   └── predict.py          # ✅ chạy agent → submission.jsonl
     ├── splits/                 # ✅ danh sách id (có commit)
     ├── tests/                  # ✅ pytest
-    ├── configs/                # ✅ cấu hình LLM (*.json; v8: qwen3.5-4b-sft-v8.json)
+    ├── configs/                # ✅ cấu hình LLM (*.json; v8: qwen3.5-4b-sft-v8.json, v18: qwen3.5-4b-sft-v18.json)
     ├── training/               # ✅ code huấn luyện và đo của bản tốt nhất (xem training/README.md)
     ├── docker/
     ├── outputs/                # transcript, log, submission (KHÔNG commit)
@@ -229,6 +229,8 @@ Mỗi thay đổi: giả thuyết → chạy dev + app ẩn → chấm → đọ
 | 10/11 | `v8_full_synth12` | + vòng 2 tổng hợp (5.988 mẫu), FULL; thử và bỏ: nhiễu ASR trên mẫu tổng hợp 64,08, nhãn thầy Qwen3.5-27B 63,73, bộ agent v2 của bạn 63,01, ASR `avg_D_M1_tta` 63,98, n-best (không lợi) | | **64,33** | | các bản LLM trong nhiễu ±1,4 |
 | 11/11 | v8 + cờ | v8 + `--recheck-new --opt-keep-said` | | **64,38** | | hòa; giữ vì rẻ |
 | 11/11 | v8 + cờ + ASR G1F2DM1 | v8 + cờ + ASR `G1F2DM1_optuna_tta7` của bạn | | **65,54** | chưa đo (Docker) | cao nhất; +1,16 so với D_e8_tta chưa tách khỏi nhiễu; chưa có dev của ASR này |
+| 12/11 | v17 + cờ + ASR G1F2DM1 | v8 + 630 mẫu augmentation của bạn (FULL, 8.163 mẫu, `training/aug_exp.sh`) | | **66,14** | chưa đo | +0,60 so với v8, hòa |
+| 12/11 | **v18 (soup v8 + v17)** + cờ + ASR G1F2DM1 | trung bình trọng số đều của v8 và v17 (`scripts/soup.py`, không huấn luyện) | | **66,60** | chưa đo | cao nhất; +0,46 so với v17, +1,06 so với v8: hòa trong nhiễu; bỏ cùng lúc: app tự bịa (v14: 61,95 so với v6 63,85), prompt JSON 60,32 |
 | 11/11 | (bỏ) prompt JSON | cùng công thức v6, context và câu cuối dạng JSON | dev ASR 72,81 (v6 73,19) · unseen_apps 75,25 (v6 71,61) | **60,32** (v6 63,85) | | −3,5: bỏ; unseen_apps (144 mẫu) không dự đoán được public |
 
 WER trên audio dev (942 clip, chưa chuẩn hoá số ↔ chữ): whisper-large-v3-turbo 34,1% (có ảo giác, lặp) · Qwen3-ASR-0.6B 33,4% · **PhoWhisper-medium 28,1%**.

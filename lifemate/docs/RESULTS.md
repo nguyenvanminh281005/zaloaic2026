@@ -9,6 +9,52 @@ Cập nhật 29/10/2026. Điểm ở đây đo bằng pipeline Kaggle của Tân
 - So hai cấu hình bằng so cặp từng mẫu và khoảng tin cậy bootstrap 95%. Sai số lấy mẫu của một con số 300 mẫu khoảng ±2–2,5 điểm.
 - Greedy, tái lập được: các mẫu không bị thay đổi nào tác động cho đúng kết quả từng bit giữa hai lần chạy.
 
+## Bản tốt nhất (12/11): public 66,60, v18 = trung bình trọng số của v8 và v17
+
+Cấu hình: như mục dưới (11/11) nhưng trọng số LLM là **trung bình đều của hai mô hình đã gộp LoRA hệ số 1,0**: `v8_full_synth12` và `v17_full_aug` (v8 cộng 630 mẫu augmentation của bạn cùng đội, FULL, 8.163 mẫu). Prompt, truy hồi BM25, guard, luật và `src/` **không đổi** (chỉ đổi file trọng số: `configs/qwen3.5-4b-sft-v18.json`, dựng bằng `scripts/build_v18.sh`). Huấn luyện v17: `training/aug_exp.sh` (cần bộ augmentation của bạn ở `training/inputs/augmentation/`, không nằm trong git vì là dữ liệu dẫn xuất từ train); trộn: `training/soup_exp.sh`, `scripts/soup.py` (248 tensor có LoRA được lấy trung bình, 490 tensor còn lại giống nhau và chép nguyên; không đổi số tham số).
+
+| Bản (cùng ASR `G1F2DM1_optuna_tta7`, guard, `--recheck-new --opt-keep-said`) | Public |
+|---|---|
+| v8 | 65,54 |
+| v17 (v8 + 630 mẫu augmentation) | 66,14 |
+| **v18 (soup v8 + v17)** | **66,60** |
+
+Đọc: +0,60 (v17 so với v8) và +0,46 (v18 so với v17) đều nhỏ hơn nhiễu ±1,4, nên ba bản hòa nhau. Giữ soup vì không tệ hơn bản cha mẹ nào và vì v8, v17 ra lệnh khác nhau ở 235/634 mẫu public (37%; chỉ khoảng 5% do vLLM không tất định), tập trung ở mẫu gọi tool mới: 50% khác nhau so với 20% ở app quen. Soup khác v17 ở 160/634 mẫu và khác v8 ở 166/634. Cái giá khi nộp Docker: `training_code` phải tái hiện hai lần huấn luyện (khoảng 4 giờ mỗi lần trên một H100) cộng phép trộn. Chưa có dev của bản nào trong số này (v8, v17 học cả dev); chưa thử tỉ lệ trộn khác (thử nhiều tỉ lệ rồi chọn cao nhất là chọn theo nhiễu).
+
+**v17 trên public, theo nhóm mẫu** (số liệu tổng hợp, không nhãn; 634 mẫu):
+
+| Nhóm | Mẫu | Trống | Có hỏi lại | Lời gọi khác v8 |
+|---|---|---|---|---|
+| Chỉ app có trong train | 224 | 18 | 37 | 20% |
+| Gọi tool mới (34 tool, 481 lời gọi) | 271 | 0 | 24 | **50%** |
+| Cài app mới nhưng không gọi tool mới | 139 | 27 | 30 | 39% |
+
+Cả 45 bài trống đều là câu "Mình không làm được yêu cầu này"; 27 bài ở nhóm cài app mới mà không gọi tool mới (19% nhóm này, so với 8% ở app quen). Không có lời gọi bị từ chối do sai schema, không bị cắt; 2 bài kẹt. Nghĩa là phần mất điểm còn lại không phải lỗi định dạng mà là quyết định (làm hay hỏi, tool nào, tham số nào), đặc biệt ở tool chưa có ví dụ BM25 cùng app.
+
+**Lỗi có nhãn của bản gần nhất không FULL** (v14, cùng công thức v6, dev và unseen_apps chưa học; điểm mất trên 100 mẫu):
+
+| Kiểu lỗi | `unseen_apps` (73,1) | dev, ASR (75,5) |
+|---|---|---|
+| Hỏi lại sai lúc (nên hỏi mà làm, hoặc hỏi thừa) | **7,0** | 3,7 |
+| Ghi sai thời gian / ngày | 3,5 | 3,0 |
+| Ghi sai ID / đối tượng | 3,5 | 1,7 |
+| Ghi lệch văn bản tự do | 3,3 | 3,0 |
+| Lệnh đọc thừa, thiếu hoặc sai tham số | 3,9 | 3,4 |
+| Thiếu, thừa hoặc nhầm lệnh ghi | 4,2 | 3,1 |
+
+Trên `unseen_apps` 80,6% bài đúng trạng thái cuối nhưng điểm 73: phần chênh nằm ở lệnh đọc và văn bản tự do không khớp. Tham số tùy chọn của lệnh đọc (`find_bikes.near`, `library.search.query`, `list_events.date_from`) sai theo cả hai hướng nên không sửa bằng một luật. Tên riêng bị ASR làm hỏng vẫn còn ("Cô giáo Mai" thành "Cô giáo Mưa").
+
+**v17 trên chính các mẫu train** (1.545 mẫu, đã học cả hai bản; `training/train_eval.sh` với `ALL=1`): sai 89 mẫu khi đọc chữ chuẩn và 195 khi đọc transcript ASR k-fold (207 bài sai ở ít nhất một lần chạy). Đây là thứ mô hình không học được dù đã thấy đáp án: nhãn không nhất quán, quy ước dữ liệu không dạy, phép tính giờ và đơn vị (ví dụ ba mẫu ở bảng lỗi của v8 bên dưới). Trang HTML liệt kê từng ca nằm ở `outputs/train_eval_v17_full_aug_all/errors.html` (chứa dữ liệu cuộc thi, giữ cục bộ).
+
+**Đã thử từ 11/11 và bỏ** (public, cùng ASR hoặc so với bản đối chiếu): prompt JSON 60,32 (v6 63,85); dữ liệu app tự bịa `invent_data.sh` 61,95 (v6 63,85; dev và `unseen_apps` tăng +1,5 đến +2,3 trong khoảng tin cậy chứa 0, public ngược hướng; bản FULL chưa huấn luyện vì card thiếu bộ nhớ); n-best ASR bằng beam không lợi; vote nhiều quỹ đạo 0 (đáp án đúng thường nằm ở thiểu số).
+
+**Hướng còn lại, xếp theo chi phí trên lợi ích** (căn cứ bài báo đã đọc 12/11; chưa cái nào thử):
+1. Dựng Docker (rủi ro lớn nhất còn lại).
+2. ASR vẫn là đòn bẩy duy nhất đã chứng minh; cần dev của `G1F2DM1_optuna_tta7` để có phép đo có nhãn.
+3. Demo tool mới lúc suy luận (Play2Prompt, ACL 2025 Findings): gọi thử từng tool không có ví dụ BM25 trên bản sao môi trường, dùng 1–2 lệnh chạy được làm ví dụ, cache theo app. Bài báo ghi +3,7 đến +4,9 cho mô hình 8B chỉ riêng phần demo, nhưng trên benchmark tool tiếng Anh; với mô hình đã SFT mong đợi thực tế khoảng 0 đến +2. Cần hỏi BTC xem có hợp lệ không, và chỉ đo được trên 144 mẫu `unseen_apps` (CI khoảng ±5) bằng mô hình không FULL.
+4. Sửa tên theo ngữ âm từ kết quả tool: lợi ích nhỏ (kích hoạt ở 3/300 mẫu dev).
+Không nên: quét rank / lr / epoch (4–6 giờ mỗi lần, chỉ đo được ở public nhiễu ±1,4), trộn corpus function-calling công khai (tiếng Anh, khác định dạng; app tự bịa đã ngược), bật thinking hoặc tự phản tư (mô hình nhỏ thường không lợi).
+
 ## Bản tốt nhất (11/11): public 65,54
 
 Cấu hình: Qwen3.5-4B + LoRA `v8_full_synth12` (hệ số 1,0; công thức và cách dựng lại ở [../training/README.md](../training/README.md)) + transcript ASR `G1F2DM1_optuna_tta7` của bạn cùng đội + guard và luật bằng mã mặc định bật (`src/agent.py`, `scripts/predict.py` không cần cờ). `src/` phát lại đầu ra thô của hai lần chạy đã ghi (65,54 và 64,38) cho kết quả **trùng 634/634 mẫu public**: văn bản chat của từng bước, danh sách lời gọi và `state_hash`. Kiểm tra cần dữ liệu cuộc thi nên không phải unit test; unit test (`tests/`, 78 test) phủ từng guard.
@@ -60,7 +106,7 @@ Ba ví dụ từ tập train (phép tính sau câu tự sửa, model sai dù đ�
 
 Cả ba là số học trên giờ và đơn vị sau khi người nói đổi ý, đúng nhóm mà `timeguard` chỉ phủ được một phần (nó chỉ sửa một giờ đồng hồ rõ ràng, không sửa độ dài hay đổi đơn vị). Đây là chỗ còn lại lớn nhất của phía LLM; thêm dữ liệu hỏi lại hay đổi prompt không giúp (v12 thêm dữ liệu agent: hỏi lại tăng 14,0 → 15,5%, điểm giảm).
 
-**Đã thử và không giúp** (public, cùng ASR D_specaug_e8_tta, so với v8 64,33 hoặc v6 63,85): nhiễu ASR trên chữ tổng hợp 64,08; nhãn thầy Qwen3.5-27B 63,73; thêm 2.000 mẫu agent v2 của bạn 63,01 (hỏi lại tăng); thêm 630 mẫu augmentation của bạn (chưa đo xong khi viết); ASR n-best trong prompt (dev không lợi); gợi ý tên gần âm từ kết quả tool (kích hoạt 3/300 mẫu); **prompt JSON 60,32** (−3,5 so với v6; dev ASR 72,81 so với 73,19; unseen_apps 75,25 so với 71,61 là nhiễu của 144 mẫu, và khoảng cách dev–public rộng ra 9,3 → 12,5). Bài học: `unseen_apps` không dự đoán được public; chỉ coi một thay đổi là thật khi public lệch quá khoảng 1,5.
+**Đã thử và không giúp** (public, cùng ASR D_specaug_e8_tta, so với v8 64,33 hoặc v6 63,85): nhiễu ASR trên chữ tổng hợp 64,08; nhãn thầy Qwen3.5-27B 63,73; thêm 2.000 mẫu agent v2 của bạn 63,01 (hỏi lại tăng); thêm 630 mẫu augmentation của bạn 66,14 với ASR `G1F2DM1` (v8 65,54: +0,60, hòa; đã vào v17 và soup v18, xem mục 12/11); ASR n-best trong prompt (dev không lợi); gợi ý tên gần âm từ kết quả tool (kích hoạt 3/300 mẫu); **prompt JSON 60,32** (−3,5 so với v6; dev ASR 72,81 so với 73,19; unseen_apps 75,25 so với 71,61 là nhiễu của 144 mẫu, và khoảng cách dev–public rộng ra 9,3 → 12,5). Bài học: `unseen_apps` không dự đoán được public; chỉ coi một thay đổi là thật khi public lệch quá khoảng 1,5.
 
 **Chưa làm hoặc chưa đo:** Docker offline và độ trễ từng mẫu trên GPU giống A30 (tuần cuối); app tự bịa (dữ liệu tổng hợp trên app chưa có trong train, nhắm vào `unseen_apps` đứng yên ở 71,6): viết xong, chưa chạy; trọng số, mã TTA và mã huấn luyện của ASR bạn.
 

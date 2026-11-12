@@ -61,32 +61,41 @@ On Windows set `PYTHONUTF8=1` when printing Vietnamese to the console.
 | `--ask-ends-run` | off | `sys.ask_missing_info` ends the sample; by default the LLM goes on with the other parts of the request |
 | `--bank-ids all` | `splits/train_fit.txt` | the examples and the filter statistics come from every train sample; use it for public/private runs, never when scoring on train |
 
-## Best configuration so far: v8_full_synth12 + the friend's ASR (public 65.54)
+## Best configuration so far: v18 (soup of v8 and v17) + the friend's ASR (public 66.60)
 
-Qwen3.5-4B (4.66B) with a LoRA trained on all 1,545 train rows (read through k-fold ASR transcripts, a quarter with the gold text) plus 5,988 synthetic rows
-(train requests rewritten or invented by Gemma 4 31B, kept when two solvers agree), merged at strength 1.0. The training code is in
-[training/](training/README.md) (recipe, rebuild order, what each piece contributed). The weights are not in git. Run it with every guard on (the defaults):
+Qwen3.5-4B (4.66B parameters, one model: no extra weights) whose weights are the **equal average of two fine-tunes**, both merged at strength 1.0:
+
+- **v8** = LoRA on all 1,545 train rows (read through k-fold ASR transcripts, a quarter with the gold text) + 5,988 synthetic rows (train requests rewritten or invented
+  by Gemma 4 31B, kept when two solvers reach the same final state);
+- **v17** = the same recipe + 630 augmentation rows of the failed train cases (paraphrases, other names / brands / rooms, other numbers and dates; the friend's
+  `augmentation`, imported with `training/tools/synth_import.py`).
+
+Averaging the two (`scripts/soup.py`) costs no training and no parameters. The training code is in [training/](training/README.md) (recipe, rebuild order, what each piece
+contributed). The weights are not in git. Inference code and prompt are the same as for v8: only the weights changed. Run it with every guard on (the defaults):
 
 ```bash
-PYTHONPATH=. python scripts/merge_lora.py --lora <lora_final.pt> --lam 1.0 --out models/lifemate-v8
-PYTHONPATH=. python scripts/predict.py --split public_test --llm configs/qwen3.5-4b-sft-v8.json \
-    --transcripts outputs/transcripts/<asr cache>.jsonl --bank-ids all --out outputs/public_v8/submission.jsonl
+bash scripts/build_v18.sh <v8 lora_final.pt> <v17 lora_final.pt>      # merges both at 1.0 and averages them -> models/lifemate-v18
+PYTHONPATH=. python scripts/predict.py --split public_test --llm configs/qwen3.5-4b-sft-v18.json \
+    --transcripts outputs/transcripts/<asr cache>.jsonl --bank-ids all --out outputs/public_v18/submission.jsonl
 ```
 
-| Public score (634 samples, noise about +-1.4) | |
+| Public score (634 samples, noise about +-1.4; same ASR `G1F2DM1_optuna_tta7`, guards, `--recheck-new --opt-keep-said`) | |
 |---|---|
-| v8 + friend's ASR `G1F2DM1_optuna_tta7` + guards + `--recheck-new --opt-keep-said` (the defaults) | **65.54** |
-| same with ASR `D_specaug_e8_tta` | 64.38 (64.33 without the two flags) |
-| same with ASR `avg_D_M1_tta` | 63.98 |
+| **v18 = soup of v8 and v17** | **66.60** |
+| v17 (v8 + 630 augmentation rows) | 66.14 |
+| v8 (`configs/qwen3.5-4b-sft-v8.json`) | 65.54 |
+| v8 with ASR `D_specaug_e8_tta` 64.38; with `avg_D_M1_tta` 63.98 | |
 | earlier: v6 (round 1 only) 63.85, LoRA at strength 0.75 on gold text 54.63, base model 41.09 | |
 
-The 1.16 points between the two ASR sets are not separable from public noise on their own (174 of 634 samples change their calls; about 30 would change from vLLM
-non-determinism alone). Failure analysis and the measurements behind every default: [docs/RESULTS.md](docs/RESULTS.md), section "Bản tốt nhất (11/11)".
+None of the differences between v8, v17 and v18 (+0.60, +0.46) is separable from public noise on its own; the soup is kept because it is not worse than either parent and
+the parents disagree on 50% of the samples that call tools unseen in training (20% elsewhere), where averaging should reduce variance. Tried and dropped since: JSON prompt
+60.32, invented-app synthetic data 61.95 (v6 63.85), agent-v2 data 63.01. Failure analysis and the measurements behind every default: [docs/RESULTS.md](docs/RESULTS.md),
+sections "Bản tốt nhất (12/11)" and "Bản tốt nhất (11/11)".
 
 The model was trained on the exact prompts `src/` builds, so these must stay byte-identical unless it is trained again: the system prompt and examples, the BM25
 retrieval over words and word pairs (`src/examples.py`), the tool descriptions (the catalog's own text plus the x-one-of rule, no `returns`), and tool results as
 `json.dumps` cut at 6,000 characters (`src/tools.py: observation`). Parity with the pipeline that produced the scores (`training/lifemate.py`) was checked on the
-634 public samples by replaying the recorded raw model outputs of the 65.54 and 64.38 runs through `src/agent.py`: chat messages of every step, tool calls and
+634 public samples by replaying the recorded raw model outputs of the v8 runs (65.54, 64.38; the prompt and the agent do not depend on the weights, so v17 and v18 use the same path) through `src/agent.py`: chat messages of every step, tool calls and
 `state_hash` identical in 634 of 634 (the check needs the competition data and is not a unit test; the unit tests in `tests/` cover each guard).
 
 The HTML reports in `docs/` explain the algorithm (`report.html`) and the task from scratch (`bai_toan.html`). The earlier model (LoRA at 0.75, public 54.63) is still
