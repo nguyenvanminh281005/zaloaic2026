@@ -20,10 +20,14 @@ import math
 import random
 from typing import Optional, Tuple, Union
 
-import k2
 import torch
 import torch.nn as nn
 from torch import Tensor
+
+try:  # k2 kernels are only needed for training (custom backward); inference uses the torch formulas below
+    import k2
+except ImportError:  # pragma: no cover
+    k2 = None
 from torch.cuda.amp import custom_bwd, custom_fwd
 
 from ._icefall_utils import torch_autocast
@@ -1405,7 +1409,7 @@ class SwooshL(torch.nn.Module):
             zero = torch.tensor(0.0, dtype=x.dtype, device=x.device)
             return logaddexp(zero, x - 4.0) - 0.08 * x - 0.035
         if not x.requires_grad:
-            return k2.swoosh_l_forward(x).to(x.dtype)
+            return SwooshLForward(x.float()).to(x.dtype)
         else:
             return k2.swoosh_l(x).to(x.dtype)
         # return SwooshLFunction.apply(x)
@@ -1479,7 +1483,7 @@ class SwooshR(torch.nn.Module):
             zero = torch.tensor(0.0, dtype=x.dtype, device=x.device)
             return logaddexp(zero, x - 1.0) - 0.08 * x - 0.313261687
         if not x.requires_grad:
-            return k2.swoosh_r_forward(x).to(x.dtype)
+            return SwooshRForward(x.float()).to(x.dtype)
         else:
             return k2.swoosh_r(x).to(x.dtype)
         # return SwooshRFunction.apply(x)

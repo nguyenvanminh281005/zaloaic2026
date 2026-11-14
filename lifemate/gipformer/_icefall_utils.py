@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-import k2
 import torch
 
 
@@ -13,8 +12,9 @@ def torch_autocast(device_type="cuda", **kwargs):
         yield
 
 
-def add_sos(ragged: k2.RaggedTensor, sos_id: int) -> k2.RaggedTensor:
-    """Prepend sos_id to every sublist of a 2-axis ragged tensor."""
+def add_sos(ragged: "k2.RaggedTensor", sos_id: int) -> "k2.RaggedTensor":
+    """Prepend sos_id to every sublist of a 2-axis ragged tensor (training only, needs k2)."""
+    import k2
     pad = torch.full((ragged.tot_size(0), 1), sos_id, device=ragged.device, dtype=ragged.dtype)
     return k2.ragged.cat([k2.RaggedTensor(pad), ragged], axis=1)
 

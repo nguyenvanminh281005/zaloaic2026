@@ -16,9 +16,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from __future__ import annotations
+
 from typing import Optional, Tuple
 
-import k2
+try:  # only the training losses need k2
+    import k2
+except ImportError:  # pragma: no cover
+    k2 = None
 import torch
 import torch.nn as nn
 from .encoder_interface import EncoderInterface

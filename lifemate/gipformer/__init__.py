@@ -2,7 +2,8 @@
 
 Model code = icefall f8c8578 egs/librispeech/ASR/zipformer (Apache-2.0, LICENSE.icefall), imports made package-relative,
 training-only dependencies (lhotse, optim, datamodule) removed. Base model: g-group-ai-lab/gipformer1.5-68M-rnnt (MIT).
-Needs torch, k2, kaldifeat, sentencepiece. The tokenizer works on UPPERCASE NFC text without punctuation.
+Needs only torch + sentencepiece: the Kaldi fbank and the RNN-T log-prob are re-implemented in features.py
+(checked equal to kaldifeat / k2 on dev clips). The tokenizer works on UPPERCASE NFC text without punctuation.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from typing import List, Sequence
 import torch
 
 from .decoder import Decoder
+from .features import kaldi_fbank, rnnt_log_prob
 from .joiner import Joiner
 from .model import AsrModel
 from .scaling import ScheduledFloat
@@ -53,14 +55,12 @@ def build_model(p: dict) -> AsrModel:
 class Gipformer:
     model: AsrModel
     sp: "object"  # sentencepiece.SentencePieceProcessor
-    fbank: "object"  # kaldifeat.Fbank
     amp: torch.dtype
     device: torch.device
 
     @classmethod
     def load(cls, checkpoint: Path, device: str = "cuda") -> "Gipformer":
         """checkpoint = weights/fold_k/best.pt; bpe.model must sit next to it."""
-        import kaldifeat
         import sentencepiece as spm
         state = torch.load(checkpoint, map_location="cpu", weights_only=False)
         amp = torch.bfloat16 if state["config"].get("precision") == "bf16" else torch.float16
@@ -70,14 +70,12 @@ class Gipformer:
         dev = torch.device(device)
         model.to(dev).eval()
         sp = spm.SentencePieceProcessor(model_file=str(Path(checkpoint).parent / "bpe.model"))
-        o = kaldifeat.FbankOptions(); o.device = dev; o.frame_opts.dither = 0; o.frame_opts.snip_edges = False
-        o.frame_opts.samp_freq = 16000; o.mel_opts.num_bins = 80; o.mel_opts.high_freq = -400
-        return cls(model, sp, kaldifeat.Fbank(o), amp, dev)
+        return cls(model, sp, amp, dev)
 
     @torch.inference_mode()
     def encode(self, waves: Sequence[torch.Tensor], autocast: bool = True):
         """16 kHz mono float waves -> (encoder_out, encoder_out_lens); autocast = run in the training precision (bf16/fp16)."""
-        xs = self.fbank([w.to(self.device) for w in waves])
+        xs = [kaldi_fbank(w.to(self.device)) for w in waves]
         lens = torch.tensor([x.shape[0] for x in xs], device=self.device)
         x = torch.nn.utils.rnn.pad_sequence(xs, batch_first=True, padding_value=math.log(1e-10))
         with torch.autocast(self.device.type, dtype=self.amp, enabled=autocast):
@@ -93,8 +91,7 @@ class Gipformer:
 
     @torch.inference_mode()
     def log_prob(self, wave: torch.Tensor, texts: Sequence[str]) -> List[float]:
-        """log P(text | audio) of each text (full transducer lattice, k2.rnnt_loss). Texts: lowercase words, numbers spelled out."""
-        import k2
+        """log P(text | audio) of each text (full transducer lattice). Texts: lowercase words, numbers spelled out."""
         enc, _ = self.encode([wave], autocast=False)  # fp32, as used to tune the blend weights
         blank = self.model.decoder.blank_id
         out = []
@@ -102,10 +99,7 @@ class Gipformer:
             ys = self.sp.encode(text.upper()) if text else []
             dec = self.model.decoder(torch.tensor([[blank] + ys], device=self.device), need_pad=True).float()
             logits = self.model.joiner(enc[:, :, None, :], dec[:, None, :, :]).float()
-            boundary = torch.tensor([[0, 0, len(ys), enc.shape[1]]], device=self.device)
-            sym = torch.tensor([ys], device=self.device, dtype=torch.long).reshape(1, len(ys))
-            nll = k2.rnnt_loss(logits=logits, symbols=sym, termination_symbol=blank, boundary=boundary, reduction="none")
-            out.append(-float(nll[0]))
+            out.append(rnnt_log_prob(logits[0], ys, blank))
         return out
 
 

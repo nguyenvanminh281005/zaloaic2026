@@ -1,7 +1,7 @@
 """Blend step 2b: Gipformer RNN-T log P(text | audio) of every candidate -> "lp_g" (mean over the given folds).
 
 --fold-map {audio: fold}: score each clip only with the fold that did not train on it (out-of-fold dev).
-Needs k2 + kaldifeat (Gipformer environment).
+Needs only torch + sentencepiece (see gipformer/features.py).
 """
 from __future__ import annotations
 

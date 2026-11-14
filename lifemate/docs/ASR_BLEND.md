@@ -14,16 +14,11 @@ Tổng 5,77B < 6B. Trọng số không commit; Gipformer lấy từ gói `data/g
 
 ## Môi trường Gipformer
 
-`gipformer/` là phần inference của icefall zipformer (revision f8c8578, Apache-2.0, `gipformer/LICENSE.icefall`), import theo package, không cần lhotse/icefall. Cần `torch`, `k2`, `kaldifeat`, `sentencepiece`. k2/kaldifeat có wheel riêng cho từng bản torch; bản đã kiểm tra:
+`gipformer/` là phần inference của icefall zipformer (revision f8c8578, Apache-2.0, `gipformer/LICENSE.icefall`), import theo package. **Chỉ cần `torch` + `sentencepiece`**: fbank kiểu Kaldi và log-prob RNN-T viết lại bằng torch trong `gipformer/features.py`, hàm kích hoạt Swoosh dùng công thức torch. Không cần k2, kaldifeat, lhotse, icefall, nên cài thẳng vào môi trường của image (torch 2.13 + CUDA 13), chỉ thêm `sentencepiece`.
 
-```
-torch==2.8.0+cu128
-k2==1.24.4.dev20250807+cuda12.8.torch2.8.0
-kaldifeat==1.25.5.dev20250807+cuda12.8.torch2.8.0
-sentencepiece==0.2.1
-```
+Đối chiếu với code gốc (k2 + kaldifeat, torch 2.8): fbank lệch ≤ 3e-4; dev OOF WER 8,26% so với 8,28%, 925/942 clip trùng hệt (khác biệt do làm tròn bf16); log-prob lệch ≤ 0,05 (ngưỡng blend τ = 2). Tốc độ trên 5060 Ti: giải mã ~25 ms/clip/fold, chấm ~13 ms/ứng viên/fold (public 5 fold ~9 phút ≈ 0,9 s/mẫu).
 
-Nếu torch của vLLM khác bản này thì cài Gipformer vào một venv riêng trong image và chạy hai script Gipformer bằng venv đó (chúng chỉ đọc/ghi jsonl). Kiểm tra: kết quả giải mã và log-prob trùng 100% với code gốc trên 25 clip dev.
+Trọng số: `models/gipformer/fold_{0..4}/{best.pt,bpe.model}` (chép từ `data/gipformer1.5_5fold/weights/`).
 
 ## Pipeline (chạy trong `lifemate/`, `PYTHONPATH=.`)
 
@@ -31,13 +26,13 @@ Nếu torch của vLLM khác bản này thì cài Gipformer vào một venv riê
 S=public_test; T=outputs/transcripts; B=outputs/asr_blend
 # 1. PhoWhisper soup, 7 tốc độ (greedy) -> cache; W = vote TTA7 dựng từ cache
 python scripts/asr_tta.py cache --split $S --model models/asr_soup/G1F2D_all_M1old --out outputs/asr_tta/$S.jsonl
-# 2. Gipformer, từng fold (venv Gipformer)
+# 2. Gipformer, từng fold
 for f in 0 1 2 3 4; do python scripts/gipformer_transcribe.py --split $S --checkpoint models/gipformer/fold_$f/best.pt --out $T/${S}__gipformer_fold$f.jsonl; done
 # 3. Ứng viên (+ ghi W)
 python scripts/asr_blend_candidates.py --tta outputs/asr_tta/$S.jsonl --w-out $T/${S}__W_tta7.jsonl --gip $T/${S}__gipformer_fold{0,1,2,3,4}.jsonl --out $B/cands.jsonl
 # 4. Chấm điểm
 python scripts/asr_blend_score_whisper.py --split $S --cands $B/cands.jsonl --model models/asr_soup/G1F2D_all_M1old --out $B/cands_w.jsonl
-python scripts/asr_blend_score_gip.py --split $S --cands $B/cands.jsonl --weights models/gipformer --out $B/cands_g.jsonl      # venv Gipformer
+python scripts/asr_blend_score_gip.py --split $S --cands $B/cands.jsonl --weights models/gipformer --out $B/cands_g.jsonl
 python scripts/asr_blend_score_lm.py --split $S --cands $B/cands.jsonl --w $T/${S}__W_tta7.jsonl --model <LLM> --out $B/cands_l.jsonl
 # 5. Ghép (mặc định beta 1.5, tau 2, gamma 1, giữ số của PhoWhisper)
 python scripts/asr_blend.py apply --scores $B/cands_w.jsonl $B/cands_g.jsonl $B/cands_l.jsonl --w $T/${S}__W_tta7.jsonl --out $T/${S}__blend.jsonl
