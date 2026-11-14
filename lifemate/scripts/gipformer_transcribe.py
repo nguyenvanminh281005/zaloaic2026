@@ -1,0 +1,38 @@
+"""Greedy-decode every user clip of a split with one Gipformer fold -> transcript cache {audio, text} (lowercase words)."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import torch
+
+from gipformer import Gipformer
+from src.asr import read_wav
+from src.data import DEFAULT_ROOT, audio_path, load_samples, read_ids, user_audios
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--root", type=Path, default=DEFAULT_ROOT)
+    p.add_argument("--split", default="public_test"); p.add_argument("--ids", type=Path, default=None)
+    p.add_argument("--checkpoint", type=Path, required=True, help="models/gipformer/fold_k/best.pt")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--batch-size", type=int, default=1)
+    a = p.parse_args()
+    torch.set_num_threads(4); torch.manual_seed(42)
+    gip = Gipformer.load(a.checkpoint)
+    samples = load_samples(a.root, a.split, read_ids(a.ids) if a.ids else None)
+    audios = list(dict.fromkeys(x for s in samples for x in user_audios(s)))
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    with open(a.out, "w", encoding="utf-8") as f:
+        for i in range(0, len(audios), a.batch_size):
+            batch = audios[i:i + a.batch_size]
+            waves = [torch.from_numpy(read_wav(audio_path(a.root, a.split, x))) for x in batch]
+            for x, t in zip(batch, gip.transcribe(waves)):
+                f.write(json.dumps({"audio": x, "text": t}, ensure_ascii=False) + "\n")
+    print(f"{len(audios)} clips -> {a.out}")
+
+
+if __name__ == "__main__":
+    main()
