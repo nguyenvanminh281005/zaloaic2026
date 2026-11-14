@@ -83,6 +83,18 @@ def evaluate(model, processor, data: List[Clip], waves: List[np.ndarray], batch_
     return wer(refs, hyps)[0], wer(refs, hyps, canonical=True)[0], hyps
 
 
+def swats_switch(params, optimizer, swats: dict, beta1: float, beta2: float, step: int, sched, reason: str):
+    """Replace Adam by SGD with momentum beta1 and lr (1 - beta1) * estimate, keeping the same schedule from `step` on."""
+    lr = (1 - beta1) * swats["ema"] / (1 - beta2 ** swats["k"])
+    del optimizer
+    torch.cuda.empty_cache()
+    optimizer = torch.optim.SGD(params, lr=lr, momentum=beta1)
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: sched(step + s))
+    swats["switched"] = {"step": step, "lr": lr, "reason": reason}
+    print(f"swats: switched to SGD at step {step} ({reason}), base lr {lr:.3e}, momentum {beta1}", flush=True)
+    return optimizer, scheduler
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Fine-tune a Whisper-family ASR (e.g. PhoWhisper) on the train audio, plus optional extra manifests")
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
@@ -105,6 +117,10 @@ def main() -> None:
     parser.add_argument("--sgd-from-epoch", type=int, default=0, help="Switch to SGD with momentum from this epoch (1-based) to the end; 0 = AdamW throughout")
     parser.add_argument("--sgd-lr", type=float, default=5e-3)
     parser.add_argument("--sgd-momentum", type=float, default=0.9)
+    parser.add_argument("--swats", action="store_true", help="SWATS (Keskar & Socher 2017): switch Adam -> SGD once the projected SGD lr estimate settles")
+    parser.add_argument("--swats-eps", type=float, default=1e-3, help="Switch when |EMA - gamma| < eps * EMA (relative; the paper's 1e-9 is absolute)")
+    parser.add_argument("--swats-min-epoch", type=int, default=2, help="Earliest epoch (1-based) the switch may happen")
+    parser.add_argument("--swats-force-epoch", type=int, default=0, help="Force the switch at the start of this epoch with the current estimate if not yet triggered; 0 = never")
     parser.add_argument("--spec-augment", action="store_true", help="SpecAugment time/feature masking during training")
     parser.add_argument("--mask-prob", type=float, default=0.05, help="SpecAugment mask_time_prob and mask_feature_prob")
     parser.add_argument("--mask-length", type=int, default=10, help="SpecAugment mask_time_length and mask_feature_length")
@@ -117,6 +133,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.batch_size % args.grad_accum:
         parser.error("--batch-size must be a multiple of --grad-accum")
+    if args.swats and args.sgd_from_epoch:
+        parser.error("--swats and --sgd-from-epoch are exclusive")
     if args.sgd_from_epoch and not 1 < args.sgd_from_epoch <= args.epochs:
         parser.error("--sgd-from-epoch must be in 2..--epochs")
 
@@ -166,7 +184,10 @@ def main() -> None:
         optimizer = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.01)
     per_epoch = len(base) + round(args.extra_weight * len(extra))
     steps = args.epochs * math.ceil(per_epoch / args.batch_size)
-    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: min(1.0, (s + 1) / args.warmup) * max(0.0, 1 - s / steps))
+    sched = lambda s: min(1.0, (s + 1) / args.warmup) * max(0.0, 1 - s / steps)
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, sched)
+    beta1, beta2 = 0.9, 0.999
+    swats = {"k": 0, "ema": 0.0, "switched": None, "log": []}  # ema of the projected SGD lr divided by the schedule factor
     micro = args.batch_size // args.grad_accum
     rng = random.Random(args.seed)
     aug_rng = np.random.default_rng(args.seed + 1)
@@ -176,6 +197,8 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     step, start = 0, time.monotonic()
     for epoch in range(args.epochs):
+        if args.swats and not swats["switched"] and args.swats_force_epoch and epoch + 1 == args.swats_force_epoch and swats["k"]:
+            optimizer, scheduler = swats_switch(params, optimizer, swats, beta1, beta2, step, sched, "forced")
         if args.sgd_from_epoch and epoch + 1 == args.sgd_from_epoch:
             # SGD with momentum for the remaining epochs: its own warmup, then a linear decay to zero.
             del optimizer, scheduler
@@ -214,7 +237,31 @@ def main() -> None:
                         wrong_now[i] = wrong[row, : len(seqs[row])].float().cpu()
                 (loss * len(part) / len(batch)).backward()
             torch.nn.utils.clip_grad_norm_(params, 1.0)
+            measure = args.swats and not swats["switched"] and step >= args.warmup
+            if measure:
+                before = [p.detach().clone() for p in params]
             optimizer.step()
+            if measure:
+                pp = pg = 0.0
+                for p, old in zip(params, before):
+                    d = p.detach() - old
+                    pp += float((d * d).sum())
+                    pg += float((d * p.grad).sum()) if p.grad is not None else 0.0
+                del before, d
+                if pg < 0:
+                    gamma = pp / -pg / sched(step)  # schedule factor removed: estimate of the base SGD lr
+                    swats["k"] += 1
+                    swats["ema"] = beta2 * swats["ema"] + (1 - beta2) * gamma
+                    corrected = swats["ema"] / (1 - beta2 ** swats["k"])
+                    if step % 25 == 0:
+                        swats["log"].append([step, gamma, corrected])
+                        print(f"swats step {step}: gamma {gamma:.3e} ema {corrected:.3e}", flush=True)
+                    if swats["k"] > 1 and epoch + 1 >= args.swats_min_epoch and abs(corrected - gamma) < args.swats_eps * corrected:
+                        scheduler.step()
+                        optimizer.zero_grad(set_to_none=True)
+                        step += 1
+                        optimizer, scheduler = swats_switch(params, optimizer, swats, beta1, beta2, step, sched, "criterion")
+                        continue
             scheduler.step()
             optimizer.zero_grad(set_to_none=True)
             step += 1
@@ -222,6 +269,8 @@ def main() -> None:
                 print(f"epoch {epoch + 1} step {step}/{steps} loss {loss.item():.4f} lr {scheduler.get_last_lr()[0]:.2e} {time.monotonic() - start:.0f}s", flush=True)
 
         row = {"epoch": epoch + 1, "optimizer": type(optimizer).__name__, "step": step, "seconds": round(time.monotonic() - start)}
+        if args.swats and swats["k"]:
+            row["swats_estimate"] = swats["ema"] / (1 - beta2 ** swats["k"])
         if args.error_weight != 1.0:
             wrong_prev, wrong_now = wrong_now, {}
             tokens = sum(len(w) for w in wrong_prev.values())
@@ -241,6 +290,8 @@ def main() -> None:
             print(f"saved epoch {epoch + 1} to {args.out}", flush=True)
 
     info = {**{k: str(v) for k, v in vars(args).items()}, "clips": len(base), "extra_clips": len(extra), "steps": steps, "history": history, "best": best}
+    if args.swats:
+        info["swats"] = {"switched": swats["switched"], "log": swats["log"]}
     (args.out / "train_info.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
 
     if held and args.oof_out:

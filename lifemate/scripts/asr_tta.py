@@ -55,7 +55,7 @@ def cmd_cache(args: argparse.Namespace) -> None:
             start = time.monotonic()
             for i in range(0, len(todo), args.batch_size):
                 batch = todo[i : i + args.batch_size]
-                texts = asr.transcribe([change_speed(read_wav(audio_path(args.root, args.split, a)), speed) for a in batch])
+                texts = asr.transcribe([change_speed(read_wav(audio_path(args.audio_root or args.root, args.split, a)), speed) for a in batch])
                 for a, t in zip(batch, texts):
                     f.write(json.dumps({"audio": a, "speed": speed, "text": t}, ensure_ascii=False) + "\n")
                 f.flush()
@@ -171,6 +171,7 @@ def main() -> None:
             p.add_argument("--model", type=Path, required=True)
             p.add_argument("--speeds", type=float, nargs="+", default=[1.0, 0.85, 0.9, 0.95, 1.05, 1.1, 1.15])
             p.add_argument("--batch-size", type=int, default=32)
+            p.add_argument("--audio-root", type=Path, default=None, help="Read the wavs from here instead of --root (e.g. enhanced audio from enhance_audio.py)")
             p.add_argument("--out", type=Path, required=True)
         else:
             p.add_argument("--cache", type=Path, nargs="+", required=True, help="Variant caches from `cache`, one per checkpoint")

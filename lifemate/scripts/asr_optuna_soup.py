@@ -153,6 +153,16 @@ def main() -> None:
             ([2.0, 0.5, 0.75, 0.75], "2*G1+0.5*F2+0.75*DM1"),
             ([1.0, 0.0, 0.75, 0.75], "G1+0.75*D+0.75*M1"),
         ]
+    elif K == 5:  # G1, F2, D, M1 + a new ingredient X, around the tuned 4-way weights
+        base = [0.403, 0.218, 0.078, 0.301]
+        anchors = [
+            (base + [0.0], "best4 (X=0)"),
+            ([0.403, 0.0, 0.078, 0.301, 0.218], "best4 F2->X"),
+            ([0.403, 0.109, 0.078, 0.301, 0.109], "best4 F2/2+X/2"),
+            (base + [0.218], "best4 + X(0.218)"),
+            (base + [0.4], "best4 + X(0.4)"),
+            ([1.0] * 5, "equal5"),
+        ]
     for w_vec, _ in anchors:
         study.enqueue_trial({f"w_{n}": w_vec[i] for i, n in enumerate(args.names)})
 
