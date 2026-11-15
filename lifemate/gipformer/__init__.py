@@ -10,10 +10,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Sequence
+from typing import List, Sequence, Tuple
 
 import torch
 
+from .beam import modified_beam_search
 from .decoder import Decoder
 from .features import kaldi_fbank, rnnt_log_prob
 from .joiner import Joiner
@@ -88,6 +89,14 @@ class Gipformer:
         with torch.autocast(self.device.type, dtype=self.amp):
             hyps = greedy_search_batch(self.model, enc, lens)
         return [" ".join(t.lower().split()) for t in self.sp.decode(hyps)]
+
+    @torch.inference_mode()
+    def nbest(self, waves: Sequence[torch.Tensor], beam: int = 4) -> List[List[Tuple[str, float]]]:
+        """Modified beam search -> per wave [(lowercased text, log prob)], best first."""
+        enc, lens = self.encode(waves)
+        with torch.autocast(self.device.type, dtype=self.amp):
+            res = modified_beam_search(self.model, enc, lens, beam, self.sp.unk_id())
+        return [[(" ".join(self.sp.decode(ys).lower().split()), lp) for ys, lp in r] for r in res]
 
     @torch.inference_mode()
     def log_prob(self, wave: torch.Tensor, texts: Sequence[str]) -> List[float]:

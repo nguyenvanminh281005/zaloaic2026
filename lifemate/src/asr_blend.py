@@ -5,7 +5,7 @@
 
 where dW / dG / dL = change in PhoWhisper / Gipformer / LM log-prob caused by the swap. Not a vote: every region is
 decided by the models' probabilities of the audio (and of the dialogue, for the LM).
-Dev (942 clips, PhoWhisper soup + TTA7 = 6.19% WER): Gipformer 5.14, + TTA candidates 4.95, + Qwen LM 4.63.
+Dev (942 clips, PhoWhisper soup + TTA7 = 6.19% WER): Gipformer 5.14, + TTA candidates 4.95, + LM 4.63 (base Qwen3.5-4B and the SFT agent LLM alike).
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from src.asr import _SPELLING, _tone_key, number_words
 
 TOK = re.compile(r"\d+(?:[.,]\d{3}\b)*(?:\s*%)?|[^\W\d_]+")
 NUMWORDS = {_tone_key(w) for w in "không một hai ba bốn năm sáu bảy tám chín mười mươi mốt lăm trăm nghìn ngàn triệu tỷ tỉ linh lẻ rưỡi tư phần".split()}
-DEFAULT_WEIGHTS = {"beta": 1.5, "tau": 2.0, "gamma": 1.0}  # tuned on dev, with --keep-numbers
+DEFAULT_WEIGHTS = {"beta": 1.0, "tau": 1.0, "gamma": 0.75}  # tuned on dev (Gipformer MWER, LM SFT, --keep-numbers); public 71.26
 
 Region = Tuple[int, int, int, int]  # w_lo, w_hi, alt_lo, alt_hi (token indices)
 
@@ -196,6 +196,24 @@ def read_rows(path: Path) -> List[dict]:
 def write_rows(path: Path, rows: Iterable[dict]) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+
+
+def reuse_scores(rows: List[dict], paths: Sequence[Path], keys: Sequence[str]) -> int:
+    """Copy `keys` from earlier scored candidate files onto candidates with the same (audio, text); returns how many
+    candidates got them. Whisper / LM scores do not depend on the Gipformer model, so only new candidates need a GPU."""
+    old = {}
+    for path in paths:
+        for r in read_rows(path):
+            for c in r["cands"]:
+                if all(k in c for k in keys):
+                    old[(r["audio"], c["text"])] = {k: c[k] for k in keys}
+    n = 0
+    for r in rows:
+        for c in r["cands"]:
+            hit = old.get((r["audio"], c["text"]))
+            if hit:
+                c.update(hit); n += 1
+    return n
 
 
 def merge_scores(paths: Sequence[Path]) -> Dict[str, List[dict]]:

@@ -21,7 +21,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     p.add_argument("--split", default="public_test"); p.add_argument("--cands", type=Path, required=True)
-    p.add_argument("--weights", type=Path, default=Path("models/gipformer"), help="dir with fold_k/best.pt + bpe.model")
+    p.add_argument("--weights", type=Path, default=Path("models/gipformer_mwer"), help="dir with fold_k/best.pt + bpe.model")
     p.add_argument("--folds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
     p.add_argument("--fold-map", type=Path, default=None)
     p.add_argument("--out", type=Path, required=True)

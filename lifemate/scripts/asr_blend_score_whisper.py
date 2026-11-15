@@ -7,7 +7,7 @@ from pathlib import Path
 import torch
 
 from src.asr import SAMPLE_RATE, change_speed, read_wav
-from src.asr_blend import read_rows, write_rows
+from src.asr_blend import read_rows, reuse_scores, write_rows
 from src.data import DEFAULT_ROOT, audio_path
 
 
@@ -17,16 +17,22 @@ def main() -> None:
     p.add_argument("--split", default="public_test"); p.add_argument("--cands", type=Path, required=True)
     p.add_argument("--model", type=Path, required=True); p.add_argument("--out", type=Path, required=True)
     p.add_argument("--speeds", type=float, nargs="+", default=[1.0], help="first = the speed stored as lp_w; all in lp_w_speeds")
+    p.add_argument("--reuse", type=Path, nargs="*", default=[], help="earlier Whisper-scored files (same model): copy lp_w of identical candidates")
     a = p.parse_args()
     from transformers import WhisperForConditionalGeneration, WhisperProcessor
     proc = WhisperProcessor.from_pretrained(a.model); proc.tokenizer.set_prefix_tokens(language="vi", task="transcribe")
     model = WhisperForConditionalGeneration.from_pretrained(a.model, dtype=torch.float16).cuda().eval()
     start = model.config.decoder_start_token_id
     rows = read_rows(a.cands)
+    if a.reuse:
+        print(reuse_scores(rows, a.reuse, ["lp_w"]), "candidates reused", flush=True)
     for k, row in enumerate(rows):
+        todo = [c for c in row["cands"] if "lp_w" not in c]
+        if not todo:
+            continue
         wave = read_wav(audio_path(a.root, a.split, row["audio"]))
         ids = []
-        for c in row["cands"]:
+        for c in todo:
             x = proc.tokenizer(c["text"]).input_ids
             ids.append(x[1:] if x[0] == start else x)
         lab = torch.full((len(ids), max(map(len, ids))), -100, dtype=torch.long)
@@ -40,7 +46,7 @@ def main() -> None:
                 lp = torch.log_softmax(logits, -1).gather(-1, lab.clamp(min=0)[..., None])[..., 0]
                 mask = (lab != -100).float(); mask[:, :3] = 0  # skip the fixed prefix tokens
                 s = (lp * mask).sum(1).tolist()
-            for c, si in zip(row["cands"], s):
+            for c, si in zip(todo, s):
                 c.setdefault("lp_w_speeds", {})[str(sp)] = si
                 if sp == a.speeds[0]:
                     c["lp_w"] = si

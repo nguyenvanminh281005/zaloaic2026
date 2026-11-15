@@ -84,3 +84,21 @@ def rnnt_log_prob(logits: torch.Tensor, ys, blank: int) -> float:
         else:
             alpha = stay
     return float(alpha[-1] + lp_blank[T - 1, -1])
+
+
+def rnnt_log_prob_batch(lp_blank: torch.Tensor, lp_emit: torch.Tensor, lens: torch.Tensor) -> torch.Tensor:
+    """Differentiable batched version of rnnt_log_prob for N label sequences of one utterance.
+
+    lp_blank (N, T, U+1): log P(blank | t, u); lp_emit (N, T, U): log P(y_u | t, u), padded with anything past lens[n];
+    lens (N,) label lengths -> (N,) log P(y | x). The scan along u is causal, so padding past lens[n] never leaks in.
+    """
+    N, T, U1 = lp_blank.shape
+    lp_blank, lp_emit = lp_blank.double(), lp_emit.double()
+    zero = lp_blank.new_zeros(N, 1)
+    alpha = torch.cat([zero, torch.cumsum(lp_emit[:, 0], -1)], -1)
+    for t in range(1, T):
+        stay = alpha + lp_blank[:, t - 1]
+        c = torch.cat([zero, torch.cumsum(lp_emit[:, t], -1)], -1)
+        alpha = torch.logcumsumexp(stay - c, -1) + c
+    idx = lens.long().view(N, 1)
+    return (alpha.gather(1, idx) + lp_blank[:, T - 1].gather(1, idx))[:, 0]

@@ -1411,8 +1411,7 @@ class SwooshL(torch.nn.Module):
         if not x.requires_grad:
             return SwooshLForward(x.float()).to(x.dtype)
         else:
-            return k2.swoosh_l(x).to(x.dtype)
-        # return SwooshLFunction.apply(x)
+            return SwooshLFunction.apply(x).to(x.dtype)  # k2.swoosh_l in icefall; same forward, torch backward
 
 
 class SwooshLOnnx(torch.nn.Module):
@@ -1485,8 +1484,7 @@ class SwooshR(torch.nn.Module):
         if not x.requires_grad:
             return SwooshRForward(x.float()).to(x.dtype)
         else:
-            return k2.swoosh_r(x).to(x.dtype)
-        # return SwooshRFunction.apply(x)
+            return SwooshRFunction.apply(x).to(x.dtype)  # k2.swoosh_r in icefall; same forward, torch backward
 
 
 class SwooshROnnx(torch.nn.Module):
@@ -1494,6 +1492,18 @@ class SwooshROnnx(torch.nn.Module):
         """Return Swoosh-R activation."""
         zero = torch.tensor(0.0, dtype=x.dtype, device=x.device)
         return logaddexp_onnx(zero, x - 1.0) - 0.08 * x - 0.313261687
+
+
+def _swoosh_l_forward_and_deriv(x: Tensor):
+    # torch replacement of k2.swoosh_l_forward_and_deriv: d/dx = sigmoid(x - 4) - 0.08
+    xf = x.float()
+    return SwooshLForward(xf).to(x.dtype), (torch.sigmoid(xf - 4.0) - 0.08).to(x.dtype)
+
+
+def _swoosh_r_forward_and_deriv(x: Tensor):
+    # torch replacement of k2.swoosh_r_forward_and_deriv: d/dx = sigmoid(x - 1) - 0.08
+    xf = x.float()
+    return SwooshRForward(xf).to(x.dtype), (torch.sigmoid(xf - 1.0) - 0.08).to(x.dtype)
 
 
 # simple version of SwooshL that does not redefine the backprop, used in
@@ -1542,8 +1552,8 @@ class ActivationDropoutAndLinearFunction(torch.autograd.Function):
         ctx.activation = activation
 
         forward_activation_dict = {
-            "SwooshL": k2.swoosh_l_forward,
-            "SwooshR": k2.swoosh_r_forward,
+            "SwooshL": lambda x: SwooshLForward(x.float()).to(x.dtype),
+            "SwooshR": lambda x: SwooshRForward(x.float()).to(x.dtype),
         }
         # it will raise a KeyError if this fails.  This will be an error.  We let it
         # propagate to the user.
@@ -1561,8 +1571,8 @@ class ActivationDropoutAndLinearFunction(torch.autograd.Function):
         (x, weight, bias, dropout_mask) = saved
 
         forward_and_deriv_activation_dict = {
-            "SwooshL": k2.swoosh_l_forward_and_deriv,
-            "SwooshR": k2.swoosh_r_forward_and_deriv,
+            "SwooshL": _swoosh_l_forward_and_deriv,
+            "SwooshR": _swoosh_r_forward_and_deriv,
         }
         # the following lines a KeyError if the activation is unrecognized.
         # This will be an error.  We let it propagate to the user.

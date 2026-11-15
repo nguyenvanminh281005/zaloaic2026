@@ -10,7 +10,7 @@ from pathlib import Path
 
 import torch
 
-from src.asr_blend import lm_contexts, read_rows, write_rows
+from src.asr_blend import lm_contexts, read_rows, reuse_scores, write_rows
 from src.data import DEFAULT_ROOT, load_samples, load_transcripts
 
 
@@ -22,6 +22,7 @@ def main() -> None:
     p.add_argument("--model", default="Qwen/Qwen3.5-4B"); p.add_argument("--out", type=Path, required=True)
     p.add_argument("--no-context", action="store_true")
     p.add_argument("--batch", type=int, default=16)
+    p.add_argument("--reuse", type=Path, nargs="*", default=[], help="earlier LM-scored files (same context mode): copy lp_l of identical candidates")
     p.add_argument("--max-tokens", type=int, default=0, help="if > 0: padded-token budget per batch instead of --batch")
     a = p.parse_args()
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -31,7 +32,9 @@ def main() -> None:
     keep = {r["audio"] for r in rows}
     samples = [s for s in load_samples(a.root, a.split) if s["audio"] in keep or any(t.get("audio") in keep for t in s.get("history", []))]
     ctx = lm_contexts(samples, load_transcripts(a.w), not a.no_context)
-    jobs = [(r, c) for r in rows for c in r["cands"]]
+    n_reused = reuse_scores(rows, a.reuse, ["lp_l"]) if a.reuse else 0
+    jobs = [(r, c) for r in rows for c in r["cands"] if "lp_l" not in c]
+    print(f"{n_reused} candidates reused, {len(jobs)} to score", flush=True)
     enc = [(tok(ctx[r["audio"]]).input_ids, tok(ctx[r["audio"]] + " " + c["text"] + "\n").input_ids) for r, c in jobs]
     batches, cur = [], []
     for i in sorted(range(len(jobs)), key=lambda i: len(enc[i][1])):  # sorted by length: little padding
@@ -39,7 +42,8 @@ def main() -> None:
         if cur and full:
             batches.append(cur); cur = []
         cur.append(i)
-    batches.append(cur)
+    if cur:
+        batches.append(cur)
     for bi, idx in enumerate(batches):
         full = [enc[i][1] for i in idx]
         ids = torch.full((len(idx), max(map(len, full))), tok.pad_token_id or 0, dtype=torch.long)
