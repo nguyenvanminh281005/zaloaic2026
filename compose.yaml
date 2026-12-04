@@ -1,0 +1,28 @@
+# LifeMate web demo: http://127.0.0.1:3636 (bound to localhost; publish it through the cloudflared tunnel, docs/DEMO.md).
+#   docker compose up -d --build        # start, restarts by itself after crashes and reboots
+#   docker compose logs -f lifemate     # models load on the first request and unload after IDLE_MINUTES without one
+#   LIFEMATE_ARGS="--replay serve/replay.json" docker compose up -d   # no model at all: plays back recorded runs
+services:
+  lifemate:
+    build: {context: ., dockerfile: docker/Dockerfile}
+    image: lifemate-demo:latest
+    container_name: lifemate-demo
+    restart: unless-stopped
+    user: "${UID:-1000}:${GID:-1000}"
+    ports: ["127.0.0.1:3636:3636"]
+    environment:
+      IDLE_MINUTES: "${IDLE_MINUTES:-15}"
+    command: ${LIFEMATE_ARGS:-}
+    volumes:
+      - /mnt/data/Application/miniconda3/envs/aime:/opt/env:ro   # Python 3.12 + vLLM 0.26 + torch 2.11 (cu128)
+      - .:/app                                                   # code, configs, data/ (LLM weights), models/ (ASR), outputs/
+    shm_size: 4gb                                                 # vLLM worker processes share tensors through /dev/shm
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+    healthcheck:
+      test: ["CMD", "/opt/env/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3636/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s

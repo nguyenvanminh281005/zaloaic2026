@@ -1,21 +1,22 @@
+# Competition data, model weights, run outputs (all local only)
 /data
-*__pycache__/
-*models/
-*outputs/
-.pytest_cache/
+models/
+outputs/
+*.safetensors
+*.gguf
+serve/world.json
+serve/replay.json
+
+# Secrets and local settings
 .env
+.kaggle/
+CLAUDE.local.md
 
-# Local DataMate datasets, query logs, and evaluation inputs
-/datamate/train/
-/datamate/public_test/
-/datamate/list_query_cu128/
-/datamate/List_distinct_query.txt
-
-# Local Python environments and test caches
+# Python
+__pycache__/
+.pytest_cache/
 **/.venv/
+**/.venv-kaggle/
 **/venv/
-**/env/
-**/.pytest_cache/
 *ref/
-datamate/unsloth_compiled_cache/
-kaggle/
+.DS_Store
