@@ -10,3 +10,4 @@ models/
 *.gguf
 .DS_Store
 CLAUDE.local.md
+serve/world.json

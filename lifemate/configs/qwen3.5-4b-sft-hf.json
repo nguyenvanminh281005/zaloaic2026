@@ -1,0 +1,8 @@
+{
+  "model": "../data/qwen_drive_1k7S/image_code/code/saved_models/llm",
+  "engine": "hf",
+  "tool_mode": "native",
+  "max_new_tokens": 384,
+  "template_kwargs": {"enable_thinking": false},
+  "engine_kwargs": {"device": "cuda", "dtype": "bfloat16"}
+}

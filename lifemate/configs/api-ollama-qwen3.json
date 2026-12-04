@@ -1,0 +1,7 @@
+{
+  "backend": "api",
+  "model": "qwen3:4b",
+  "base_url": "http://localhost:11434/v1",
+  "api_key_env": "OLLAMA_API_KEY",
+  "context_limit": 16384
+}
