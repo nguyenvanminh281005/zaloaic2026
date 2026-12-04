@@ -5,7 +5,11 @@
 > Kế hoạch trực quan: https://claude.ai/artifact/PsR3c7swuKb4sYhbvJMmJp
 > Ghi chú cho Claude Code: [CLAUDE.md](CLAUDE.md)
 
-**Sau cuộc thi (04/12):** tách code thành package `lifemate/` (golden test giữ nguyên prompt), thêm `pipeline.py` (VoiceAgent nhiều lượt), backend API kiểu OpenAI và web demo `serve/` — xem [docs/DEMO.md](docs/DEMO.md).
+**Sau cuộc thi (04/12):** tách code thành package `lifemate/` (golden test giữ nguyên prompt), thêm `pipeline.py` (VoiceAgent nhiều lượt), backend API kiểu OpenAI và web demo `serve/` — xem [docs/DEMO.md](docs/DEMO.md). So với API (DeepSeek V4.1 Flash qua OpenRouter) và phân tích lỗi: mục "So với model qua API" trong [docs/RESULTS.md](docs/RESULTS.md). Bộ test trên ngôi nhà demo `bench/demo_cases.py` (117 câu) và bộ khó `bench/hard_cases.py` (55 câu): nhãn do Claude viết, đã kiểm bằng replay, **chờ người duyệt** qua `bench/*_review.md`; chấm bằng `scripts/bench_demo.py`. Bản v18 học cả dev nên chỉ hai bộ này (và public) đo sạch nó: demo 94,42 · khó 81,70 (DeepSeek reasoning 84,42). Chế độ xem lại khi GPU tắt: `serve/record.py` + `--replay`.
+- [x] Khi GPU rảnh: `serve/record.py` với LoRA → `serve/replay.json`; `scripts/bench_demo.py run` với LoRA; LoRA trên dev/unseen_apps + `compare_runs.py` (04/12; v18 đã học dev nên số dev không dùng được).
+- [ ] Người duyệt nhãn `bench/demo_review.md`, `bench/hard_review.md`.
+- [ ] Sửa các lỗi LoRA thấy trên bộ khó (tính giờ tương đối, "ngày kia", phương ngữ, hỏi lại thay vì đoán, câu nửa ngoài phạm vi): sinh dữ liệu theo mẫu trên hộ gia đình train, kiểm bằng replay.
+- [ ] Thêm hostname `lifemate.nvming.id.vn` trong dashboard cloudflared (docs/DEMO.md, mục "Đưa ra ngoài").
 
 **Đang làm (lúc thi):** Bước 5 → 6 (31/10). Bản tốt nhất hiện nay là Qwen3.5-4B + LoRA SFT gộp với hệ số 0,75: **public 54,63** (model gốc 41,09; LoRA đủ hệ số 54,04); dev 78,15 với transcript chuẩn (model gốc 56,66). Mã huấn luyện và bộ đo nằm ngoài repo (`run/sft/`, `run/lifemate.py` của Tân); `src/` đã được chỉnh để dựng prompt **trùng từng ký tự** với pipeline đã đo (kiểm trên 300 mẫu dev và 634 mẫu public: 3.170 bước, văn bản sau chat template giống hệt, cùng lời gọi và `state_hash`): LoRA chỉ đúng khi prompt giống lúc huấn luyện, nên đừng đổi mô tả tool, cách truy hồi ví dụ hay định dạng kết quả tool mà không huấn luyện lại. Việc tiếp theo: Docker offline, đo độ trễ trên GPU lớp A30, kiểm tra hai lần chạy giống nhau (vLLM lệch ~5% mẫu giữa hai lần chạy), đo ASR làm mất bao nhiêu điểm trên dev. Chi tiết: [docs/RESULTS.md](docs/RESULTS.md).
 

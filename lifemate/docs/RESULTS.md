@@ -26,6 +26,39 @@ Cập nhật 29/10/2026. Điểm ở đây đo bằng pipeline Kaggle của Tân
 
 Đã loại: Qwen3-4B-Thinking-2507 (sinh ~2.400 token mỗi mẫu, không vừa 30 giây), Qwen3.5-4B bật thinking (468 token mỗi mẫu so với 122, không hơn trên 10 mẫu), Gemma 4 E4B/E2B (8B/5,1B tổng, vượt ngân sách tham số).
 
+## So với model qua API (12/2026, sau cuộc thi)
+
+Cùng prompt, ví dụ truy hồi và quy tắc bằng mã; transcript chuẩn; backend `lifemate/agent/backends/api.py` qua OpenRouter, nhà cung cấp rẻ nhất (`provider.sort = price`).
+
+| LLM | dev 300 | exec / ask / oos | unseen_apps 144 | Chi phí dev |
+|---|---|---|---|---|
+| Qwen3.5-4B gốc | 56,66 | | ~59 (cấu hình cũ) | máy nhà |
+| **Qwen3.5-4B + LoRA SFT (0,75)** | **78,15** | | 71,56 | máy nhà, 1,5–4 s/yêu cầu |
+| DeepSeek V4.1 Flash, tắt reasoning | 70,97 | 71,45 / 75,38 / 58,33 | 73,15 | $0,051 |
+| DeepSeek V4.1 Flash, reasoning low | 79,44 | 75,52 / 91,16 / 95,83 | — | $0,060 |
+
+Phân tích lỗi (`scripts/compare_runs.py`, báo cáo ở `outputs/bench/compare_dev_deepseek.md`): reasoning sửa gần hết lỗi *quyết định* (làm khi đáp án là `[]`: 10 → 1 mẫu; không `ask_missing_info`: 9 → 1) nhưng gần như không đụng lỗi *tham số* (49 → 46 mẫu, mất 13,3 → 11,4 điểm), là nhóm lỗi lớn nhất. Đó phần lớn là quy ước của bộ dữ liệu: `calendar.update_event` luôn kèm `end` khi dời lịch (10 mẫu), `ride_hailing.book.pickup` là địa chỉ trong hồ sơ chứ không phải "nhà" (5), không tự thêm `brightness`/`location`. Model 4B fine-tune học được các quy ước này từ dữ liệu, model lớn hơn qua API thì không, nên LoRA 4B ngang DeepSeek có reasoning mà chạy offline, < 6B tham số.
+
+**Bản v18 (bản nộp cuối, `../data/qwen_drive_1k7S/.../saved_models/llm`, cũng là model của demo) không đo được trên dev:** nó học cả 1.545 mẫu train, gồm dev và unseen_apps (`training_code/README.md`, bước 4), nên dev 92,14 và unseen_apps 95,88 chỉ là điểm thuộc bài. Model này đo sạch trên public test và trên hai bộ dưới đây.
+
+### Bộ đo trên ngôi nhà demo (12/2026)
+
+Câu và ngôi nhà (`serve/world.json`) mới, không có trong dữ liệu huấn luyện; nhãn do Claude viết theo quy ước gán nhãn của train, mỗi đáp án được chạy lại trên ngôi nhà (`scripts/bench_demo.py check`), còn chờ người duyệt (`bench/*_review.md`). Chấm như bài thi, trừ `contacts.search.query` so không phân biệt hoa thường (tool tìm kiếm như vậy). Câu nhiều lượt: các lượt trước lấy từ đáp án, chỉ chấm lượt cuối.
+
+| LLM | demo 117 câu (thường ngày) | khó 55 câu | Độ trễ | Chi phí khó |
+|---|---|---|---|---|
+| **v18 LoRA 4B**, vLLM, RTX 5060 Ti | 91,85 (tắt bộ lọc tham số: **94,42**) | **81,70** | 1,8–2,2 s | máy nhà |
+| DeepSeek V4.1 Flash, tắt reasoning | — | 73,52 | ~19 s* | $0,011 |
+| DeepSeek V4.1 Flash, reasoning low | — | **84,42** | ~18 s* | $0,013 |
+
+\* 8 luồng song song qua OpenRouter, gồm thời gian chờ thử lại.
+
+Bộ khó (`bench/hard_cases.py`) chia nhóm: tính giờ, tự sửa lời, số nói và phương ngữ, thao tác hàng loạt theo trạng thái, điều kiện (có câu điều kiện sai), chuyển thông tin giữa app, một phần ngoài phạm vi, thiếu thông tin dễ đoán bừa, tham chiếu nhiều lượt. Theo nhóm (LoRA / DeepSeek reasoning): tính giờ 62,5 / 68,8 · thiếu thông tin 69,3 / 89,3 · một phần ngoài phạm vi 75 / 100 · nhiều lượt 87,5 / 100 · chuyển thông tin 93,3 / 53,3 · số nói 71,4 / 71,4.
+
+- LoRA sai phép tính giờ ("một tiếng rưỡi nữa" lúc 15:10 → 16:35; "lùi một tiếng" → dời sớm), không hiểu "ngày kia", "đèn nớ"; đoán loại xe thay vì hỏi; bỏ cả câu khi một nửa ngoài phạm vi; bỏ tham số tùy chọn người dùng có nói (`address`, `payment`, `note`).
+- DeepSeek reasoning hỏi lại đúng lúc hơn, nhưng làm thừa: đặt đơn rồi tự huỷ để đặt lại, đặt xe rồi huỷ đặt lại có giờ, nhắn tin dài tự soạn.
+- Bộ lọc tham số tùy chọn (`--opt-filter`) có ích cho điểm thi nhưng bỏ đúng thứ người dùng nói trong demo (+2,6 điểm khi tắt), nên demo tắt nó (`serve/app.py: DEMO_CONFIG`).
+
 ## ASR (đầu-cuối)
 
 Trên **64 mẫu** của bench nằm trong `splits/dev.txt` (ASR fine-tune chưa từng nghe), Qwen3.5-4B + BM25:

@@ -49,6 +49,37 @@ Mỗi người xem (cookie) có một bản ngôi nhà riêng, tối đa 64 phi�
 
 Bản HF transformers (`configs/qwen3.5-4b-sft-hf.json`, không cần vLLM) cho cùng lời gọi nhưng chậm 3–6 lần (12–27 s/yêu cầu).
 
+## Bộ đo
+
+`bench/demo_cases.py` (117 câu thường ngày) và `bench/hard_cases.py` (55 câu khó) trên chính ngôi nhà này; kết quả và phân tích ở [RESULTS.md](RESULTS.md#bộ-đo-trên-ngôi-nhà-demo-122026).
+
+```bash
+PYTHONPATH=. python scripts/bench_demo.py check --set hard                 # mọi đáp án chạy được, đổi trạng thái đúng
+PYTHONPATH=. python scripts/bench_demo.py review --set hard                # bench/hard_review.md để duyệt nhãn
+PYTHONPATH=. python scripts/bench_demo.py run --set hard --llm configs/qwen3.5-4b-sft-demo.json --name lora --opt-filter 0
+PYTHONPATH=. python scripts/bench_demo.py rescore --set hard --name lora   # chấm lại sau khi sửa nhãn, không cần GPU
+```
+
+## Chế độ xem lại (khi GPU tắt)
+
+Để link trên CV lúc nào cũng mở được, trang có chế độ phát lại các lượt chạy thật, không nạp model nào:
+
+```bash
+# khi GPU rảnh: chạy model thật trên các câu mẫu của trang + các câu một lượt của bench (≈ 115 câu, vài phút)
+PYTHONPATH=. python serve/record.py --llm configs/qwen3.5-4b-sft-demo.json      # -> serve/replay.json
+# sau đó, GPU tắt hay bận đều được:
+bash serve/run.sh start --replay serve/replay.json
+```
+
+- Mỗi bản ghi giữ mọi sự kiện kèm thời điểm thật (độ trễ hiển thị là độ trễ thật). Khi phát lại, ngôi nhà của người xem về trạng thái ban đầu và các lời gọi `executed` được chạy lại trên đó, nên các ô app thay đổi đúng như lúc chạy thật.
+- Trang hiện dải "Chế độ xem lại", câu mẫu lấy từ bản ghi; micro và ô gõ bị khoá, câu ngoài bản ghi nhận thông báo lỗi.
+- Server trực tiếp cũng ghi mọi lượt đầu (nhà còn nguyên) vào `outputs/serve/recordings.jsonl` (`--record none` để tắt), dùng để chọn thêm câu hay.
+- `serve/replay.json` chứa state sinh từ dữ liệu thi nên không commit, như `world.json`.
+
 ## Đưa ra ngoài
 
-Server chỉ nghe `127.0.0.1`. Để chia sẻ, trỏ một hostname của cloudflared tunnel vào `http://127.0.0.1:8000` (micro trên trình duyệt chỉ chạy qua https hoặc localhost, tunnel cho sẵn https).
+Server chỉ nghe `127.0.0.1`. Để chia sẻ, trỏ một hostname của cloudflared tunnel vào server (micro trên trình duyệt chỉ chạy qua https hoặc localhost, tunnel cho sẵn https).
+
+Tunnel trên máy này chạy bằng token (`cloudflared.service`), nên hostname thêm trên dashboard chứ không qua file config: Cloudflare Zero Trust → Networks → Tunnels → tunnel đang chạy → Public Hostname → Add: subdomain `lifemate`, domain `nvming.id.vn`, service `HTTP` · `localhost:<PORT>`. Cổng 8000 đang bị một service khác chiếm thì chạy demo với `PORT=8100 bash serve/run.sh start ...`.
+
+Trang công khai: khách chỉ thấy `serve/static/` và `/api/*` (không có đường đọc file nào khác); mỗi khách một bản nhà riêng, tối đa 64 phiên, yêu cầu tối đa 400 ký tự / 60 s audio, model chạy lần lượt.

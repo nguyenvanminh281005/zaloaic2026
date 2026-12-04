@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # LifeMate demo server, kept alive: restarted 10 s after any exit.
 #   bash serve/run.sh start [app.py args]   # e.g. --llm local=configs/qwen3.5-4b-sft-demo.json api=configs/api-gpt-4.1-mini.json
+#   bash serve/run.sh start --replay serve/replay.json   # no model, no GPU: plays back runs recorded by serve/record.py
 #   bash serve/run.sh stop | status | log
 # Env: PY (python of the env with torch + vllm), PORT (default 8000). Logs: outputs/serve/server.log
 set -u

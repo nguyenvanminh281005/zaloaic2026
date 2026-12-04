@@ -211,7 +211,8 @@ function bubble(cls, text, meta = "") {
 }
 function setBusy(b) {
   busy = b;
-  $("sendBtn").disabled = b; $("micBtn").disabled = b && !recorder; $("textInput").disabled = b;
+  const replay = info && info.mode === "replay";
+  $("sendBtn").disabled = b || replay; $("micBtn").disabled = (b && !recorder) || replay || !info?.asr; $("textInput").disabled = b || replay;
   document.querySelectorAll(".chip").forEach((c) => (c.disabled = b));
 }
 
@@ -261,7 +262,9 @@ async function ask({ text, wav }) {
   }
 
   function handle(ev) {
-    if (ev.type === "queued" && ev.ahead > 0) swapSpin(thinking(`Đang chờ ${ev.ahead} yêu cầu khác…`));
+    if (ev.type === "world") {  // replay: every recorded request starts from the original household
+      state = structuredClone(ev.state); initial = structuredClone(ev.state); renderTiles();
+    } else if (ev.type === "queued" && ev.ahead > 0) swapSpin(thinking(`Đang chờ ${ev.ahead} yêu cầu khác…`));
     else if (ev.type === "transcript") {
       setStage("asr", "done"); setStage("llm", "active");
       if (wav) userBubble.textContent = ev.text || "(không nghe rõ)";
@@ -294,7 +297,7 @@ async function ask({ text, wav }) {
       pending.className = "bubble bot";
       pending.textContent = ev.reply || ev.final_text || "Xong.";
       const t = ev.timing;
-      $("timing").textContent = `${ev.tool_calls.length} lời gọi · ${ev.steps} bước LLM · ${ev.prompt_tokens} token prompt · ` +
+      $("timing").textContent = (ev.replayed ? "▶ bản ghi · " : "") + `${ev.tool_calls.length} lời gọi · ${ev.steps} bước LLM · ${ev.prompt_tokens} token prompt · ` +
         (t.asr ? `ASR ${t.asr}s · ` : "") + `agent ${t.agent}s · trả lời ${t.reply}s · tổng ${t.total}s`;
       if (ev.changed.length) renderTiles(ev.changed);
     } else if (ev.type === "error") {
@@ -368,12 +371,22 @@ function applyInfo(data) {
     $("backendWrap").hidden = false;
     $("backend").innerHTML = data.backends.map((b) => `<option>${esc(b)}</option>`).join("");
   }
-  if (!data.asr) { $("micBtn").disabled = true; $("micBtn").title = "Máy chủ chưa bật ASR, hãy gõ yêu cầu"; }
+  if (data.mode === "replay") {
+    $("replayBanner").hidden = false;
+    $("textInput").disabled = true; $("sendBtn").disabled = true;
+    $("textInput").placeholder = "Chọn một câu mẫu ở trên";
+    $("micBtn").disabled = true; $("micBtn").title = "Chế độ xem lại: micro tắt khi GPU không chạy";
+    setExamples(data.examples || []);
+  } else if (!data.asr) { $("micBtn").disabled = true; $("micBtn").title = "Máy chủ chưa bật ASR, hãy gõ yêu cầu"; }
   renderTiles();
 }
 
+function setExamples(texts) {
+  $("examples").innerHTML = texts.map((e) => `<button class="chip" type="button">${esc(e)}</button>`).join("");
+}
+
 async function boot() {
-  $("examples").innerHTML = EXAMPLES.map((e) => `<button class="chip" type="button">${esc(e)}</button>`).join("");
+  setExamples(EXAMPLES);
   $("examples").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (b) ask({ text: b.textContent }); });
   $("composer").addEventListener("submit", (e) => { e.preventDefault(); const t = $("textInput").value.trim(); if (t) { $("textInput").value = ""; ask({ text: t }); } });
   $("micBtn").addEventListener("click", () => (recorder ? stopRec(true) : busy ? null : startRec()));
