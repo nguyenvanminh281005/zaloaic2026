@@ -7,8 +7,12 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
+import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
 
 from lifemate.agent.backends.base import LLM, Prompt, Reply
 
@@ -67,27 +71,76 @@ def from_wire(message: Dict[str, Any]) -> Reply:
     return Reply(tool_calls=calls, text=(message.get("content") or "").strip(), raw=json.dumps(message, ensure_ascii=False))
 
 
+def load_dotenv(paths: Sequence[Path] = (Path(".env"), Path("../.env"))) -> None:
+    """KEY=VALUE lines of the first .env files found into os.environ, never overriding a variable that is already set."""
+    for path in paths:
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.removeprefix("export ").strip(), value.strip().strip('"').strip("'"))
+
+
 class OpenAICompatLLM(LLM):
-    """Greedy (temperature 0) chat completions with native tools. `api_key_env` names the environment variable holding the key."""
+    """Greedy (temperature 0) chat completions with native tools. `api_key_env` names the environment variable holding the key
+    (looked up in .env too). Transient errors (429, 5xx, timeouts) are retried; token use and cost (when the server reports it,
+    as OpenRouter does) are summed in `usage`."""
 
     def __init__(self, model: str, base_url: str = "https://api.openai.com/v1", api_key_env: str = "OPENAI_API_KEY",
-                 max_new_tokens: int = 1024, context_limit: int = 128000, timeout: float = 60.0, extra_body: Optional[Dict[str, Any]] = None):
+                 max_new_tokens: int = 1024, context_limit: int = 128000, timeout: float = 60.0, retries: int = 5,
+                 extra_body: Optional[Dict[str, Any]] = None):
+        load_dotenv()
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.api_key = os.environ.get(api_key_env, "")
         self.max_new_tokens = max_new_tokens
         self.context_limit = context_limit
         self.timeout = timeout
+        self.retries = retries
         self.extra_body = extra_body or {}
+        self.usage: Dict[str, float] = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0, "cost": 0.0}
+        self.providers: Dict[str, int] = {}
+        self._lock = threading.Lock()
+
+    def _post(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        data = json.dumps(body, ensure_ascii=False).encode()
+        for attempt in range(self.retries + 1):
+            req = urllib.request.Request(f"{self.base_url}/chat/completions", data=data, headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    out = json.load(resp)
+                if "choices" in out and out["choices"]:
+                    return out
+                error = RuntimeError(f"no choices: {json.dumps(out)[:300]}")
+            except urllib.error.HTTPError as e:
+                if e.code not in (408, 409, 429) and e.code < 500:
+                    raise RuntimeError(f"HTTP {e.code}: {e.read()[:300]!r}") from None
+                error = e
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+                error = e
+            if attempt < self.retries:
+                time.sleep(min(30.0, 2.0 * 2 ** attempt))
+        raise RuntimeError(f"API failed after {self.retries + 1} tries: {error}")
 
     def generate(self, prompt: Prompt) -> Reply:
         body = {"model": self.model, **to_wire(prompt), "temperature": 0, "max_tokens": self.max_new_tokens, **self.extra_body}
         if not body["tools"]:
             del body["tools"]
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-        req = urllib.request.Request(f"{self.base_url}/chat/completions", data=json.dumps(body, ensure_ascii=False).encode(), headers=headers)
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            data = json.load(resp)
+        data = self._post(body)
+        usage = data.get("usage") or {}
+        with self._lock:
+            self.usage["calls"] += 1
+            self.usage["prompt_tokens"] += usage.get("prompt_tokens", 0)
+            self.usage["completion_tokens"] += usage.get("completion_tokens", 0)
+            self.usage["cached_tokens"] += (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0
+            self.usage["cost"] += float(usage.get("cost") or 0)
+            provider = data.get("provider")
+            if provider:
+                self.providers[provider] = self.providers.get(provider, 0) + 1
         return from_wire(data["choices"][0]["message"])

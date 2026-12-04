@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from lifemate.agent.loop import AgentConfig, run_agent
@@ -49,6 +50,7 @@ def main() -> None:
     parser.add_argument("--rules", action=argparse.BooleanOptionalAction, default=AgentConfig.rules, help="No query on contacts.search for a mail draft or after an empty answer, no date range on list_events without a date in the request, tool-specific empty hints, block a tool after two empty answers")
     parser.add_argument("--offset-hints", action="store_true", help="With --rules: spell out 'before / after N minutes' phrases in the request (off by default: no measured gain)")
     parser.add_argument("--ask-ends-run", action="store_true", help="sys.ask_missing_info ends the sample (the old rule); by default the LLM goes on with the other parts of the request")
+    parser.add_argument("--workers", type=int, default=1, help="Samples run in parallel (for API backends; output order is kept)")
     parser.add_argument("--no-validate", action="store_true", help="Skip the zaic_tools schema check of the output")
     parser.add_argument("--n-examples", type=int, default=AgentConfig.n_examples, help="Few-shot examples per request (0 = none)")
     parser.add_argument("--bank-ids", default="splits/train_fit.txt", help="Labelled train samples the few-shot examples and the OptFilter statistics come from: "
@@ -72,9 +74,13 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     trace_path = out.with_name(out.stem + "_trace.jsonl")
     stops, times = Counter(), []
+    def run(sample):
+        return run_agent(sample, llm, open_env(args.root, args.split, sample["id"]), specs, transcripts, config, bank, optf)
+
+    pool = ThreadPoolExecutor(args.workers) if args.workers > 1 else None
+    results = pool.map(run, samples) if pool else map(run, samples)
     with open(out, "w", encoding="utf-8") as sub, open(trace_path, "w", encoding="utf-8") as trace:
-        for i, sample in enumerate(samples, 1):
-            result = run_agent(sample, llm, open_env(args.root, args.split, sample["id"]), specs, transcripts, config, bank, optf)
+        for i, (sample, result) in enumerate(zip(samples, results), 1):
             sub.write(json.dumps(result.submission_line(), ensure_ascii=False) + "\n")
             trace.write(json.dumps(result.__dict__, ensure_ascii=False) + "\n")
             sub.flush()
@@ -86,7 +92,15 @@ def main() -> None:
             if i % 25 == 0:
                 print(f"{i}/{len(samples)}  mean {sum(times) / len(times):.2f}s/sample", flush=True)
 
+    if pool:
+        pool.shutdown()
     print(f"Wrote {len(samples)} lines to {out} (trace: {trace_path})")
+    if getattr(llm, "usage", None):
+        u = llm.usage
+        print(f"API usage    : {u['calls']} calls, {u['prompt_tokens']:,} prompt tokens ({u['cached_tokens']:,} cached), "
+              f"{u['completion_tokens']:,} completion tokens, cost ${u['cost']:.4f}; providers {llm.providers}")
+        with open(out.with_name(out.stem + "_usage.json"), "w", encoding="utf-8") as f:
+            json.dump({"usage": u, "providers": llm.providers}, f, indent=1)
     print("Stop reasons : " + ", ".join(f"{k}={v}" for k, v in stops.most_common()))
     print(f"Time/sample  : mean {sum(times) / max(len(times), 1):.3f}s  p95 {percentile(times, 0.95):.3f}s  max {max(times, default=0):.3f}s")
     if not args.no_validate:

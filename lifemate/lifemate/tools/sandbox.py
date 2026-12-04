@@ -5,6 +5,7 @@ import copy
 import importlib
 import json
 import sys
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -13,6 +14,7 @@ from typing import Any, Dict, List
 from lifemate.data import DEFAULT_ROOT, split_dir
 
 _loaded_zaic_tools: Dict[str, Path] = {}
+_import_lock = threading.Lock()  # samples may run in threads; the first import must happen once
 
 
 def import_zaic_tools(root: Path, split: str) -> ModuleType:
@@ -20,7 +22,11 @@ def import_zaic_tools(root: Path, split: str) -> ModuleType:
 
     Every split ships its own zaic_tools under the same package name, so one process can only use one split's copy.
     """
-    pkg_parent = split_dir(root, split).resolve()
+    with _import_lock:
+        return _import_zaic_tools(split_dir(root, split).resolve())
+
+
+def _import_zaic_tools(pkg_parent: Path) -> ModuleType:
     if "zaic_tools" in sys.modules:
         loaded_from = _loaded_zaic_tools.get("path")
         if loaded_from is not None and loaded_from != pkg_parent:

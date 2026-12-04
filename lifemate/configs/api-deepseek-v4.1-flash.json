@@ -1,0 +1,15 @@
+{
+  "backend": "api",
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "base_url": "https://openrouter.ai/api/v1",
+  "api_key_env": "OPEN_ROUTER_API_KEY",
+  "max_new_tokens": 1024,
+  "context_limit": 131072,
+  "timeout": 120,
+  "extra_body": {
+    "reasoning": {"enabled": false},
+    "usage": {"include": true},
+    "provider": {"sort": "price", "require_parameters": true, "allow_fallbacks": true,
+                 "max_price": {"prompt": 0.1, "completion": 0.6}}
+  }
+}
