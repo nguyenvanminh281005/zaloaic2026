@@ -21,7 +21,7 @@ Cập nhật 29/10/2026. Điểm ở đây đo bằng pipeline Kaggle của Tân
 | + 3 ví dụ BM25 | **Qwen3.5-4B**, tắt thinking | 46.61 | 62.7% | **+9,65** so với Qwen3-4B-Instruct |
 | + bộ lọc tham số tùy chọn (0.2) | Qwen3.5-4B | **51.52** | 64.8% | **+4,90** ([+2,76, +7,24]); 66 mẫu bị bỏ ít nhất một tham số |
 | + bảng ngày 23 dòng có nhãn tuần | Qwen3.5-4B | 50.99 | 64.4% | −0,52 ([−2,12, +1,07]): trung bình trên train |
-| + quy tắc bằng mã (`src/rules.py`, không gợi ý giờ dời) | Qwen3.5-4B | **51,75–52,03** | 64,4% | +0,54 đến +0,82, 0 mẫu xấu hơn; số cuối chờ chạy lại 5 mẫu (xem mục "Quy tắc bằng mã") |
+| + quy tắc bằng mã (`lifemate/agent/rules.py`, không gợi ý giờ dời) | Qwen3.5-4B | **51,75–52,03** | 64,4% | +0,54 đến +0,82, 0 mẫu xấu hơn; số cuối chờ chạy lại 5 mẫu (xem mục "Quy tắc bằng mã") |
 | + gợi ý ngày, guard, prompt en4 | Qwen3.5-4B | 51.21 | 64.4% | +0,22 so với bảng 23 dòng ([−1,43, +1,82]), −0,30 so với bộ lọc 0.2: trung tính trên train. Guard nhắm vào lỗi thấy trên public. Nhắc lại (nudge) ở 15 mẫu (5%), dừng vì kẹt 3 mẫu, 10 mẫu có call trùng bị chặn, không mẫu nào chạm 8 bước (bản trước 2) |
 
 Đã loại: Qwen3-4B-Thinking-2507 (sinh ~2.400 token mỗi mẫu, không vừa 30 giây), Qwen3.5-4B bật thinking (468 token mỗi mẫu so với 122, không hơn trên 10 mẫu), Gemma 4 E4B/E2B (8B/5,1B tổng, vượt ngân sách tham số).
@@ -45,7 +45,7 @@ Fine-tune hơn gốc **+13,27** ([+3,0, +23,7]); còn kém trần 6,99 nhưng kh
 | v1 của bạn bạn | 23.62 | |
 | v2 của bạn bạn (ASR fine-tune) | 36.98 | |
 | v3 (29/10): ASR fine-tune + Qwen3.5-4B + BM25 toàn bộ train + bộ lọc 0.2 + bảng ngày 23 dòng, 634 mẫu | **39.73** | thấp hơn bench 11 điểm |
-| v5 (30/10): v4 + quy tắc bằng mã (`src/rules.py`), 81 mẫu khác v4 | **40.89** | +0,53 so với v4, nộp 30/10 08:22; khớp mức tăng trên bench (+0,5 đến +0,8); 5 bench + 6 public mẫu còn dùng kết quả có gợi ý giờ dời (chờ chạy lại) |
+| v5 (30/10): v4 + quy tắc bằng mã (`lifemate/agent/rules.py`), 81 mẫu khác v4 | **40.89** | +0,53 so với v4, nộp 30/10 08:22; khớp mức tăng trên bench (+0,5 đến +0,8); 5 bench + 6 public mẫu còn dùng kết quả có gợi ý giờ dời (chờ chạy lại) |
 | v4 (29/10): thêm gợi ý ngày và guard, ASR fine-tune chạy lại, 634 mẫu | **40.36** | +0,63 so với v3, nộp 29/10 13:03; file đã qua `zaic_tools --validate` (0 lỗi) |
 
 Bài nộp không có đáp án nên chỉ có số liệu hành vi (đếm trên đầu ra của model):
@@ -88,7 +88,7 @@ v3 vẫn có **282 trên 634 mẫu (45%) gọi 34 tool mới**. Hai mẫu gọi 
 Phần chênh giữa bench (51) và public (40) chưa giải thích được bằng tool mới. Hai nguồn còn lại: ASR trên âm thanh public (so train, từ ngoài kho từ của train chiếm 2,71% đầu ra ASR public so với 1,23% trên clip train chưa nghe; phần lớn là từ vựng app mới như "bãi", "bột", "salad", nên chưa chứng tỏ ASR hỏng nặng) và độ khó riêng của 34 tool.
 Độ nhạy ASR đo trên 64 mẫu **train** mà ASR fine-tune chưa nghe (nhãn là `audio_text` của train, không dùng nhãn public): mỗi điểm WER ≈ 0,66 điểm đầu-cuối (WER 28,7% → 8,6% giúp +13,3). **WER thật trên public chưa biết** vì public không có chữ đúng; áp độ nhạy này cho public là giả định (public có độ khó ASR giống clip train chưa nghe), chưa kiểm chứng được. Tỉ lệ từ ngoài kho từ chỉ là chỉ báo về từ vựng lạ, không phải WER.
 
-## Quy tắc bằng mã (`src/rules.py`, cờ `--rules`, mặc định bật; 30/10)
+## Quy tắc bằng mã (`lifemate/agent/rules.py`, cờ `--rules`, mặc định bật; 30/10)
 
 | Quy tắc | Căn cứ | Tác động trên bench |
 |---|---|---|
@@ -170,7 +170,7 @@ Thử nghiệm không thành: ép hỏi lại bằng mã khi `contacts.search` r
 3. **Ngày:** 3 trên 10 mẫu có "thứ X tuần sau" vẫn sai dù bảng có nhãn tuần.
 4. **ASR trên từ lạ:** nhiều tên riêng và địa danh nghe sai ("Mê Chì", "con rạp da"); chưa đo được WER thật vì public không có chữ đúng.
 
-Mục 1–3 đã có guard và gợi ý ngày trong `src/agent.py` và `src/dates.py` (v4 ở trên: hành vi đổi đúng hướng nhưng điểm chỉ +0,63). Mục 4 và 34 tool mới chưa có giải pháp.
+Mục 1–3 đã có guard và gợi ý ngày trong `lifemate/agent/loop.py` và `lifemate/agent/dates.py` (v4 ở trên: hành vi đổi đúng hướng nhưng điểm chỉ +0,63). Mục 4 và 34 tool mới chưa có giải pháp.
 
 ## Việc nên làm tiếp
 
@@ -187,7 +187,7 @@ Bộ lọc bỏ cả những tham số mà đáp án đôi khi có thật. Chạ
 
 ## Kiểm tra port
 
-- Prompt hệ thống và câu yêu cầu cuối của `src/prompts.py` + `src/dates.py` **trùng từng ký tự** với prompt đã đo (cùng ví dụ truy hồi, 300 mẫu, 600 so sánh).
+- Prompt hệ thống và câu yêu cầu cuối của `lifemate/agent/prompts.py` + `lifemate/agent/dates.py` **trùng từng ký tự** với prompt đã đo (cùng ví dụ truy hồi, 300 mẫu, 600 so sánh).
 - `run_agent` với `guards=False` phát lại đầu ra thô của lần chạy Kaggle Qwen3.5 (prompt en3, bộ lọc 0.2) cho **đúng cả 300 mẫu**: danh sách call và `state_hash` giống hệt.
 - 53 test pytest qua (25 cũ + test mới cho ngày, bộ lọc, guard, prompt).
 

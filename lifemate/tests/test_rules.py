@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from collections import Counter
 
-from src.prompts import EMPTY_HINT
-from src.rules import apply_rules, empty_hint, has_explicit_date, mail_request, offset_hint, vn_int
+from lifemate.agent.prompts import EMPTY_HINT
+from lifemate.agent.rules import apply_rules, empty_hint, has_explicit_date, mail_request, offset_hint, vn_int
 
 
 def test_vn_int_reads_durations() -> None:

@@ -12,17 +12,10 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
-try:
-    from lifemate.agent import AgentConfig, ExampleBank, OptFilter, run_agent
-    from lifemate.agent.backends import MockLLM, Prompt, Reply
-    from lifemate.data import DEFAULT_ROOT, gold_transcripts, load_catalog, load_samples, read_ids, tool_specs
-    from lifemate.tools.sandbox import open_env
-except ImportError:  # the pre-refactor layout, used once to record the golden file
-    from src.agent import AgentConfig, run_agent
-    from src.data import DEFAULT_ROOT, gold_transcripts, load_catalog, load_samples, open_env, read_ids, tool_specs
-    from src.examples import ExampleBank
-    from src.llm import MockLLM, Prompt, Reply
-    from src.optfilter import OptFilter
+from lifemate.agent import AgentConfig, ExampleBank, OptFilter, run_agent
+from lifemate.agent.backends import MockLLM, Prompt, Reply
+from lifemate.data import DEFAULT_ROOT, gold_transcripts, load_catalog, load_samples, read_ids, tool_specs
+from lifemate.tools.sandbox import open_env
 
 HERE = Path(__file__).parent
 GOLDEN = HERE / "agent_dev.json"

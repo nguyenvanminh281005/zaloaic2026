@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.asr import normalize_text, number_words, wer
+from lifemate.asr import normalize_text, number_words, wer
 
 
 @pytest.mark.parametrize(
@@ -38,7 +38,7 @@ def test_wer_canonical():
 def test_change_speed_length():
     import numpy as np
 
-    from src.asr import change_speed
+    from lifemate.asr import change_speed
 
     audio = np.zeros(16000, dtype=np.float32)
     assert len(change_speed(audio, 1.0)) == 16000
@@ -46,14 +46,14 @@ def test_change_speed_length():
 
 
 def test_consensus_picks_the_majority_and_keeps_the_first_on_ties():
-    from src.asr import consensus
+    from lifemate.asr import consensus
 
     assert consensus(["đặt báo thức 5 giờ", "đặt bảo thức năm giờ", "đặt báo thức năm giờ"]) == "đặt báo thức 5 giờ"
     assert consensus(["hủy lịch", "huỷ lịnh"]) == "hủy lịch"
 
 
 def test_fold_split_partitions_ids():
-    from scripts.finetune_asr import fold_split
+    from experiments.asr.finetune_asr import fold_split
 
     ids = [f"train_{i:04d}" for i in range(23)]
     held = [fold_split(ids, 4, k, 0)[1] for k in range(4)]

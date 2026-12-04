@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 
-from src.agent import assistant_message, tool_message
-from src.llm import parse_reply, text_mode_messages
-from src.tools import function_spec
+from lifemate.agent.loop import assistant_message, tool_message
+from lifemate.agent.backends import parse_reply, text_mode_messages
+from lifemate.agent.specs import function_spec
 
 FUNCTIONS = [
     function_spec(

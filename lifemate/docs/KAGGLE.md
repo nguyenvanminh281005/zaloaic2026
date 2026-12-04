@@ -5,12 +5,12 @@ Ubuntu-22.04 WSL using the isolated Python 3.12 `.kaggle/cli` environment.
 Kaggle executes jobs remotely; it does not expose CUDA as a local GPU.
 
 ```powershell
-./scripts/kaggle.ps1 check
-./scripts/kaggle.ps1 login
-./scripts/kaggle.ps1 init -Username YOUR_KAGGLE_USERNAME
-./scripts/kaggle.ps1 push
-./scripts/kaggle.ps1 status
-./scripts/kaggle.ps1 output
+./experiments/kaggle/kaggle.ps1 check
+./experiments/kaggle/kaggle.ps1 login
+./experiments/kaggle/kaggle.ps1 init -Username YOUR_KAGGLE_USERNAME
+./experiments/kaggle/kaggle.ps1 push
+./experiments/kaggle/kaggle.ps1 status
+./experiments/kaggle/kaggle.ps1 output
 ```
 
 For modern API tokens, save only the token in `.kaggle/access_token`; the wrapper
@@ -39,7 +39,7 @@ CLI reference: https://github.com/Kaggle/kaggle-cli/tree/main/docs
 
 The subsequent MWER stage is prepared separately; see
 [the MWER guide](../asr_branch_b/MWER.md). Generate its private kernel with
-`py -3.14 scripts/prepare_kaggle_mwer.py` after CE completes. This command
+`py -3.14 experiments/kaggle/prepare_kaggle_mwer.py` after CE completes. This command
 only prepares files and does not submit another GPU job.
 
 2026-11-08: private dataset `nhphuoc/lifemate-asr-training` is ready.
@@ -58,10 +58,10 @@ Validation and subsequent epoch decoding remain enabled.
 Read live execution progress with:
 
 ```bash
-python scripts/kaggle_cli.py kernels logs nhphuoc/lifemate-asr-train --follow
+python experiments/kaggle/kaggle_cli.py kernels logs nhphuoc/lifemate-asr-train --follow
 ```
 
-`scripts/prepare_kaggle_asr.py --username nhphuoc` prepares a private dataset
+`experiments/kaggle/prepare_kaggle_asr.py --username nhphuoc` prepares a private dataset
 and kernel under `outputs/kaggle/asr/`. It uses the labeled train audio only,
 holding out the 300 IDs from `splits/dev.txt`. The kernel downloads
 PhoWhisper-medium, checks a single training batch, then trains three epochs
@@ -76,10 +76,10 @@ The trainer defaults remain full resumable checkpoints for every epoch.
 With an authenticated current Kaggle CLI (Python 3.11+):
 
 ```bash
-python scripts/kaggle_cli.py datasets create -p outputs/kaggle/asr/dataset
-python scripts/kaggle_cli.py kernels push -p outputs/kaggle/asr/kernel --accelerator NvidiaTeslaT4
-python scripts/kaggle_cli.py kernels status nhphuoc/lifemate-asr-train
-python scripts/kaggle_cli.py kernels output nhphuoc/lifemate-asr-train -p outputs/kaggle/asr/results
+python experiments/kaggle/kaggle_cli.py datasets create -p outputs/kaggle/asr/dataset
+python experiments/kaggle/kaggle_cli.py kernels push -p outputs/kaggle/asr/kernel --accelerator NvidiaTeslaT4
+python experiments/kaggle/kaggle_cli.py kernels status nhphuoc/lifemate-asr-train
+python experiments/kaggle/kaggle_cli.py kernels output nhphuoc/lifemate-asr-train -p outputs/kaggle/asr/results
 ```
 
 Dataset creation is private by default; do not add `--public`. Both dataset

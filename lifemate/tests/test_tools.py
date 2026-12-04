@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from src.tools import OBS_CHARS, available_tools, compact_tool, estimate_tokens, function_spec, installed_tool_names, observation
+from lifemate.agent.specs import OBS_CHARS, available_tools, compact_tool, estimate_tokens, function_spec, installed_tool_names, observation
 
 SPECS = {
     "contacts.update": {

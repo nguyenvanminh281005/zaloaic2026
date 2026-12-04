@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from src.data import DEFAULT_ROOT, gold_transcripts, load_samples, read_ids
-from src.examples import ExampleBank, fold_words, format_call, format_examples
-from src.prompts import format_shots
-from src.tools import installed_tool_names
+from lifemate.data import DEFAULT_ROOT, gold_transcripts, load_samples, read_ids
+from lifemate.agent.examples import ExampleBank, fold_words, format_call, format_examples
+from lifemate.agent.prompts import format_shots
+from lifemate.agent.specs import installed_tool_names
 
 HAS_DATA = (DEFAULT_ROOT / "train" / "train.jsonl").is_file()
 

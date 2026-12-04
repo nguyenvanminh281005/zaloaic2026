@@ -4,11 +4,12 @@ from typing import List
 
 import pytest
 
-from src.agent import AgentConfig, history_messages, run_agent
-from src.data import DEFAULT_ROOT, gold_transcripts, load_catalog, load_samples, open_env, read_ids, tool_specs
-from src.llm import LLM, MockLLM, Prompt, Reply
-from src.optfilter import OptFilter
-from src.scorer import evaluate
+from lifemate.agent.loop import AgentConfig, history_messages, run_agent
+from lifemate.data import DEFAULT_ROOT, gold_transcripts, load_catalog, load_samples, read_ids, tool_specs
+from lifemate.tools.sandbox import open_env
+from lifemate.agent.backends import LLM, MockLLM, Prompt, Reply
+from lifemate.agent.optfilter import OptFilter
+from lifemate.eval.scorer import evaluate
 
 HAS_DATA = (DEFAULT_ROOT / "train" / "train.jsonl").is_file()
 pytestmark = pytest.mark.skipif(not HAS_DATA, reason="competition data not found at ../data/lifemate")

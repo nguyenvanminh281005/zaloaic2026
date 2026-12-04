@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.asr import _tone_key, normalize_text
-from src.asr_blend import candidates, combine, filter_cands, gip_format, tokens
+from lifemate.asr import normalize_text
+from lifemate.asr.text import _tone_key
+from lifemate.asr.blend import candidates, combine, filter_cands, gip_format, tokens
 
 
 def test_tokens_match_canonical_normalisation():
@@ -30,7 +31,7 @@ def test_swap_and_keep_numbers():
 
 def test_rnnt_log_prob_batch_matches_single():
     import torch
-    from gipformer.features import rnnt_log_prob, rnnt_log_prob_batch
+    from lifemate.asr.gipformer.features import rnnt_log_prob, rnnt_log_prob_batch
     torch.manual_seed(0)
     T, V, blank = 7, 6, 0
     seqs = [[1, 2, 3], [4], [2, 5]]
@@ -50,14 +51,14 @@ def test_rnnt_log_prob_batch_matches_single():
 
 def test_spoken_reference_numbers():
     import importlib.util
-    spec = importlib.util.spec_from_file_location("gm", Path(__file__).resolve().parents[1] / "scripts" / "gipformer_mwer.py")
+    spec = importlib.util.spec_from_file_location("gm", Path(__file__).resolve().parents[1] / "experiments" / "asr" / "gipformer_mwer.py")
     gm = importlib.util.module_from_spec(spec); spec.loader.exec_module(gm)
     assert gm.spoken("Nạp 50 nghìn, gọi 0988999000!") == "nạp năm mươi nghìn gọi không chín tám tám chín chín chín không không không"
     assert gm.spoken("Giảm 20% còn 1.500.000") == "giảm hai mươi phần trăm còn một triệu năm trăm nghìn"
 
 
 def test_reuse_scores(tmp_path):
-    from src.asr_blend import reuse_scores, write_rows
+    from lifemate.asr.blend import reuse_scores, write_rows
     old = tmp_path / "old.jsonl"
     write_rows(old, [{"audio": "a", "cands": [{"text": "x", "lp_l": -1.0}, {"text": "y", "lp_l": -2.0}]}])
     rows = [{"audio": "a", "cands": [{"text": "y"}, {"text": "z"}]}, {"audio": "b", "cands": [{"text": "x"}]}]

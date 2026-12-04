@@ -11,7 +11,7 @@ Audio tiếng Việt (yêu cầu cuối + các lượt user trong history) + con
 - Đáp án rỗng → 1 nếu nộp rỗng, ngược lại 0.
 - Còn lại → 0 nếu `state_hash` khác đáp án hoặc M = 0; ngược lại F1 với P = M/(M+U), R = M/|G|. U tính cả lời gọi bị từ chối do sai schema.
 - Lời gọi khớp: cùng tên, tham số thường giống hệt, tham số `x-match: fuzzy` có token-F1 > 0,6 (lowercase + NFC); ghép 1–1, không xét thứ tự.
-- Final = 100/N × Σ score. Cài đặt ở `src/scorer.py` (giả định ghi ở đầu file).
+- Final = 100/N × Σ score. Cài đặt ở `lifemate/eval/scorer.py` (giả định ghi ở đầu file).
 
 ## Luật bắt buộc
 
@@ -25,9 +25,9 @@ Audio tiếng Việt (yêu cầu cuối + các lượt user trong history) + con
 ## Cấu trúc và dữ liệu
 
 - Repo `nguyenvanminh281005/zaloaic2026`: `datamate/` (track khác), `lifemate/` (track này), `data/` bị git-ignore.
-- Dữ liệu: `../data/lifemate/{train,public_test}` tính từ `lifemate/`. Mỗi split có `zaic_tools` riêng, một process chỉ import được một bản (`src/data.py: import_zaic_tools`).
+- Dữ liệu: `../data/lifemate/{train,public_test}` tính từ `lifemate/`. Mỗi split có `zaic_tools` riêng, một process chỉ import được một bản (`lifemate/tools/sandbox.py: import_zaic_tools`).
 - `splits/`: `train_fit` 1.101 · `dev` 300 · `unseen_apps` 144 (door_lock, medication, bike_rental, library, podcast_radio — không đưa vào train).
-- Agent v3 (29/10): `src/prompts.py` (prompt tiếng Anh, ví dụ truy hồi), `src/dates.py` (bảng ngày + gợi ý ngày), `src/optfilter.py` (bỏ tham số tùy chọn hiếm), `src/agent.py` (guard, `ask_missing_info` không kết thúc mẫu). Mỗi phần có cờ trong `predict.py` (xem README); prompt tiếng Việt cũ là `--prompt vi`. Số đo và việc tiếp theo: `docs/RESULTS.md`. Chạy public/private với `--bank-ids all`. **Model hiện tại là LoRA SFT** (`configs/qwen3.5-4b-sft.json`, gộp bằng `scripts/merge_lora.py`): nó được huấn luyện trên đúng prompt `src/` dựng, nên mô tả tool (`src/tools.py`), truy hồi ví dụ (`src/examples.py`), prompt (`src/prompts.py`) và định dạng kết quả tool phải giữ nguyên từng ký tự, nếu đổi thì phải huấn luyện lại. Quy tắc bằng mã (30/10): `src/rules.py` (`--rules`, mặc định bật).
+- Agent v3 (29/10): `lifemate/agent/prompts.py` (prompt tiếng Anh, ví dụ truy hồi), `lifemate/agent/dates.py` (bảng ngày + gợi ý ngày), `lifemate/agent/optfilter.py` (bỏ tham số tùy chọn hiếm), `lifemate/agent/loop.py` (guard, `ask_missing_info` không kết thúc mẫu). Mỗi phần có cờ trong `predict.py` (xem README); prompt tiếng Việt cũ là `--prompt vi`. Số đo và việc tiếp theo: `docs/RESULTS.md`. Chạy public/private với `--bank-ids all`. **Model hiện tại là LoRA SFT** (`configs/qwen3.5-4b-sft.json`, gộp bằng `scripts/merge_lora.py`): nó được huấn luyện trên đúng prompt `lifemate/agent/` dựng (`tests/test_golden.py` giữ băm của mọi prompt trên dev; test này đỏ nghĩa là prompt đã đổi), nên mô tả tool (`lifemate/agent/specs.py`), truy hồi ví dụ (`lifemate/agent/examples.py`), prompt (`lifemate/agent/prompts.py`) và định dạng kết quả tool phải giữ nguyên từng ký tự, nếu đổi thì phải huấn luyện lại. Quy tắc bằng mã (30/10): `lifemate/agent/rules.py` (`--rules`, mặc định bật).
 
 ## Lệnh (chạy trong `lifemate/`)
 
@@ -39,13 +39,13 @@ PYTHONPATH=. .venv/Scripts/python scripts/evaluate.py --pred <submission.jsonl> 
 PYTHONUTF8=1 PYTHONPATH=public_test ../../lifemate/.venv/Scripts/python -m zaic_tools --split public_test --root . --validate <file>
 ```
 
-Máy GPU (Vast): repo private nên không clone; `bash scripts/sync_vast.sh push-data | push | pull` (alias ssh `vast`), rồi `bash setup.sh` trên máy thuê. Model cache ở `models/hf` (`HF_HOME`). LLM chọn bằng `--llm configs/<x>.json`; transcript bằng `--transcripts gold` (train) hoặc file cache của `transcribe.py`.
+Máy GPU (Vast): repo private nên không clone; `bash experiments/legacy/sync_vast.sh push-data | push | pull` (alias ssh `vast`), rồi `bash setup.sh` trên máy thuê. Model cache ở `models/hf` (`HF_HOME`). LLM chọn bằng `--llm configs/<x>.json`; transcript bằng `--transcripts gold` (train) hoặc file cache của `transcribe.py`.
 
 Windows: đặt `PYTHONUTF8=1` khi in tiếng Việt ra console, và mở file bằng `encoding="utf-8"`.
 
 ## Quy ước code (theo `datamate/`)
 
 - `from __future__ import annotations`, type hints, docstring ngắn; mật độ comment thấp.
-- `src/` là package phẳng, import dạng `from src.data import ...`; script dùng `argparse`, đường dẫn mặc định tương đối với `lifemate/`, chạy với `PYTHONPATH=.`.
+- Code lõi là package `lifemate/` (`agent/`, `asr/`, `tools/`, `eval/`, `data.py`), import dạng `from lifemate.agent import ...`; `scripts/` là điểm chạy, `experiments/` là code huấn luyện / nghiên cứu; script dùng `argparse`, đường dẫn mặc định tương đối với `lifemate/`, chạy với `PYTHONPATH=.`.
 - Test bằng pytest trong `tests/`; test cần dữ liệu thì `skipif` khi không có `../data/lifemate`.
 - Không commit dữ liệu thi, `outputs/`, `.venv/`, trọng số model.

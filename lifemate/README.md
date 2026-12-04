@@ -14,7 +14,28 @@ data/lifemate/
 └── public_test/
 ```
 
-Each split ships its own `zaic_tools`; one process can only import one split's copy (`src/data.py: import_zaic_tools`).
+Each split ships its own `zaic_tools`; one process can only import one split's copy (`lifemate/tools/sandbox.py: import_zaic_tools`).
+
+## Layout
+
+```
+lifemate/
+├── lifemate/                  # Python package (import as `lifemate.*`, run with PYTHONPATH=.)
+│   ├── data.py                # samples, catalog, splits, transcript caches
+│   ├── agent/                 # tool-calling agent
+│   │   ├── loop.py            # run_agent: LLM → OptFilter → rules → validate → call, guards
+│   │   ├── prompts.py, dates.py, examples.py, specs.py   # prompt text (byte-identical to SFT training)
+│   │   ├── rules.py, optfilter.py                         # code rules around the model
+│   │   └── backends/          # base (LLM, Prompt, Reply, MockLLM) · local (vLLM / transformers) · build_llm
+│   ├── tools/                 # ToolEnv protocol · sandbox.py: the organisers' simulated apps (zaic_tools)
+│   ├── asr/                   # audio.py, text.py (normalisation, WER), models.py (Whisper, Qwen3-ASR), blend.py, gipformer/
+│   └── eval/scorer.py         # official score formula, replayed through ToolEnv
+├── scripts/                   # entry points: predict, evaluate, transcribe, make_splits, merge_lora, render_prompt
+│   └── asr/                   # the submitted ASR recipe: tta → gipformer_transcribe → blend_candidates → blend_score_* → blend
+├── experiments/               # training and research code (ASR fine-tune / soup / MWER / Optuna, Kaggle, Vast, branch B)
+├── tests/                     # pytest; tests/golden: every agent prompt on dev, hashed (must not change)
+├── configs/  splits/  docs/
+```
 
 ## Quick Start
 
@@ -48,10 +69,10 @@ On Windows set `PYTHONUTF8=1` when printing Vietnamese to the console.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--prompt en\|vi` | `en` | English rules, 23-row date table with week labels, date hints computed from the request (`src/prompts.py`, `src/dates.py`); `vi` is the original Vietnamese prompt |
-| `--opt-filter T` | `0.2` | drop optional arguments that gold passes in fewer than `T` of a tool's calls (`src/optfilter.py`); `0` = off |
+| `--prompt en\|vi` | `en` | English rules, 23-row date table with week labels, date hints computed from the request (`lifemate/agent/prompts.py`, `lifemate/agent/dates.py`); `vi` is the original Vietnamese prompt |
+| `--opt-filter T` | `0.2` | drop optional arguments that gold passes in fewer than `T` of a tool's calls (`lifemate/agent/optfilter.py`); `0` = off |
 | `--guards` / `--no-guards` | on | send a plain-text question back once (the LLM must call `sys.ask_missing_info`), list the tools when a missing one is called, hint on empty look-ups, stop after two dead steps |
-| `--rules` / `--no-rules` | on | `src/rules.py`: no query on `contacts.search` for a mail draft or after an empty answer, no date range on `list_events` without a date in the request, tool-specific hints for empty results, a tool is blocked after two empty answers |
+| `--rules` / `--no-rules` | on | `lifemate/agent/rules.py`: no query on `contacts.search` for a mail draft or after an empty answer, no date range on `list_events` without a date in the request, tool-specific hints for empty results, a tool is blocked after two empty answers |
 | `--offset-hints` | off | with rules: spell out "before / after N minutes" in the request (no measured gain) |
 | `--block-repeats` / `--no-block-repeats` | on | skip any exact repeat of an executed call (off: only reads since the last write) |
 | `--ask-ends-run` | off | `sys.ask_missing_info` ends the sample; by default the LLM goes on with the other parts of the request |
@@ -67,7 +88,7 @@ PYTHONPATH=. .venv/bin/python scripts/predict.py --split public_test --llm confi
     --transcripts outputs/transcripts/<asr cache>.jsonl --bank-ids all --out outputs/public_sft/submission.jsonl
 ```
 
-The model was trained on the exact prompts `src/` builds, so these must stay byte-identical unless it is trained again: the system prompt and examples, the BM25 retrieval over words and word pairs (`src/examples.py`), the tool descriptions (the catalog's own text plus the x-one-of rule, no `returns`), and tool results as `json.dumps` cut at 6,000 characters (`src/tools.py: observation`). This was checked against the pipeline that produced the scores: 300 dev samples and 634 public samples, 3,170 steps, identical text after the chat template, identical calls and `state_hash`.
+The model was trained on the exact prompts `lifemate/agent/` builds, so these must stay byte-identical unless it is trained again (`tests/test_golden.py` checks every prompt of 300 dev samples under 4 configs): the system prompt and examples, the BM25 retrieval over words and word pairs (`lifemate/agent/examples.py`), the tool descriptions (the catalog's own text plus the x-one-of rule, no `returns`), and tool results as `json.dumps` cut at 6,000 characters (`lifemate/agent/specs.py: observation`). This was checked against the pipeline that produced the scores: 300 dev samples and 634 public samples, 3,170 steps, identical text after the chat template, identical calls and `state_hash`.
 
 Measurements, failure analysis and next steps: [docs/RESULTS.md](docs/RESULTS.md). The HTML reports in `docs/` explain the algorithm (`report.html`) and the task from scratch (`bai_toan.html`).
 
@@ -76,16 +97,16 @@ Measurements, failure analysis and next steps: [docs/RESULTS.md](docs/RESULTS.md
 The team repo is private, so code and data are sent from the local machine over ssh (host alias `vast`):
 
 ```bash
-bash scripts/sync_vast.sh push-data      # once: ../data/lifemate (~1.1 GB)
-bash scripts/sync_vast.sh push           # code
+bash experiments/legacy/sync_vast.sh push-data      # once: ../data/lifemate (~1.1 GB)
+bash experiments/legacy/sync_vast.sh push           # code
 ssh vast 'cd zaloaic2026/lifemate && bash setup.sh'   # venv (Python 3.12, uv), requirements-gpu.txt, models -> models/hf, pytest
 
 # on the GPU box (inside tmux), with HF_HOME=$PWD/models/hf
 PYTHONPATH=. .venv/bin/python scripts/transcribe.py --split train --ids splits/dev.txt --model openai/whisper-large-v3-turbo
 PYTHONPATH=. .venv/bin/python scripts/predict.py --ids splits/dev.txt --llm configs/qwen3.5-4b.json --transcripts gold --out outputs/dev_qwen35/submission.jsonl
-bash scripts/session1.sh                 # first session: ASR WER comparison + LLM zero-shot comparison on dev
+bash experiments/legacy/session1.sh                 # first session: ASR WER comparison + LLM zero-shot comparison on dev
 
-bash scripts/sync_vast.sh pull           # outputs/ back to the local machine
+bash experiments/legacy/sync_vast.sh pull           # outputs/ back to the local machine
 ```
 
 GPU stack: vllm 0.31.0, torch 2.13.0 (CUDA 13.0, NVIDIA driver >= 580), transformers 5.17.0. LLM backends are JSON configs in `configs/`

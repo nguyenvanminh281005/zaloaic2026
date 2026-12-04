@@ -10,8 +10,8 @@ File tóm tắt để mở phiên mới chỉ cần @ file này. Report chi ti�
   - Colab v6: G3 (0,50) và G4 (1,00) đã xong 12/11, không hơn G1 (xem bảng).
   - Bạn trong nhóm đang chạy tiếp Optuna dò trọng số soup.
   - 5060 Ti (bắt đầu 12/11 01:20): `outputs/asr_all/run_all.sh` train lại G1_all → F2_all → D_all → M1_all trên train+dev (5.036 clip, `--eval-ids none`), model ở `models/asr_all/`, log `outputs/asr_all/*.log` + `run_all.log`. Cuối cùng soup `models/asr_soup/G1F2DM1_all` (trọng số Optuna #20) → `outputs/transcripts/public_test__G1F2DM1_all[_tta7].jsonl` và so với transcript public cũ. Chạy lại script thì các model đã xong được bỏ qua. Đổi tỉ lệ smart-home bằng `EXTRA_WEIGHT=0.5 bash ...` (phải xoá `models/asr_all/G1_all` trước).
-  - Colab (12/11): `outputs/colab/lifemate_asr_v7_optuna_colab.ipynb` + `lifemate_v7_code.zip` (đã lên Drive) chạy Optuna model đơn bằng `scripts/asr_optuna_single.py --mirror`; sau mỗi trial chép study.db, summary.json, top 3 checkpoint vào `gdrive:zaloai_asr/optuna_single/`; rớt phiên thì Run all là chạy tiếp; cuối notebook tạo dev TTA7 cache cho top 2 trong thư mục trial trên Drive.
-  - mmlab: 12/11 cả 3 GPU đã có người dùng nên **chưa chạy** (code đã đẩy sẵn ở `/disk01/lucdq_zaloai/work/lifemate`). Optuna cho model đơn trên train gốc, `scripts/asr_optuna_mmlab.sh` → `scripts/asr_optuna_single.py`. Tune lr (3e-6–3e-5, log), mask-prob (0,02–0,15), noise-prob (0–0,5), speed (không / 3 / 5 tốc độ), freeze-encoder (0/8/16); cố định adamw8bit, SpecAugment, batch 16, 8 epoch, seed 0. D và F2 được nạp sẵn từ log `outputs/asr_exp/{D_specaug_e8,F2_aug}.log`; PercentilePruner 66% từ epoch 3; chỉ giữ trọng số của top 3; kết quả ở `outputs/asr_optuna/summary.json`, `trials/trial_NNN/`. **Kế hoạch dùng kết quả:** không train lại cả soup bằng một bộ param (mất đa dạng, trọng số soup cũ hết đúng, model train+dev không chấm dev được). Lấy checkpoint top 1–2 (đã train trên train) để thử *thêm* làm thành phần thứ 5 hoặc *thay* F2 trong soup, chấm trên dev (không TTA rồi TTA7) và bootstrap so với G1+F2+D+M1. Chỉ khi thắng rõ mới train lại cấu hình đó trên train+dev (~2,5 giờ trên 5060 Ti) rồi soup với G1_all/D_all/M1_all. Optuna nên dừng trước trưa 14/11.
+  - Colab (12/11): `outputs/colab/lifemate_asr_v7_optuna_colab.ipynb` + `lifemate_v7_code.zip` (đã lên Drive) chạy Optuna model đơn bằng `experiments/asr/asr_optuna_single.py --mirror`; sau mỗi trial chép study.db, summary.json, top 3 checkpoint vào `gdrive:zaloai_asr/optuna_single/`; rớt phiên thì Run all là chạy tiếp; cuối notebook tạo dev TTA7 cache cho top 2 trong thư mục trial trên Drive.
+  - mmlab: 12/11 cả 3 GPU đã có người dùng nên **chưa chạy** (code đã đẩy sẵn ở `/disk01/lucdq_zaloai/work/lifemate`). Optuna cho model đơn trên train gốc, `experiments/asr/asr_optuna_mmlab.sh` → `experiments/asr/asr_optuna_single.py`. Tune lr (3e-6–3e-5, log), mask-prob (0,02–0,15), noise-prob (0–0,5), speed (không / 3 / 5 tốc độ), freeze-encoder (0/8/16); cố định adamw8bit, SpecAugment, batch 16, 8 epoch, seed 0. D và F2 được nạp sẵn từ log `outputs/asr_exp/{D_specaug_e8,F2_aug}.log`; PercentilePruner 66% từ epoch 3; chỉ giữ trọng số của top 3; kết quả ở `outputs/asr_optuna/summary.json`, `trials/trial_NNN/`. **Kế hoạch dùng kết quả:** không train lại cả soup bằng một bộ param (mất đa dạng, trọng số soup cũ hết đúng, model train+dev không chấm dev được). Lấy checkpoint top 1–2 (đã train trên train) để thử *thêm* làm thành phần thứ 5 hoặc *thay* F2 trong soup, chấm trên dev (không TTA rồi TTA7) và bootstrap so với G1+F2+D+M1. Chỉ khi thắng rõ mới train lại cấu hình đó trên train+dev (~2,5 giờ trên 5060 Ti) rồi soup với G1_all/D_all/M1_all. Optuna nên dừng trước trưa 14/11.
   - 12/11 11:27 M1_all (MWER) lỗi `CUDA error: launch timed out` ở epoch 1 (không có checkpoint giữa epoch). Bản tạm `outputs/asr_all/run_quick.sh`: soup `models/asr_soup/G1F2D_all_M1old` (G1_all, F2_all, D_all + M1 cũ, trọng số #20) → `outputs/transcripts/public_test__G1F2D_all_M1old[_tta7].jsonl` (đã lên Drive `asr_outputs/`). So với transcript đã nộp: 28,6% clip khác, WER giữa hai bản 3,32% (để so: hai soup tốt khác nhau trên dev chỉ lệch 1,83%); xem mẫu thấy sửa được nhiều lỗi (tiếng, vặn, giỏ, bản) nhưng cũng có lỗi mới (chuyển→chế độ, tên riêng). Không chấm được trên dev vì dev đã nằm trong train. M1_all đang chạy lại (log `outputs/asr_all/run_quick_then_all.log`).
   - `outputs/asr_all/poll_colab.sh`: kiểm tra Drive mỗi 10 phút cho run Colab mới (sửa danh sách run trong script).
 - Hạn nộp: 16/11/2026 23:59.
@@ -26,13 +26,13 @@ File tóm tắt để mở phiên mới chỉ cần @ file này. Report chi ti�
 
 - LifeMate train: `../data/lifemate/train` (đi từ `lifemate/`). Mỗi mẫu = lượt cuối + các lượt user trong `history` (mỗi lượt có `audio`, `audio_text`).
 - Split: `train_fit` 1.101 + `unseen_apps` 144 mẫu = **4.094 clip** để train; `dev` 300 mẫu = **942 clip** để đo (chưa từng train).
-- Dữ liệu ngoài (`../data/extra/`, Drive `extra/`), manifest jsonl `{audio, text}` đã chỉnh văn phong LifeMate bằng `scripts/prepare_extra_asr.py`:
+- Dữ liệu ngoài (`../data/extra/`, Drive `extra/`), manifest jsonl `{audio, text}` đã chỉnh văn phong LifeMate bằng `experiments/asr/prepare_extra_asr.py`:
   - `drive_set/` smart-home: 17.317 clip, 20,9 giờ, người thật → **có ích** (qua soup).
   - `fosd/` FPT Open Speech: 25.896 clip, 30 giờ, CC BY 4.0 → **không có ích**.
 
 ## Các công thức đã chạy
 
-Base: `vinai/PhoWhisper-medium`, `scripts/finetune_asr.py`, batch 16, lr 1e-5, `--optim adamw8bit`. WER = WER chuẩn hoá trên dev (số → chữ, ngàn/nghìn, vị trí dấu).
+Base: `vinai/PhoWhisper-medium`, `experiments/asr/finetune_asr.py`, batch 16, lr 1e-5, `--optim adamw8bit`. WER = WER chuẩn hoá trên dev (số → chữ, ngàn/nghìn, vị trí dấu).
 
 | Run | Cờ thêm | Dev | Ghi chú |
 |---|---|---|---|
@@ -45,7 +45,7 @@ Base: `vinai/PhoWhisper-medium`, `scripts/finetune_asr.py`, batch 16, lr 1e-5, `
 | **F2_aug** | D + `--speed-perturb 0.9 1.0 1.1 --noise-prob 0.3 --noise-snr 10 30` | 7,25 | seed 1 = 7,51 (dao động seed ~0,25) |
 | F3 | F2 + weight token | 7,17 | ngang F2 |
 | F4 | nhiễu mạnh: 7 tốc độ, 50% clip, SNR 5–30, mask 0,08 | 7,19 | |
-| **M1** | MWER trên D (`asr_branch_b/train_mwer.py`, N-best 4, lr 1e-6, CE 0,1, 2 epoch) | 7,29 | chỉ có ích khi soup; M4 (input có nhiễu), M5 (trên F2) kém hơn |
+| **M1** | MWER trên D (`experiments/asr_branch_b/train_mwer.py`, N-best 4, lr 1e-6, CE 0,1, 2 epoch) | 7,29 | chỉ có ích khi soup; M4 (input có nhiễu), M5 (trên F2) kém hơn |
 | K0–K4 | F2, 5-fold (`--folds 5 --fold k`) | 7,58–8,01 | soup K5 = 6,99 |
 | **G1_smarthome** | F2 + `--extra drive_set/manifest.jsonl --extra-weight 0.25` | 7,25 | đơn lẻ = F2, nhưng soup tốt hơn hẳn |
 | G2 | F2 + smart-home + FOSD, weight 0,12 | 7,44 | không có ích |
@@ -54,7 +54,7 @@ Base: `vinai/PhoWhisper-medium`, `scripts/finetune_asr.py`, batch 16, lr 1e-5, `
 
 `--extra-weight` là tỉ lệ clip ngoài rút ngẫu nhiên mỗi epoch; 100% clip LifeMate vẫn được thấy mỗi epoch.
 
-### Soup (lấy trung bình trọng số, `scripts/asr_soup.py --models ... [--weights ...]`)
+### Soup (lấy trung bình trọng số, `experiments/asr/asr_soup.py --models ... [--weights ...]`)
 
 | Soup | Không TTA | TTA 7 |
 |---|---|---|
@@ -62,16 +62,16 @@ Base: `vinai/PhoWhisper-medium`, `scripts/finetune_asr.py`, batch 16, lr 1e-5, `
 | K5b+F2+D+M1 (4 nhánh đều) | 6,76 | 6,54 |
 | G1+D+M1 (đều) | 6,46 | 6,35 |
 | G1+F2+D+M1 (đều) | 6,61 | |
-| **G1+F2+D+M1 Optuna** (`scripts/asr_optuna_soup.py`) | **6,35** (CV 2-fold 6,46) | **6,19** |
+| **G1+F2+D+M1 Optuna** (`experiments/asr/asr_optuna_soup.py`) | **6,35** (CV 2-fold 6,46) | **6,19** |
 
-### TTA (`scripts/asr_tta.py cache|tune`, `transcribe.py --tta`)
+### TTA (`scripts/asr/tta.py cache|tune`, `transcribe.py --tta`)
 
 Decode ở nhiều tốc độ, giữ câu giống các câu còn lại nhất. 7 tốc độ = 1,0 0,85 0,9 0,95 1,05 1,1 1,15; giúp khoảng 0,15–0,25 trên soup. Optuna trọng số từng tốc độ và ROVER không hơn vote đều. Trần (chọn đúng câu tốt nhất cho từng clip) 4,58%.
 
 ## Bài học
 
 - Soup là bước có lợi nhất; nhánh càng khác nhau (dữ liệu ngoài, K-fold) thì soup càng lợi.
-- Dao động do seed (~0,25) lớn hơn tác dụng của nhiều thay đổi nhỏ → luôn đọc CI bootstrap (`scripts/asr_bootstrap.py --base ... --other ...`).
+- Dao động do seed (~0,25) lớn hơn tác dụng của nhiều thay đổi nhỏ → luôn đọc CI bootstrap (`experiments/asr/asr_bootstrap.py --base ... --other ...`).
 - Không có ích: SGD cuối (cả LR tự ước lượng kiểu SWATS: một LR toàn cục từ phép chiếu bước Adam quá lớn cho transformer), weight token, MWER thêm trên model đã tốt (lỗi kỳ vọng/câu ~0,01), FOSD, Optuna trọng số TTA.
 - Lỗi còn lại trên dev (phân tích 12/11): chủ yếu là từ đệm/khẩu ngữ (`dùm/giùm`, `nha/nhé/nghe`, `hông/không`, `tui/tôi`, `em/anh`), ít ảnh hưởng tool call. Chỉ ~22% từ sai có trong context/câu trả lời trước của assistant → đưa ngữ cảnh vào prompt Whisper ít lợi.
 - Public có 34 tool thuộc app mới (nấu ăn, tủ đồ, cổ phiếu, vé, dịch...): từ ngoài kho từ 2,71% (so 1,23% trên clip train chưa nghe) → dev đánh giá thấp phần lỗi ASR trên public.
@@ -106,14 +106,14 @@ Decode ở nhiều tốc độ, giữ câu giống các câu còn lại nhất. 
 ```bash
 cd lifemate; PY=/mnt/data/Application/miniconda3/envs/aime/bin/python; export PYTHONPATH=. PYTHONUTF8=1
 # train G1 trên 5060 Ti (~43 phút cho F2; G1 khoảng 1,5 giờ)
-$PY scripts/finetune_asr.py --optim adamw8bit --spec-augment --epochs 8 --speed-perturb 0.9 1.0 1.1 --noise-prob 0.3 --noise-snr 10 30 \
+$PY experiments/asr/finetune_asr.py --optim adamw8bit --spec-augment --epochs 8 --speed-perturb 0.9 1.0 1.1 --noise-prob 0.3 --noise-snr 10 30 \
   --extra ../data/extra/drive_set/manifest.jsonl --extra-weight 0.25 --out models/asr_exp/G1_smarthome
 # soup
-$PY scripts/asr_soup.py --models models/asr_exp/G1_smarthome models/asr_exp/F2_aug models/asr_exp/D_specaug_e8 outputs/asr_mwer/M1_D_mwer_n4/checkpoint-mwer-002 --weights 0.403 0.218 0.078 0.301 --out models/asr_soup/X
+$PY experiments/asr/asr_soup.py --models models/asr_exp/G1_smarthome models/asr_exp/F2_aug models/asr_exp/D_specaug_e8 outputs/asr_mwer/M1_D_mwer_n4/checkpoint-mwer-002 --weights 0.403 0.218 0.078 0.301 --out models/asr_soup/X
 # transcribe (+ TTA 7)
 $PY scripts/transcribe.py --split public_test --model models/asr_soup/X --batch-size 32 --tta 0.85 0.9 0.95 1.05 1.1 1.15 --out outputs/transcripts/public_test__X_tta7.jsonl
 # so sánh 2 transcript dev (bootstrap ghép cặp)
-$PY scripts/asr_bootstrap.py --base outputs/transcripts/dev__A.jsonl --other outputs/transcripts/dev__B.jsonl
+$PY experiments/asr/asr_bootstrap.py --base outputs/transcripts/dev__A.jsonl --other outputs/transcripts/dev__B.jsonl
 ```
 
 ### 2026-11-12 18:40 status
@@ -129,7 +129,7 @@ $PY scripts/asr_bootstrap.py --base outputs/transcripts/dev__A.jsonl --other out
   **T17 does not help the soup** (better single model, but too close to F2/D). Not retrained on train+dev. Submission stays G1F2DM1(_all).
 
 ### 2026-11-13 22:50: speech enhancement BSRNN-Flow (URGENT 2026 baseline, 103M, MIT) trước TTA
-- Code: `scripts/enhance_audio.py` (chạy bằng venv `/mnt/data/KHTN2023/Research/third_party/se_venv`, repo + ckpt ở `third_party/`), `asr_tta.py cache --audio-root`. Kết quả: `outputs/asr_enh/` (run.sh, cache, transcript từng tổ hợp). Audio dev enhance (5 bước Euler): `../data/lifemate_enh/flow_n5[_mix50|_mix30]`.
+- Code: `experiments/asr/enhance_audio.py` (chạy bằng venv `/mnt/data/KHTN2023/Research/third_party/se_venv`, repo + ckpt ở `third_party/`), `asr_tta.py cache --audio-root`. Kết quả: `outputs/asr_enh/` (run.sh, cache, transcript từng tổ hợp). Audio dev enhance (5 bước Euler): `../data/lifemate_enh/flow_n5[_mix50|_mix30]`.
 - Chậm: RTF 0,38 (5 bước) / 1,14 (15 bước) trên 5060 Ti. BSRNN thường (không flow) = 43% WER, hỏng.
 - Soup G1F2DM1_optuna, dev chuẩn hoá: gốc@1 6,38 · flow@1 **11,71** (bịa âm vị: mai→thứ, ví→ít, xoá đoạn nói) · mix 0,5 enh + 0,5 gốc @1 6,33.
 - TTA: gốc 7 tốc độ 6,19 · **4 flow + 3 gốc 9,38** (CI [+2,1; +4,4]) · 4 mix50 + 3 gốc 6,15 · gốc7 + flow@1 6,09 (CI [−0,21; −0,01]) nhưng gốc7 + nhân đôi gốc@1 cũng 6,13 → phần lớn lợi là phá hoà phiếu.
@@ -163,9 +163,9 @@ $PY scripts/asr_bootstrap.py --base outputs/transcripts/dev__A.jsonl --other out
 - Nếu đưa LM vào bài nộp: dùng model SFT (đang có trong Docker, không thêm tham số) thay cho Qwen gốc; hành vi có thể khác, nên đo lại dev bằng model SFT trước.
 
 ### 2026-11-14 23h30: code blend + Gipformer lên GitHub (để đóng Docker)
-- Commit `552df30`, `2e40f0f` trên `main`: `gipformer/` (inference, chỉ cần torch + sentencepiece; fbank/RNN-T log-prob viết lại bằng torch trong `gipformer/features.py`, dev OOF 8,26 so với 8,28 bản k2), `src/asr_blend.py`, `scripts/asr_blend*.py`, `scripts/gipformer_transcribe.py`, `tests/test_asr_blend.py`. Hướng dẫn pipeline: `docs/ASR_BLEND.md`. Code mới cho ra đúng từng byte bản public `_blend_gip_tta_lm`.
+- Commit `552df30`, `2e40f0f` trên `main`: `gipformer/` (inference, chỉ cần torch + sentencepiece; fbank/RNN-T log-prob viết lại bằng torch trong `gipformer/features.py`, dev OOF 8,26 so với 8,28 bản k2), `lifemate/asr/blend.py`, `scripts/asr_blend*.py`, `scripts/asr/gipformer_transcribe.py`, `tests/test_asr_blend.py`. Hướng dẫn pipeline: `docs/ASR_BLEND.md`. Code mới cho ra đúng từng byte bản public `_blend_gip_tta_lm`.
 - Image nộp của nhóm (Drive file 1k7SZ2…, `docker save` 16,7 GB) tải về `../data/qwen_drive_1k7S/`, đã tách `/code` ra `image_code/code/` (torch 2.13 + CUDA 13, vLLM 0.28, transformers 5.15). LLM SFT (`saved_models/llm`, trung bình 2 LoRA đã gộp, 8,8 GB) đẩy lên Drive `zaloai_asr/models/llm_sft_image/`.
-- Notebook v8 ghi đè: chấm LM bằng model SFT đó, ra `asr_blend/{dev_cands2_l_sft,dev_cands2_l0_sft,public_cands2_l_sft}.jsonl`. Sau đó dò lại γ: `scripts/asr_blend.py tune --scores dev_cands2_w dev_cands2_g dev_cands2_l_sft --w dev__G1F2DM1_optuna_tta7 --gammas 0 0.5 1 1.5`.
+- Notebook v8 ghi đè: chấm LM bằng model SFT đó, ra `asr_blend/{dev_cands2_l_sft,dev_cands2_l0_sft,public_cands2_l_sft}.jsonl`. Sau đó dò lại γ: `scripts/asr/blend.py tune --scores dev_cands2_w dev_cands2_g dev_cands2_l_sft --w dev__G1F2DM1_optuna_tta7 --gammas 0 0.5 1 1.5`.
 
 ### 2026-11-14 23h45: chấm LM bằng model SFT (bản nộp), dev **4,63**, như Qwen gốc
 - Colab v8 chấm bằng `llm_sft_image`. Dev, giữ số: trọng số mặc định (β 1,5, τ 2, γ 1) cho **4,63**, tốt nhất 4,61 (β 1, τ 1, γ 0,75), CV 2-fold 4,70 (Qwen gốc 4,71). Vùng phẳng giống trước nên giữ `DEFAULT_WEIGHTS`. Bootstrap SFT so với Qwen gốc: +0,00, CI [−0,06; +0,06], 9 tốt / 9 kém. SFT không ngữ cảnh 4,68 (CV 4,83) → giữ ngữ cảnh.
@@ -177,7 +177,7 @@ $PY scripts/asr_bootstrap.py --base outputs/transcripts/dev__A.jsonl --other out
 - Đã xoá: các soup thử nghiệm (chỉ giữ `G1F2D_all_M1old`, `G1F2DM1_optuna`, `G1F2DM1_all`), các run `asr_exp` ngoài `G1_smarthome`/`F2_aug`/`D_specaug_e8`, `asr_kfold`, `asr_kaggle_ce_epoch2`, `phowhisper-medium-ft-lifemate`, mọi `mwer_state.pt`, MWER M4/M5/avg_D_M1, `outputs/asr_all/M1_all_mwer` (trùng `models/asr_all/M1_all`), `asr_branch_b` checkpoint, trọng số Optuna trial_010/017, `kaggle_outputs/`, và các file nén đã giải nén (image Docker .tar.gz, fosd/smarthome/drive_set/gipformer zip). Các run cũ và zip vẫn còn trên Drive (`runs/`, `extra/`, `models/`). Bảng kết quả bên trên vẫn đúng, nhưng thư mục model của các run đã xoá không còn ở local.
 
 ### 2026-11-15: MWER cho Gipformer (5 fold): model đứng riêng tốt hơn rõ, blend gần như không đổi
-- Code: `scripts/gipformer_mwer.py`, `gipformer/beam.py` (modified beam search, N-best), `rnnt_log_prob_batch` trong `gipformer/features.py` (log P toàn lưới RNN-T, có đạo hàm), Swoosh trong `gipformer/scaling.py` dùng công thức torch (train không cần k2). Chạy: `outputs/gip_mwer/run_train.sh`, `run_eval.sh`. Trọng số: `models/gipformer_mwer/fold_{0..4}/` (không commit).
+- Code: `experiments/asr/gipformer_mwer.py`, `gipformer/beam.py` (modified beam search, N-best), `rnnt_log_prob_batch` trong `gipformer/features.py` (log P toàn lưới RNN-T, có đạo hàm), Swoosh trong `gipformer/scaling.py` dùng công thức torch (train không cần k2). Chạy: `outputs/gip_mwer/run_train.sh`, `run_eval.sh`. Trọng số: `models/gipformer_mwer/fold_{0..4}/` (không commit).
 - Cách làm: N-best = beam 4 (chế độ eval), loss = Σ stopgrad(P_i(E_i − Ē))·logP_i + 0,1·CE(ref)/U. Lỗi đếm trên tham chiếu "đọc thành lời": số đọc như số đếm; chuỗi có số 0 đầu hoặc từ 5 chữ số trở lên đọc từng chữ số; số có dấu phân cách nghìn luôn đọc như số đếm. Nhãn gốc của Gipformer đọc từng chữ số ("NĂM KHÔNG NGHÌN"), đây là lý do Gipformer đọc số kém. lr 5e-6, AdamW, batch 8×4, 3 epoch, mỗi fold train trên train split của fold đó, chọn checkpoint theo WER valid của fold (~11 phút/fold trên 5060 Ti, đỉnh 5 GB).
 - WER valid từng fold (trước → sau): 8,75→8,34 · 8,82→7,78 · 9,17→8,26 · 8,78→8,10 · 8,43→7,74. Phần lớn đạt tốt nhất ở epoch 0,5–1; WER trên clip có số vẫn giảm tới epoch 3.
 - **Dev OOF Gipformer: 8,28 → 7,48** (−0,80, CI [−1,11; −0,51], 134 clip tốt / 62 kém). Clip có số (111): 9,48 → 6,47, PhoWhisper 3,81, nên vẫn giữ `--keep-numbers`. Clip không có số: 8,08 → 7,65.
@@ -190,7 +190,7 @@ $PY scripts/asr_bootstrap.py --base outputs/transcripts/dev__A.jsonl --other out
 ### 2026-11-15: transcript Gipformer MWER 5 fold đủ bộ (Drive `asr_outputs/gipformer_mwer_5fold/`)
 - `train__gipformer5mwer_oof` (4.094 clip, OOF, `outputs/gip_mwer/run_train_oof.sh`), `dev__gipformer5mwer_oof` (942), `public_test__gipformer_mwer_fold{0..4}`, và bản gộp `public_test__gipformer_mwer_5fold`.
 - WER OOF (gold đọc thành lời, không chuẩn hoá thêm): train 9,04 → **8,30**, dev 8,45 → **7,65** (Gipformer cũ → MWER). Chạy lại dev cho ra đúng hệt bản cũ (942/942 clip).
-- Bản gộp (`scripts/gipformer_combine.py`): mỗi clip lấy các câu khác nhau của 5 fold, chọn câu có log P RNN-T trung bình 5 model cao nhất (944 clip cả 5 fold giống nhau, 989 clip phải chấm lại). Public không có nhãn; so với soup PhoWhisper làm nhãn giả: từng fold 9,14–9,35, bản gộp **8,71**, bỏ phiếu (`consensus`) 8,85.
+- Bản gộp (`experiments/asr/gipformer_combine.py`): mỗi clip lấy các câu khác nhau của 5 fold, chọn câu có log P RNN-T trung bình 5 model cao nhất (944 clip cả 5 fold giống nhau, 989 clip phải chấm lại). Public không có nhãn; so với soup PhoWhisper làm nhãn giả: từng fold 9,14–9,35, bản gộp **8,71**, bỏ phiếu (`consensus`) 8,85.
 - **Public: `public_test__G1F2D_all_M1old_tta7_blend_gipmwer_lmsft` = 71,26** (bản trước 69,79 → +1,47 ≈ 9 mẫu). Đã đổi mặc định của code: `DEFAULT_WEIGHTS` = β 1, τ 1, γ 0,75; `asr_blend_score_gip.py --weights` mặc định `models/gipformer_mwer`; `docs/ASR_BLEND.md` cập nhật. Dựng lại bằng `asr_blend.py apply` từ `outputs/gip_mwer/public_cands_{w,g,l}` ra đúng từng byte file đã nộp.
 
 ### 2026-11-15 tối: khâu chọn ứng viên của blend đã bão hoà (dev, bộ ứng viên MWER + TTA + LM SFT)
@@ -201,19 +201,19 @@ $PY scripts/asr_bootstrap.py --base outputs/transcripts/dev__A.jsonl --other out
 - Kết luận: muốn xuống dưới ~4,5 cần thêm một nguồn chấm độc lập hoặc model âm học tốt hơn, không phải thêm ứng viên (N-best) hay đổi công thức ghép.
 
 ### 2026-11-15 đêm: Gipformer + smart-home (fold 0): không có ích
-- `scripts/gipformer_mwer.py` thêm `--extra`, `--extra-weight` (rút ngẫu nhiên mỗi epoch, đọc audio khi cần) và `--mode ce`. Lệnh: `outputs/gip_sh/run_fold.sh A|B <fold>`, log `outputs/gip_sh/*.log`.
+- `experiments/asr/gipformer_mwer.py` thêm `--extra`, `--extra-weight` (rút ngẫu nhiên mỗi epoch, đọc audio khi cần) và `--mode ce`. Lệnh: `outputs/gip_sh/run_fold.sh A|B <fold>`, log `outputs/gip_sh/*.log`.
 - WER valid fold 0 (gốc 8,75; MWER cũ 8,37 / **8,34** / 8,51 ở epoch 0,5 / 1 / 1,5):
   - A, MWER + smart-home 0,25: 8,40 / 8,43 / 8,51. Ngang bản cũ; chỉ clip có số tốt hơn (6,47 so với 7,48 ở epoch 1). Dừng ở epoch 1,5.
   - B, CE + smart-home 0,25, lr 2e-5 (cách train fold gốc): 9,41 / 9,58 / 8,79 / 8,92 / 8,93 / 9,13, không lần nào dưới 8,75 → bỏ, không chạy bước MWER.
 - Không chạy 5 fold. FOSD không thử (đã không có ích với PhoWhisper).
 
 ### 2026-11-15 đêm: ứng viên theo "đoạn bất đồng chung" (`asr_blend_candidates.py --slots`)
-- Định nghĩa (đề xuất của nhóm): đoạn đồng nhất = chuỗi từ chung của mọi câu (W + các fold Gipformer + 7 tốc độ TTA), khớp ở vị trí sớm nhất; phần còn lại là đoạn bất đồng, mỗi phương án của một đoạn là một ứng viên (`slot_candidates` trong `src/asr_blend.py`). Cách cũ: gióng W với từng câu một (`regions`). Chấm và ghép giữ nguyên. Code chạy: `outputs/gip_slots/run.sh` (LM SFT chấm local bằng `--max-tokens 1500`, dùng lại điểm cũ khi trùng câu).
+- Định nghĩa (đề xuất của nhóm): đoạn đồng nhất = chuỗi từ chung của mọi câu (W + các fold Gipformer + 7 tốc độ TTA), khớp ở vị trí sớm nhất; phần còn lại là đoạn bất đồng, mỗi phương án của một đoạn là một ứng viên (`slot_candidates` trong `lifemate/asr/blend.py`). Cách cũ: gióng W với từng câu một (`regions`). Chấm và ghép giữ nguyên. Code chạy: `outputs/gip_slots/run.sh` (LM SFT chấm local bằng `--max-tokens 1500`, dùng lại điểm cũ khi trùng câu).
 - Trần trên dev (`outputs/gip_mwer/slots_oracle.py`): 3,22 cả hai cách. Dev, trọng số mặc định (β 1, τ 1, γ 0,75): 4,57 (cách cũ 4,54); tốt nhất 4,55, CV 4,65 (cách cũ CV 4,64) → ngang nhau.
 - Public: `public_test__G1F2D_all_M1old_tta7_blend_gipmwer_lmsft_slots.jsonl` (Drive `asr_outputs/`), khác bản 71,26 ở 109 clip (WER giữa hai bản 0,54%). Mẫu: sửa được "triển lãm", "bãi chở hàng", "không mưa"; làm hỏng vài câu do đoạn dài bị thay cả cụm ("Bà Huế cô Ba ví hộ anh", "buổi học chiều buổi học bồn"). Public có 13 câu mỗi clip (5 fold) nên đoạn dài hơn dev (9 câu). Chờ điểm public.
 
 ### 2026-11-15 đêm: Gipformer MWER + TTA3 (tốc độ 0,9 / 1,0 / 1,1) làm thêm ứng viên cho blend
-- `scripts/gipformer_transcribe.py --speed`; chạy `outputs/gip_tta/run_decode.sh`, `run_blend.sh` (cách ghép cũ, chấm local, LM SFT).
+- `scripts/asr/gipformer_transcribe.py --speed`; chạy `outputs/gip_tta/run_decode.sh`, `run_blend.sh` (cách ghép cũ, chấm local, LM SFT).
 - Gipformer đứng riêng (dev OOF): 1,0 → 7,65 · 0,9 → 8,08 · 1,1 → 8,17 · vote TTA3 7,50.
 - Blend dev, trọng số mặc định: 4,54 (= bản 71,26; CI [−0,10; +0,11], 13 tốt / 8 kém). Dò lại 4,51 (β 1, τ 1, γ 1), CV 4,59 (bản cũ CV 4,64); bootstrap −0,03, CI [−0,16; +0,11] → không khác.
 - Public: `public_test__G1F2D_all_M1old_tta7_blend_gipmwer_tta3_lmsft.jsonl` (Drive `asr_outputs/`), trọng số mặc định; khác bản 71,26 ở 73 clip (WER giữa hai bản 0,45%). Mẫu phần lớn là chính tả nhỏ: suất, nhỏ, hỏng, tên tiếng Anh.
@@ -230,9 +230,9 @@ $PY scripts/asr_bootstrap.py --base outputs/transcripts/dev__A.jsonl --other out
 
 ### 2026-11-15 tối: Gipformer + augment fold gốc; soup Gipformer theo fold (đang chạy)
 - Kiểm tra loss: `rnnt_log_prob_batch` khớp `k2.rnnt_loss` (log P và gradient, sai số float32). Fold gốc train bằng pruned RNN-T (`0.5·simple + pruned`) **có augment** (tốc độ 0,9/1/1,1, gain ±6 dB, nhiễu SNR 15–30 50%, đệm 0,2 s, SpecAugment p 0,8); `gipformer_mwer.py --mode ce` trước đây không có augment → lần B cũ overfit.
-- `gipformer_mwer.py --augment` (đúng augment fold gốc) và `--init` (bắt đầu từ checkpoint khác, vd model HF gốc `models/gipformer_base/best.pt` do `scripts/gipformer_base_ckpt.py` tạo).
+- `gipformer_mwer.py --augment` (đúng augment fold gốc) và `--init` (bắt đầu từ checkpoint khác, vd model HF gốc `models/gipformer_base/best.pt` do `experiments/asr/gipformer_base_ckpt.py` tạo).
 - Fold 0, CE + augment + smart-home 0,25, lr 2e-5 (`models/gip_sh_Bce_aug`): valid 8,80 / 8,66 / 8,98 / 8,73 / 8,50 / **8,33** (epoch 0,5 → 3; gốc 8,75, MWER 8,35, B cũ không augment 8,79).
-- Kế hoạch soup (bài học PhoWhisper: soup là bước lợi nhất): mỗi fold soup {gốc, MWER, Gs, GsM, R, RM, P}, trọng số Optuna trên phần valid **không thuộc dev** (`scripts/gipformer_soup.py`), dev giữ OOF để đo blend.
+- Kế hoạch soup (bài học PhoWhisper: soup là bước lợi nhất): mỗi fold soup {gốc, MWER, Gs, GsM, R, RM, P}, trọng số Optuna trên phần valid **không thuộc dev** (`experiments/asr/gipformer_soup.py`), dev giữ OOF để đo blend.
   - Local `outputs/gip_soup/run_local.sh train` (log `outputs/gip_soup/*.log`): Gs fold 1–4 (4 epoch), rồi GsM = MWER trên Gs.
   - Colab `outputs/colab/lifemate_asr_v9_gip_branches.ipynb` (+ `lifemate_v9_gip_code.zip`, đã lên Drive; tạo bằng `outputs/gip_soup/make_colab.py`): R = model HF gốc → CE + augment + smart-home 4 epoch seed 1, RM = MWER trên R, P = HF gốc → CE + augment chỉ LifeMate seed 2. Kết quả ở Drive `gip_branches/`.
   - Sau đó `run_local.sh soup` (kéo nhánh Colab về `models/gip_colab/`) → `run_blend.sh models/gip_soup soup [public]` (dev OOF → ứng viên → chấm W/G/LM, so với bản 71,26 bằng bootstrap).

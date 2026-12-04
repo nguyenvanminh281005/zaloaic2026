@@ -3,7 +3,7 @@
 #   bash setup.sh                     # libs + default models + checks
 #   MODELS="Qwen/Qwen3.5-4B" bash setup.sh
 #   DATA_URL=<direct link to a zip of data/lifemate> bash setup.sh
-# Code and data come from the local machine via scripts/sync_vast.sh (the repo is private); DATA_URL is an alternative for the data.
+# Code and data come from the local machine via experiments/legacy/sync_vast.sh (the repo is private); DATA_URL is an alternative for the data.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -32,7 +32,7 @@ done
 echo "== Data"  # last: models download while the data is still being pushed from the local machine
 if [ ! -f "$DATA/train/train.jsonl" ]; then
   if [ -z "${DATA_URL:-}" ]; then
-    echo "No data at $DATA. From the local machine run:  bash scripts/sync_vast.sh push-data"
+    echo "No data at $DATA. From the local machine run:  bash experiments/legacy/sync_vast.sh push-data"
     echo "or rerun with DATA_URL=<zip link>."
     exit 1
   fi

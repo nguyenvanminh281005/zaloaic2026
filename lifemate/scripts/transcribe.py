@@ -5,8 +5,8 @@ import json
 import time
 from pathlib import Path
 
-from src.asr import build_asr, change_speed, consensus, read_wav, wer
-from src.data import DEFAULT_ROOT, audio_path, gold_transcripts, load_samples, load_transcripts, read_ids, user_audios
+from lifemate.asr import build_asr, change_speed, consensus, read_wav, wer
+from lifemate.data import DEFAULT_ROOT, audio_path, gold_transcripts, load_samples, load_transcripts, read_ids, user_audios
 
 
 def main() -> None:
@@ -21,7 +21,7 @@ def main() -> None:
     parser.add_argument("--dtype", default=None, help="torch dtype, default float16 (Whisper) / bfloat16 (Qwen3-ASR)")
     parser.add_argument("--out", type=Path, default=None, help="Default: outputs/transcripts/<split>__<model>.jsonl")
     parser.add_argument("--tta", type=float, nargs="*", default=[], help="Test-time augmentation: also decode the audio at these speeds (e.g. 0.9 1.1) and keep the consensus hypothesis")
-    parser.add_argument("--tta-weights", type=float, nargs="*", default=[], help="Vote weight per variant, speed 1.0 first then --tta order (scripts/asr_tta.py tune); default equal")
+    parser.add_argument("--tta-weights", type=float, nargs="*", default=[], help="Vote weight per variant, speed 1.0 first then --tta order (scripts/asr/tta.py tune); default equal")
     args = parser.parse_args()
     if args.tta_weights and len(args.tta_weights) != len(args.tta) + 1:
         parser.error("--tta-weights needs 1 + len(--tta) values (speed 1.0 first)")

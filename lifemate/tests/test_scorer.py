@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from src.data import DEFAULT_ROOT, load_samples
-from src.scorer import calls_match, count_matches, evaluate, sample_score, token_f1
+from lifemate.data import DEFAULT_ROOT, load_samples
+from lifemate.eval.scorer import calls_match, count_matches, evaluate, sample_score, token_f1
 
 SPECS = {
     "sms.send": {"parameters": {"properties": {"contact_id": {"type": "string"}, "content": {"type": "string", "x-match": "fuzzy"}}}},

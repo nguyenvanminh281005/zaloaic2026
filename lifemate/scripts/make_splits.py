@@ -5,7 +5,7 @@ import random
 from collections import Counter
 from pathlib import Path
 
-from src.data import CATEGORIES, DEFAULT_ROOT, category, load_samples
+from lifemate.data import CATEGORIES, DEFAULT_ROOT, category, load_samples
 
 # Train-only apps (absent from public_test) held out to estimate how the agent copes with tools it has never seen.
 UNSEEN_APPS = ("door_lock", "medication", "bike_rental", "library", "podcast_radio")

@@ -8,11 +8,12 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from src.agent import AgentConfig, run_agent
-from src.examples import ExampleBank
-from src.data import DEFAULT_ROOT, gold_transcripts, load_catalog, load_samples, load_transcripts, open_env, read_ids, split_dir, tool_specs, user_audios
-from src.llm import build_llm
-from src.optfilter import OptFilter
+from lifemate.agent.loop import AgentConfig, run_agent
+from lifemate.agent.examples import ExampleBank
+from lifemate.data import DEFAULT_ROOT, gold_transcripts, load_catalog, load_samples, load_transcripts, read_ids, split_dir, tool_specs, user_audios
+from lifemate.tools.sandbox import open_env
+from lifemate.agent.backends import build_llm
+from lifemate.agent.optfilter import OptFilter
 
 
 def validate_submission(root: Path, split: str, path: Path) -> int:

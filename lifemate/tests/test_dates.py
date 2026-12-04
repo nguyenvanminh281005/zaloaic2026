@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 import pytest
 
-from src.dates import date_hint, date_table, resolve_dates, vn_number
+from lifemate.agent.dates import date_hint, date_table, resolve_dates, vn_number
 
 MONDAY = datetime.fromisoformat("2026-10-05T09:00:00+07:00")
 THURSDAY = datetime.fromisoformat("2026-10-01T09:00:00+07:00")

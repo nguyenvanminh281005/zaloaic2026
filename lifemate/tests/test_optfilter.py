@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from src.optfilter import OptFilter
+from lifemate.agent.optfilter import OptFilter
 
 SPECS: Dict[str, Dict[str, Any]] = {
     "app.send": {"parameters": {"properties": {"to": {}, "phone": {}, "text": {}, "note": {}}, "required": ["text"], "x-one-of": [["to"], ["phone"]]}},

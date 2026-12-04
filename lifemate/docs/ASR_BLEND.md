@@ -1,6 +1,6 @@
 # ASR blend: PhoWhisper soup + Gipformer + LM (để đóng Docker)
 
-Bản nộp tốt nhất về ASR: Gipformer MWER + TTA + LM SFT, dev WER 4,54%, **public 71,26** (file `public_test__G1F2D_all_M1old_tta7_blend_gipmwer_lmsft.jsonl`). Ý tưởng và số đo: `docs/ASR_PROGRESS.md`. Code: `src/asr_blend.py`, `scripts/asr_blend*.py`, package `gipformer/`.
+Bản nộp tốt nhất về ASR: Gipformer MWER + TTA + LM SFT, dev WER 4,54%, **public 71,26** (file `public_test__G1F2D_all_M1old_tta7_blend_gipmwer_lmsft.jsonl`). Ý tưởng và số đo: `docs/ASR_PROGRESS.md`. Code: `lifemate/asr/blend.py`, `scripts/asr/blend*.py`, package `lifemate/asr/gipformer/`.
 
 ## Thành phần
 
@@ -18,24 +18,24 @@ Tổng 5,77B < 6B. Trọng số không commit; Gipformer lấy từ gói `data/g
 
 Đối chiếu với code gốc (k2 + kaldifeat, torch 2.8): fbank lệch ≤ 3e-4; dev OOF WER 8,26% so với 8,28%, 925/942 clip trùng hệt (khác biệt do làm tròn bf16); log-prob lệch ≤ 0,05 (ngưỡng blend τ = 2). Tốc độ trên 5060 Ti: giải mã ~25 ms/clip/fold, chấm ~13 ms/ứng viên/fold (public 5 fold ~9 phút ≈ 0,9 s/mẫu).
 
-Trọng số: `models/gipformer_mwer/fold_{0..4}/{best.pt,bpe.model}` (MWER từ `data/gipformer1.5_5fold/weights/`, `scripts/gipformer_mwer.py`; cùng định dạng, cùng số tham số).
+Trọng số: `models/gipformer_mwer/fold_{0..4}/{best.pt,bpe.model}` (MWER từ `data/gipformer1.5_5fold/weights/`, `experiments/asr/gipformer_mwer.py`; cùng định dạng, cùng số tham số).
 
 ## Pipeline (chạy trong `lifemate/`, `PYTHONPATH=.`)
 
 ```bash
 S=public_test; T=outputs/transcripts; B=outputs/asr_blend
 # 1. PhoWhisper soup, 7 tốc độ (greedy) -> cache; W = vote TTA7 dựng từ cache
-python scripts/asr_tta.py cache --split $S --model models/asr_soup/G1F2D_all_M1old --out outputs/asr_tta/$S.jsonl
+python scripts/asr/tta.py cache --split $S --model models/asr_soup/G1F2D_all_M1old --out outputs/asr_tta/$S.jsonl
 # 2. Gipformer, từng fold
-for f in 0 1 2 3 4; do python scripts/gipformer_transcribe.py --split $S --checkpoint models/gipformer_mwer/fold_$f/best.pt --out $T/${S}__gipformer_fold$f.jsonl; done
+for f in 0 1 2 3 4; do python scripts/asr/gipformer_transcribe.py --split $S --checkpoint models/gipformer_mwer/fold_$f/best.pt --out $T/${S}__gipformer_fold$f.jsonl; done
 # 3. Ứng viên (+ ghi W)
-python scripts/asr_blend_candidates.py --tta outputs/asr_tta/$S.jsonl --w-out $T/${S}__W_tta7.jsonl --gip $T/${S}__gipformer_fold{0,1,2,3,4}.jsonl --out $B/cands.jsonl
+python scripts/asr/blend_candidates.py --tta outputs/asr_tta/$S.jsonl --w-out $T/${S}__W_tta7.jsonl --gip $T/${S}__gipformer_fold{0,1,2,3,4}.jsonl --out $B/cands.jsonl
 # 4. Chấm điểm
-python scripts/asr_blend_score_whisper.py --split $S --cands $B/cands.jsonl --model models/asr_soup/G1F2D_all_M1old --out $B/cands_w.jsonl
-python scripts/asr_blend_score_gip.py --split $S --cands $B/cands.jsonl --weights models/gipformer_mwer --out $B/cands_g.jsonl
-python scripts/asr_blend_score_lm.py --split $S --cands $B/cands.jsonl --w $T/${S}__W_tta7.jsonl --model <LLM> --out $B/cands_l.jsonl
+python scripts/asr/blend_score_whisper.py --split $S --cands $B/cands.jsonl --model models/asr_soup/G1F2D_all_M1old --out $B/cands_w.jsonl
+python scripts/asr/blend_score_gip.py --split $S --cands $B/cands.jsonl --weights models/gipformer_mwer --out $B/cands_g.jsonl
+python scripts/asr/blend_score_lm.py --split $S --cands $B/cands.jsonl --w $T/${S}__W_tta7.jsonl --model <LLM> --out $B/cands_l.jsonl
 # 5. Ghép (mặc định beta 1, tau 1, gamma 0.75, giữ số của PhoWhisper)
-python scripts/asr_blend.py apply --scores $B/cands_w.jsonl $B/cands_g.jsonl $B/cands_l.jsonl --w $T/${S}__W_tta7.jsonl --out $T/${S}__blend.jsonl
+python scripts/asr/blend.py apply --scores $B/cands_w.jsonl $B/cands_g.jsonl $B/cands_l.jsonl --w $T/${S}__W_tta7.jsonl --out $T/${S}__blend.jsonl
 ```
 
 `$T/${S}__blend.jsonl` là transcript cache đưa vào `predict.py --transcripts`. Không có LM: bỏ bước chấm LM, `apply --scores cands_w cands_g --beta 1 --tau 2 --gamma 0` (dev 4,95%).

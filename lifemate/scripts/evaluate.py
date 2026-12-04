@@ -4,8 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
-from src.data import DEFAULT_ROOT, read_ids
-from src.scorer import evaluate, load_submission
+from lifemate.data import DEFAULT_ROOT, read_ids
+from lifemate.eval.scorer import evaluate, load_submission
 
 
 def main() -> None:

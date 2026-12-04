@@ -11,12 +11,12 @@ import jinja2.exceptions
 import jinja2.ext
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 
-from src.agent import AgentConfig, run_agent
-from src.data import DEFAULT_ROOT, gold_transcripts, load_catalog, load_samples, open_env, read_ids, tool_specs
-from src.examples import ExampleBank
-from src.llm import MockLLM, Prompt
-from src.prompts import (BLOCKED_SEARCH, DUPLICATE_ERROR, EMPTY_HINT, EMPTY_HINT_KEYWORD, EMPTY_HINT_PLACE, EMPTY_HINTS, INVALID_SUFFIX, NUDGE,
-                         UNAVAILABLE_HINT)
+from lifemate.agent.loop import AgentConfig, run_agent
+from lifemate.data import DEFAULT_ROOT, gold_transcripts, load_catalog, load_samples, read_ids, tool_specs
+from lifemate.tools.sandbox import open_env
+from lifemate.agent.examples import ExampleBank
+from lifemate.agent.backends import MockLLM, Prompt
+from lifemate.agent.prompts import BLOCKED_SEARCH, DUPLICATE_ERROR, EMPTY_HINT, EMPTY_HINT_KEYWORD, EMPTY_HINT_PLACE, EMPTY_HINTS, INVALID_SUFFIX, NUDGE, UNAVAILABLE_HINT
 
 START, END = "<!-- prompt-real:start -->", "<!-- prompt-real:end -->"
 GENERATION = "<|im_start|>assistant\n<think>\n\n</think>\n\n"
@@ -77,8 +77,8 @@ def fragment(sample_id: str, template: str, root: Path) -> str:
     out = [START]
     out.append(f"<h3>2.1 Prompt nguyên văn cho một mẫu thật ({html.escape(sample_id)})</h3>")
     out.append(
-        f'<p class="lead">Câu cần xử lý: <b>"{html.escape(sample["audio_text"])}"</b>. Chuỗi dưới đây dựng bằng chính code của repo (<code>src/agent.py</code>, <code>src/prompts.py</code>, '
-        "<code>src/dates.py</code>, <code>src/tools.py</code>) rồi đưa qua chat template của Qwen3.5-4B (<code>enable_thinking=false</code>), tức đúng chuỗi mà model nhận ở bước 1. "
+        f'<p class="lead">Câu cần xử lý: <b>"{html.escape(sample["audio_text"])}"</b>. Chuỗi dưới đây dựng bằng chính code của repo (<code>lifemate/agent/loop.py</code>, <code>lifemate/agent/prompts.py</code>, '
+        "<code>lifemate/agent/dates.py</code>, <code>lifemate/agent/specs.py</code>) rồi đưa qua chat template của Qwen3.5-4B (<code>enable_thinking=false</code>), tức đúng chuỗi mà model nhận ở bước 1. "
         f"Mẫu này có {n_tools} tool đã cài; ở đây chỉ in 3 tool đầu, bản đầy đủ nằm trong phần gập bên dưới. Dựng lại bằng <code>scripts/render_prompt.py</code>.</p>"
     )
     out.append(
@@ -110,7 +110,7 @@ def fragment(sample_id: str, template: str, root: Path) -> str:
         ("INVALID_SUFFIX", INVALID_SUFFIX, "nối vào lỗi schema của <code>env.validate</code>; lời gọi bị từ chối không chạy"),
     ]
     body = "".join(f"<tr><td><code>{html.escape(k)}</code></td><td>{html.escape(v)}</td><td>{w}</td></tr>" for k, v, w in rows)
-    out.append('<details class="twin"><summary>Thông điệp guard và gợi ý (nguyên văn trong <code>src/prompts.py</code>)</summary>'
+    out.append('<details class="twin"><summary>Thông điệp guard và gợi ý (nguyên văn trong <code>lifemate/agent/prompts.py</code>)</summary>'
                f"<div class=\"tblwrap\"><table class=\"tbl\"><thead><tr><th>Tên</th><th>Nội dung</th><th>Khi nào</th></tr></thead><tbody>{body}</tbody></table></div></details>")
     out.append(END)
     return "\n".join(out)
