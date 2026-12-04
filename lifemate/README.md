@@ -16,6 +16,10 @@ data/lifemate/
 
 Each split ships its own `zaic_tools`; one process can only import one split's copy (`lifemate/tools/sandbox.py: import_zaic_tools`).
 
+## Web demo
+
+Speak a Vietnamese request in the browser and watch ASR → tool calls → app state → spoken reply, on a simulated 18-app household: `bash serve/run.sh start`, then open http://127.0.0.1:8000. Details, timings and options (local model vs API backend): [docs/DEMO.md](docs/DEMO.md).
+
 ## Layout
 
 ```
@@ -26,12 +30,14 @@ lifemate/
 │   │   ├── loop.py            # run_agent: LLM → OptFilter → rules → validate → call, guards
 │   │   ├── prompts.py, dates.py, examples.py, specs.py   # prompt text (byte-identical to SFT training)
 │   │   ├── rules.py, optfilter.py                         # code rules around the model
-│   │   └── backends/          # base (LLM, Prompt, Reply, MockLLM) · local (vLLM / transformers) · build_llm
-│   ├── tools/                 # ToolEnv protocol · sandbox.py: the organisers' simulated apps (zaic_tools)
+│   │   └── backends/          # base (LLM, Prompt, Reply, MockLLM) · local (vLLM / transformers) · api (OpenAI-compatible) · build_llm
+│   ├── tools/                 # ToolEnv protocol · sandbox.py: the organisers' simulated apps (zaic_tools), demo World
+│   ├── pipeline.py            # VoiceAgent: ASR → agent → spoken reply, multi-turn Conversation
 │   ├── asr/                   # audio.py, text.py (normalisation, WER), models.py (Whisper, Qwen3-ASR), blend.py, gipformer/
 │   └── eval/scorer.py         # official score formula, replayed through ToolEnv
 ├── scripts/                   # entry points: predict, evaluate, transcribe, make_splits, merge_lora, render_prompt
 │   └── asr/                   # the submitted ASR recipe: tta → gipformer_transcribe → blend_candidates → blend_score_* → blend
+├── serve/                     # FastAPI demo server + static page, run.sh (keep-alive)
 ├── experiments/               # training and research code (ASR fine-tune / soup / MWER / Optuna, Kaggle, Vast, branch B)
 ├── tests/                     # pytest; tests/golden: every agent prompt on dev, hashed (must not change)
 ├── configs/  splits/  docs/

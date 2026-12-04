@@ -33,6 +33,7 @@ class LLM:
 
     context_limit: int = CONTEXT_LIMIT
     max_new_tokens: int = 1024
+    supports_prefill: bool = False  # a trailing assistant message is continued instead of answered (local chat templates only)
 
     def generate(self, prompt: Prompt) -> Reply:
         raise NotImplementedError

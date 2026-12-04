@@ -14,6 +14,8 @@ from pathlib import Path
 from lifemate.data import DEFAULT_ROOT, load_catalog, load_samples, split_dir
 from lifemate.tools.sandbox import DEMO_APPS
 
+OVERRIDES = {("ewallet", "balance"): 3_500_000}  # enough money that "chuyển 200 nghìn" works in the demo
+
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -44,6 +46,9 @@ def main() -> None:
                 if n > size:
                     best, size = s, n
         state[app] = best if best is not None else {}
+    for (app, key), value in OVERRIDES.items():
+        if isinstance(state.get(app), dict):
+            state[app][key] = value
     ctx = dict(samples[args.base]["context"])
     ctx["installed_apps"] = {app: {"tools": tools[app]} for app in args.apps}
     args.out.parent.mkdir(parents=True, exist_ok=True)

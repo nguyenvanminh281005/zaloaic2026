@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import wave
 from pathlib import Path
+from typing import BinaryIO, Union
 
 import numpy as np
 
 SAMPLE_RATE = 16000  # every competition clip is 16 kHz mono 16-bit PCM, at most ~22 s
 
 
-def read_wav(path: Path) -> np.ndarray:
-    """16-bit PCM wav -> float32 mono in [-1, 1] at 16 kHz."""
-    with wave.open(str(path)) as w:
+def read_wav(path: Union[Path, str, BinaryIO]) -> np.ndarray:
+    """16-bit PCM wav (a path or an open binary file) -> float32 mono in [-1, 1] at 16 kHz."""
+    with wave.open(path if hasattr(path, "read") else str(path)) as w:
         rate, channels, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
         frames = w.readframes(w.getnframes())
     if width != 2:

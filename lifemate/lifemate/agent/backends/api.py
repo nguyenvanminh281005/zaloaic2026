@@ -60,7 +60,10 @@ def from_wire(message: Dict[str, Any]) -> Reply:
             args: Any = json.loads(raw) if isinstance(raw, str) else raw
         except json.JSONDecodeError:
             args = raw  # left as text: the agent reports "arguments must be a JSON object" back to the model
-        calls.append({"name": local_name(fn.get("name", "")), "arguments": args})
+        name = local_name(fn.get("name", ""))
+        if isinstance(args, dict) and isinstance(args.get("tool_name"), str):  # sys.ask_missing_info names a tool the way the model saw it
+            args = {**args, "tool_name": local_name(args["tool_name"])}
+        calls.append({"name": name, "arguments": args})
     return Reply(tool_calls=calls, text=(message.get("content") or "").strip(), raw=json.dumps(message, ensure_ascii=False))
 
 

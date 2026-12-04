@@ -6,7 +6,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from lifemate.agent.dates import date_hint
 from lifemate.agent.examples import ExampleBank, format_examples
@@ -150,6 +150,7 @@ def run_agent(
     config: Optional[AgentConfig] = None,
     bank: Optional[ExampleBank] = None,
     optf: Optional[OptFilter] = None,
+    on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> AgentResult:
     """Run the LLM tool loop on one sample. `env` is the sample's single ToolEnv; every executed call ends up in the submission.
 
@@ -158,6 +159,7 @@ def run_agent(
     against precision), then `env.call`. With config.guards the loop also: sends a plain-text question back once (the LLM must use
     sys.ask_missing_info), lists the available tools when a missing one is called, adds a hint to empty look-up results (in the chat
     only, never in the logged result) and stops after two steps that executed nothing or four empty results from one tool.
+    `on_event` (optional) is told about every LLM step ({"type": "step"}) and every call ({"type": "call", **event}) as they happen.
     """
     config = config or AgentConfig()
     start = time.monotonic()
@@ -198,6 +200,8 @@ def run_agent(
             if tokens > llm.prompt_budget:
                 result.stop_reason = "context"
                 break
+            if on_event:
+                on_event({"type": "step", "step": step})
             reply = llm.generate(prompt)
             result.steps = step + 1
             if reply.raw:
@@ -252,6 +256,8 @@ def run_agent(
                         empties[name] += 1
                         chat = {**output, "hint": empty_hint(name) if config.rules else EMPTY_HINT}
                 result.events.append({"step": step, "name": name, "arguments": arguments, "status": status, "result": output})
+                if on_event:
+                    on_event({"type": "call", **result.events[-1]})
                 messages.append(tool_message(name, chat))
                 if status == "executed" and name == ASK_TOOL:
                     asked = True

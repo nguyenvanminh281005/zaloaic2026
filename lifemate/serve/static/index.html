@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LifeMate · Trợ lý giọng nói tiếng Việt</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">LM</div>
+    <div>
+      <h1>LifeMate</h1>
+      <p class="sub">Nói tiếng Việt → AI hiểu → thao tác trên điện thoại &amp; nhà thông minh</p>
+    </div>
+  </div>
+  <div class="controls">
+    <span class="clock" id="clock" title="Giờ trong ngôi nhà mô phỏng"></span>
+    <label class="backend" id="backendWrap" hidden>Model
+      <select id="backend"></select>
+    </label>
+    <button class="ghost" id="howBtn">Cách hoạt động</button>
+    <button class="ghost" id="resetBtn" title="Đưa ngôi nhà về trạng thái ban đầu">Làm lại</button>
+  </div>
+</header>
+
+<main class="grid">
+  <section class="panel chat">
+    <h2><span class="num">1</span> Bạn nói</h2>
+    <div class="messages" id="messages">
+      <div class="hint" id="hint">
+        Bấm vào micro rồi nói một yêu cầu, hoặc chọn một câu mẫu bên dưới.<br>
+        Bạn đang ở trong nhà của <b id="userName"></b>, có <span id="appCount"></span> app.
+      </div>
+    </div>
+    <div class="examples" id="examples"></div>
+    <form class="composer" id="composer">
+      <button type="button" class="mic" id="micBtn" title="Bấm để nói, bấm lần nữa để gửi">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.93V22h2v-3.07A7 7 0 0 0 19 12h-2Z"/></svg>
+      </button>
+      <input id="textInput" maxlength="400" placeholder="…hoặc gõ yêu cầu bằng tiếng Việt" autocomplete="off">
+      <button class="send" id="sendBtn" type="submit">Gửi</button>
+    </form>
+    <div class="recbar" id="recbar" hidden><span class="dot"></span> Đang nghe… <span id="recTime">0.0</span>s · bấm micro để gửi</div>
+  </section>
+
+  <section class="panel trace">
+    <h2><span class="num">2</span> Agent làm gì</h2>
+    <div class="pipeline" id="pipeline">
+      <div class="stage" data-stage="asr"><b>ASR</b><span>giọng → chữ</span></div>
+      <div class="arrow">→</div>
+      <div class="stage" data-stage="llm"><b>LLM 4B</b><span>chọn tool</span></div>
+      <div class="arrow">→</div>
+      <div class="stage" data-stage="tools"><b>App</b><span>thực thi</span></div>
+      <div class="arrow">→</div>
+      <div class="stage" data-stage="reply"><b>Trả lời</b><span>bằng lời</span></div>
+    </div>
+    <div class="steps" id="steps"><p class="muted">Các lời gọi tool sẽ hiện ở đây, từng bước một.</p></div>
+    <div class="timing" id="timing"></div>
+  </section>
+
+  <section class="panel home">
+    <h2><span class="num">3</span> Ngôi nhà &amp; điện thoại</h2>
+    <div class="tiles" id="tiles"></div>
+  </section>
+</main>
+
+<dialog id="howDialog">
+  <article class="how">
+    <button class="close" id="howClose" aria-label="Đóng">×</button>
+    <h2>LifeMate hoạt động thế nào</h2>
+    <p>Dự án cho track <b>LifeMate</b>, Zalo AI Challenge 2026: một câu nói tiếng Việt đi vào, hệ thống gọi đúng các tool trên những app trong máy
+      (báo thức, lịch, tin nhắn, ví, nhà thông minh…) để trạng thái cuối của các app đúng như người dùng muốn.
+      Ràng buộc của cuộc thi: toàn hệ thống &lt; 6 tỷ tham số, chạy <b>offline</b> trên 1 GPU, ≤ 30 giây mỗi yêu cầu.</p>
+    <ol>
+      <li><b>ASR</b>: PhoWhisper fine-tune trên giọng nói của cuộc thi rồi trộn trọng số (model soup).
+        Bản nộp thi còn ghép thêm Gipformer RNN-T (MWER, 5 fold) và LM chấm điểm ứng viên.</li>
+      <li><b>Agent</b>: Qwen3.5-4B fine-tune LoRA trên các lượt gọi tool; prompt có bảng ngày, ví dụ truy hồi bằng BM25,
+        các luật bằng code (bỏ tham số hiếm, chặn gọi lặp, gợi ý khi kết quả rỗng).</li>
+      <li><b>App</b>: bộ mô phỏng 18 app của ban tổ chức. Mọi lời gọi được kiểm tra schema trước khi chạy.</li>
+      <li><b>Trả lời</b>: cùng model viết 1–2 câu tiếng Việt từ kết quả thật của các tool.</li>
+    </ol>
+    <table class="scores">
+      <tr><th>Bước cải tiến</th><th>Public test</th></tr>
+      <tr><td>Qwen3.5-4B gốc + ASR chưa fine-tune</td><td>41,09</td></tr>
+      <tr><td>+ LoRA SFT cho agent</td><td>54,63</td></tr>
+      <tr><td>+ ASR fine-tune &amp; model soup</td><td>65,54</td></tr>
+      <tr><td>+ ASR blend (Gipformer MWER + LM chấm ứng viên)</td><td><b>71,26</b></td></tr>
+    </table>
+    <p class="muted">Trên 300 mẫu dev với transcript chuẩn, LoRA nâng điểm agent từ 56,66 lên 78,15.</p>
+    <p class="muted">Ngôi nhà ở đây là dữ liệu mô phỏng; mỗi người xem có một bản riêng, bấm “Làm lại” để đưa về ban đầu.
+      Đồng hồ trong nhà cố định ở thời điểm của dữ liệu, nên “ngày mai” tính theo đồng hồ đó.</p>
+  </article>
+</dialog>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

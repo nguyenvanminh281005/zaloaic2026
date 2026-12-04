@@ -1,0 +1,4 @@
+# Demo server, on top of requirements-gpu.txt (torch, transformers, vllm)
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9

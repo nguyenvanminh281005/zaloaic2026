@@ -167,6 +167,8 @@ class ChatTemplateLLM(LLM):
     instead, for templates without tool support or to save tokens.
     """
 
+    supports_prefill = True
+
     def __init__(
         self,
         model: str,
@@ -201,6 +203,8 @@ class ChatTemplateLLM(LLM):
             messages, tools = text_mode_messages(prompt.messages, prompt.tools), None
         else:
             messages, tools = prompt.messages, prompt.tools or None
+        if messages and messages[-1]["role"] == "assistant":  # prefill: continue the answer the caller started
+            return self.tokenizer.apply_chat_template(messages, tools=tools, tokenize=False, continue_final_message=True, **self.template_kwargs)
         return self.tokenizer.apply_chat_template(messages, tools=tools, tokenize=False, add_generation_prompt=True, **self.template_kwargs)
 
     def token_ids(self, prompt: Prompt) -> List[int]:

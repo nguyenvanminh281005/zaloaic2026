@@ -32,6 +32,20 @@ def test_api_wire_round_trip():
                                                        {"function": {"name": "sms__send", "arguments": "not json"}}]})
     assert reply.tool_calls == [{"name": "sms.send", "arguments": {"content": "hi"}}, {"name": "sms.send", "arguments": "not json"}]
     assert reply.text == ""
+    ask = from_wire({"tool_calls": [{"function": {"name": "sys__ask_missing_info", "arguments": '{"tool_name": "ewallet__transfer", "params": ["amount"]}'}}]})
+    assert ask.tool_calls[0] == {"name": "sys.ask_missing_info", "arguments": {"tool_name": "ewallet.transfer", "params": ["amount"]}}
+
+
+def test_reply_helpers():
+    from lifemate.pipeline import SMALL_TALK, address_of, clock_text, describe_events
+
+    assert address_of("Anh Nam") == "anh" and address_of("Chị Lan") == "chị" and address_of("Linh") == "Linh"
+    assert "ngày mai thứ Năm 2026-11-26" in clock_text("2026-11-25T15:10:00+07:00")
+    assert SMALL_TALK.search("Dạ cảm ơn nhiều ạ") and not SMALL_TALK.search("chuyển tiền cho Tuấn")
+    text = describe_events([{"status": "executed", "name": "ewallet.transfer", "arguments": {"amount": 1},
+                             "result": {"ok": True, "done": False, "message": "số dư không đủ"}},
+                            {"status": "invalid", "name": "x.y", "arguments": {}, "result": {}}])
+    assert "KHÔNG thành công: số dư không đủ" in text and "x.y" not in text
 
 
 class ScriptedLLM(LLM):
