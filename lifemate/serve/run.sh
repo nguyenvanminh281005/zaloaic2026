@@ -12,6 +12,7 @@ PIDFILE=$DIR/run.pid
 mkdir -p "$DIR"
 
 running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+tree() { local p; for p in $(ps -o pid= --ppid "$1"); do tree "$p"; done; echo "$1"; }  # a pid and all its descendants (vLLM's EngineCore leaves the group)
 
 case "${1:-start}" in
   start)
@@ -34,7 +35,11 @@ case "${1:-start}" in
     echo "started (pid $!), http://127.0.0.1:$PORT  ·  log: bash serve/run.sh log"
     ;;
   stop)
-    if running; then kill -- -"$(cat "$PIDFILE")" 2>/dev/null || kill "$(cat "$PIDFILE")"; rm -f "$PIDFILE"; echo stopped; else echo "not running"; fi
+    if running; then
+      pids=$(tree "$(cat "$PIDFILE")")
+      kill $pids 2>/dev/null; sleep 5; kill -9 $pids 2>/dev/null
+      rm -f "$PIDFILE"; echo stopped
+    else echo "not running"; fi
     ;;
   status)
     if running; then echo "running (pid $(cat "$PIDFILE"))"; curl -s -o /dev/null -w "http %{http_code}\n" "http://127.0.0.1:$PORT/api/info" || true
