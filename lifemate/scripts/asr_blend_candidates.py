@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from src.asr import consensus
-from src.asr_blend import candidates, write_rows
+from src.asr_blend import candidates, slot_candidates, write_rows
 from src.data import load_transcripts
 
 
@@ -17,6 +17,7 @@ def main() -> None:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--gip", type=Path, nargs="*", default=[], help="Gipformer transcript caches, one per fold")
     p.add_argument("--tta", type=Path, default=None, help="TTA cache rows {audio, speed, text} (asr_tta.py cache)")
+    p.add_argument("--slots", action="store_true", help="regions = disagreement slots shared by all hypotheses (slot_candidates)")
     a = p.parse_args()
     tta = {}
     if a.tta:
@@ -38,7 +39,8 @@ def main() -> None:
     for k, texts in tta.items():
         if k in alts:
             alts[k] += [("tta", t) for t in texts]
-    rows = [{"audio": k, "cands": candidates(W[k], alts[k])} for k in W]
+    make = slot_candidates if a.slots else candidates
+    rows = [{"audio": k, "cands": make(W[k], alts[k])} for k in W]
     write_rows(a.out, rows)
     n = sum(len(r["cands"]) - 1 for r in rows)
     print(f"{len(rows)} clips, {n} swap candidates ({n / len(rows):.2f}/clip) -> {a.out}")

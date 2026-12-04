@@ -27,7 +27,6 @@ def main() -> None:
     a = p.parse_args()
     from transformers import AutoModelForCausalLM, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(a.model)
-    model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.bfloat16).cuda().eval()
     rows = read_rows(a.cands)
     keep = {r["audio"] for r in rows}
     samples = [s for s in load_samples(a.root, a.split) if s["audio"] in keep or any(t.get("audio") in keep for t in s.get("history", []))]
@@ -35,6 +34,7 @@ def main() -> None:
     n_reused = reuse_scores(rows, a.reuse, ["lp_l"]) if a.reuse else 0
     jobs = [(r, c) for r in rows for c in r["cands"] if "lp_l" not in c]
     print(f"{n_reused} candidates reused, {len(jobs)} to score", flush=True)
+    model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.bfloat16).cuda().eval() if jobs else None  # lazy: GPU only when needed
     enc = [(tok(ctx[r["audio"]]).input_ids, tok(ctx[r["audio"]] + " " + c["text"] + "\n").input_ids) for r, c in jobs]
     batches, cur = [], []
     for i in sorted(range(len(jobs)), key=lambda i: len(enc[i][1])):  # sorted by length: little padding

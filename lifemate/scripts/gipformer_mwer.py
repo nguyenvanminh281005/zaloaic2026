@@ -73,6 +73,33 @@ def valid_wer(gip, rows, refs, batch=16):
     return 100 * e / max(n, 1), 100 * en / max(nn, 1), hyps
 
 
+def augment_wave(wave: torch.Tensor) -> torch.Tensor:
+    """Waveform augmentation of the original fold training (asr_gipformer_kfold_full/finetune.py): speed 0.9/1/1.1,
+    gain +-6 dB, white noise at SNR 15-30 dB half the time, up to 0.2 s of silence on each side."""
+    import torchaudio
+    speed = random.choice([0.9, 1.0, 1.1])
+    if speed != 1:
+        wave = torchaudio.functional.resample(wave, int(16000 * speed), 16000)
+    wave = wave * (10 ** (random.uniform(-6, 6) / 20))
+    if random.random() < 0.5:
+        noise = torch.randn_like(wave)
+        wave = wave + noise * wave.square().mean().sqrt() / (noise.square().mean().sqrt().clamp_min(1e-8) * 10 ** (random.uniform(15, 30) / 20))
+    lim = int(16000 * 0.2)
+    return torch.nn.functional.pad(wave, (random.randint(0, lim), random.randint(0, lim)))
+
+
+def specaugment(x: torch.Tensor) -> torch.Tensor:
+    """SpecAugment of the original fold training, in place on (frames, bins) log-mel: p 0.8, 2 freq masks <= 15 bins,
+    1-4 time masks <= 5% of the frames, masked values set to 0."""
+    if random.random() >= 0.8:
+        return x
+    for _ in range(2):
+        w = random.randint(0, min(15, x.shape[1])); st = random.randint(0, x.shape[1] - w); x[:, st:st + w] = 0
+    for _ in range(random.randint(1, 4)):
+        w = random.randint(0, max(1, int(x.shape[0] * 0.05))); st = random.randint(0, x.shape[0] - w); x[st:st + w] = 0
+    return x
+
+
 def seq_log_probs(model, enc_p, seqs, blank):
     """enc_p (T, J) projected encoder output of one utterance, seqs = list of token-id lists -> (N,) log P, differentiable."""
     dev = enc_p.device
@@ -95,8 +122,10 @@ def seq_log_probs(model, enc_p, seqs, blank):
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--root", type=Path, default=DEFAULT_ROOT)
-    p.add_argument("--weights", type=Path, required=True, help="dir with fold_k/{best.pt,bpe.model} (the CE models)")
+    p.add_argument("--weights", type=Path, default=None, help="dir with fold_k/{best.pt,bpe.model} (the CE models)")
     p.add_argument("--fold", type=int, required=True)
+    p.add_argument("--init", type=Path, default=None, help="start from this checkpoint instead of <weights>/fold_k/best.pt "
+                   "(e.g. models/gipformer_base/best.pt = the pretrained model; bpe.model next to it)")
     p.add_argument("--folds-json", type=Path, default=Path("splits/gipformer_folds.json"))
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--epochs", type=int, default=2)
@@ -107,10 +136,14 @@ def main() -> None:
     p.add_argument("--evals-per-epoch", type=int, default=2)
     p.add_argument("--limit", type=int, default=0, help="smoke test: only this many train / valid clips")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--extra", type=Path, nargs="*", default=[], help="extra {audio, text} manifests (audio relative to the manifest dir)")
+    p.add_argument("--extra-weight", type=float, default=0.25, help="share of the extra clips drawn (fresh) each epoch")
+    p.add_argument("--augment", action="store_true", help="the original fold training's augmentation (wave + SpecAugment)")
+    p.add_argument("--mode", choices=["mwer", "ce"], default="mwer", help="ce: reference RNN-T loss only (no beam search)")
     a = p.parse_args()
     random.seed(a.seed); torch.manual_seed(a.seed)
     torch.backends.cuda.matmul.allow_tf32 = True
-    src = a.weights / f"fold_{a.fold}" / "best.pt"
+    src = a.init or a.weights / f"fold_{a.fold}" / "best.pt"
     out = a.out / f"fold_{a.fold}"; out.mkdir(parents=True, exist_ok=True)
     gip = Gipformer.load(src)
     model, sp = gip.model, gip.sp
@@ -131,8 +164,20 @@ def main() -> None:
         return rows
     t0 = time.time()
     train, valid = load(split["train"]), load(split["valid"])
+    extra = []
+    for m in a.extra:
+        for line in open(m, encoding="utf-8"):
+            r = json.loads(line)
+            x = str((m.parent / r["audio"]).resolve()); refs[x] = r["text"]
+            ids = sp.encode(spoken(r["text"]).upper())
+            if unk not in ids and ids:
+                extra.append({"audio": x, "path": x, "ref_ids": ids})
+    if a.limit:
+        extra = extra[:a.limit]
+    base_train = train
+    n_extra = round(a.extra_weight * len(extra))
     print(json.dumps({"fold": a.fold, "train": len(train), "valid": len(valid), "ref_with_unk": sum(r["ref_ids"] is None for r in train),
-                      "load_s": round(time.time() - t0)}), flush=True)
+                      "extra": len(extra), "extra_per_epoch": n_extra, "load_s": round(time.time() - t0)}), flush=True)
 
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr)
     log = open(out / "metrics.jsonl", "a", encoding="utf-8")
@@ -146,29 +191,44 @@ def main() -> None:
     best, _ = evaluate("epoch 0")
     torch.save({"model": model.state_dict(), **meta, "mwer": {**vars(a), "valid_wer": best, "at": "epoch 0"}}, out / "best.pt")
     shutil.copy(src.parent / "bpe.model", out / "bpe.model")
-    steps_per_epoch = (len(train) + a.batch - 1) // a.batch
+    steps_per_epoch = (len(base_train) + n_extra + a.batch - 1) // a.batch
     eval_at = {round(steps_per_epoch * k / a.evals_per_epoch) for k in range(1, a.evals_per_epoch + 1)}
     for epoch in range(1, a.epochs + 1):
+        train = base_train + random.sample(extra, n_extra)
         random.shuffle(train)
         stats = {"loss": 0.0, "exp_err": 0.0, "n": 0}
         opt.zero_grad(set_to_none=True)
         for bi in range(steps_per_epoch):
             rows = train[bi * a.batch:(bi + 1) * a.batch]
-            waves = [r["wave"] for r in rows]
-            model.eval()
-            enc, lens = gip.encode(waves)
-            with torch.autocast("cuda", dtype=gip.amp):
-                nbest = modified_beam_search(model, enc, lens, a.beam, unk)
-            del enc
+            waves = [r["wave"] if "wave" in r else torch.from_numpy(read_wav(r["path"])) for r in rows]
+            if a.augment:
+                waves = [augment_wave(w) for w in waves]
+            if a.mode == "mwer":
+                model.eval()
+                enc, lens = gip.encode(waves)
+                with torch.autocast("cuda", dtype=gip.amp):
+                    nbest = modified_beam_search(model, enc, lens, a.beam, unk)
+                del enc
+            else:
+                nbest = [[] for _ in rows]
             model.train()
             xs = [kaldi_fbank(w.to(gip.device)) for w in waves]
+            if a.augment:
+                xs = [specaugment(v) for v in xs]
             x = torch.nn.utils.rnn.pad_sequence(xs, batch_first=True, padding_value=-23.0259)
             with torch.autocast("cuda", dtype=gip.amp):
                 enc, elens = model.forward_encoder(x, torch.tensor([len(v) for v in xs], device=gip.device))
             loss = 0.0
             for b, r in enumerate(rows):
                 hyps = [ys for ys, _ in nbest[b]]
-                seqs = hyps + ([r["ref_ids"]] if r["ref_ids"] is not None and a.ce > 0 else [])
+                seqs = hyps + ([r["ref_ids"]] if r["ref_ids"] is not None and (a.ce > 0 or not hyps) else [])
+                if not seqs:
+                    continue
+                if not hyps:  # ce mode
+                    lps = seq_log_probs(model, model.joiner.encoder_proj(enc[b, :elens[b]].float()), seqs, blank)
+                    loss = loss - lps[0] / max(1, len(seqs[0])) / len(rows)
+                    stats["n"] += 1
+                    continue
                 enc_p = model.joiner.encoder_proj(enc[b, :elens[b]].float())
                 lps = seq_log_probs(model, enc_p, seqs, blank)
                 ref_w = words(spoken(refs[r["audio"]]))
@@ -180,6 +240,8 @@ def main() -> None:
                     lb = lb - a.ce * lps[-1] / max(1, len(seqs[-1]))
                 loss = loss + lb / len(rows)
                 stats["exp_err"] += float(expected); stats["n"] += 1
+            if not torch.is_tensor(loss):
+                continue
             (loss / a.accum).backward()
             stats["loss"] += float(loss)
             if (bi + 1) % a.accum == 0 or bi + 1 == steps_per_epoch:
@@ -187,7 +249,7 @@ def main() -> None:
                 opt.step(); opt.zero_grad(set_to_none=True)
             if (bi + 1) % 50 == 0:
                 print(f"epoch {epoch} batch {bi + 1}/{steps_per_epoch} loss {stats['loss'] / (bi + 1):.4f} "
-                      f"exp_err {stats["exp_err"] / stats["n"]:.3f} {time.time() - t0:.0f}s mem {torch.cuda.max_memory_allocated() / 2**30:.1f}G", flush=True)
+                      f"exp_err {stats["exp_err"] / max(1, stats["n"]):.3f} {time.time() - t0:.0f}s mem {torch.cuda.max_memory_allocated() / 2**30:.1f}G", flush=True)
             if (bi + 1) in eval_at:
                 tag = f"epoch {epoch - 1 + (bi + 1) / steps_per_epoch:.2f}"
                 wer, _ = evaluate(tag)

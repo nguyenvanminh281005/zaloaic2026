@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 
 from gipformer import Gipformer
-from src.asr import read_wav
+from src.asr import change_speed, read_wav
 from src.data import DEFAULT_ROOT, audio_path, load_samples, read_ids, user_audios
 
 
@@ -21,6 +21,7 @@ def main() -> None:
     p.add_argument("--batch-size", type=int, default=1)
     p.add_argument("--fold-map", type=Path, default=None, help="{audio: fold}; with --fold: only the clips this fold did not train on")
     p.add_argument("--fold", type=int, default=None)
+    p.add_argument("--speed", type=float, default=1.0, help="TTA: play the audio this many times faster (src.asr.change_speed)")
     a = p.parse_args()
     torch.set_num_threads(4); torch.manual_seed(42)
     gip = Gipformer.load(a.checkpoint)
@@ -33,7 +34,7 @@ def main() -> None:
     with open(a.out, "w", encoding="utf-8") as f:
         for i in range(0, len(audios), a.batch_size):
             batch = audios[i:i + a.batch_size]
-            waves = [torch.from_numpy(read_wav(audio_path(a.root, a.split, x))) for x in batch]
+            waves = [torch.from_numpy(change_speed(read_wav(audio_path(a.root, a.split, x)), a.speed)) for x in batch]
             for x, t in zip(batch, gip.transcribe(waves)):
                 f.write(json.dumps({"audio": x, "text": t}, ensure_ascii=False) + "\n")
     print(f"{len(audios)} clips -> {a.out}")

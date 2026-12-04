@@ -192,3 +192,58 @@ $PY scripts/asr_bootstrap.py --base outputs/transcripts/dev__A.jsonl --other out
 - WER OOF (gold đọc thành lời, không chuẩn hoá thêm): train 9,04 → **8,30**, dev 8,45 → **7,65** (Gipformer cũ → MWER). Chạy lại dev cho ra đúng hệt bản cũ (942/942 clip).
 - Bản gộp (`scripts/gipformer_combine.py`): mỗi clip lấy các câu khác nhau của 5 fold, chọn câu có log P RNN-T trung bình 5 model cao nhất (944 clip cả 5 fold giống nhau, 989 clip phải chấm lại). Public không có nhãn; so với soup PhoWhisper làm nhãn giả: từng fold 9,14–9,35, bản gộp **8,71**, bỏ phiếu (`consensus`) 8,85.
 - **Public: `public_test__G1F2D_all_M1old_tta7_blend_gipmwer_lmsft` = 71,26** (bản trước 69,79 → +1,47 ≈ 9 mẫu). Đã đổi mặc định của code: `DEFAULT_WEIGHTS` = β 1, τ 1, γ 0,75; `asr_blend_score_gip.py --weights` mặc định `models/gipformer_mwer`; `docs/ASR_BLEND.md` cập nhật. Dựng lại bằng `asr_blend.py apply` từ `outputs/gip_mwer/public_cands_{w,g,l}` ra đúng từng byte file đã nộp.
+
+### 2026-11-15 tối: khâu chọn ứng viên của blend đã bão hoà (dev, bộ ứng viên MWER + TTA + LM SFT)
+- Script: `outputs/gip_mwer/select_feats.py` (trần + bộ chọn học được), `select_clip.py` (biến thể điểm), `select_errors.py`, `select_examples.py`.
+- Trần (áp mọi ứng viên làm giảm lỗi): **3,54** giữ số, 3,37 không giữ số; luật hiện tại 4,54 (CV 2-fold lặp 5 lần: 4,64 ± 0,03).
+- Không cách chọn nào hơn luật tuyến tính ngoài nhiễu: logistic 3 điểm 4,61; thêm số tốc độ TTA đề xuất / loại sửa / độ dài 4,65–4,67; GBM 4,71–4,85; chặn dưới ΔW 4,63; giảm trọng số W 4,60; cộng vote TTA 4,62.
+- Phần bỏ sót (0,87 điểm, 110 ứng viên): 85% là từ nội dung, không phải từ đệm; 90% bị Whisper chấm âm (ΔW trung bình −7,2), 25 ứng viên cả ba model đều chấm âm. Hay nằm trong clip khó mà W sai nhiều chỗ ("Báo động trống tròn mát"). Áp nhầm: 0,32 điểm.
+- Kết luận: muốn xuống dưới ~4,5 cần thêm một nguồn chấm độc lập hoặc model âm học tốt hơn, không phải thêm ứng viên (N-best) hay đổi công thức ghép.
+
+### 2026-11-15 đêm: Gipformer + smart-home (fold 0): không có ích
+- `scripts/gipformer_mwer.py` thêm `--extra`, `--extra-weight` (rút ngẫu nhiên mỗi epoch, đọc audio khi cần) và `--mode ce`. Lệnh: `outputs/gip_sh/run_fold.sh A|B <fold>`, log `outputs/gip_sh/*.log`.
+- WER valid fold 0 (gốc 8,75; MWER cũ 8,37 / **8,34** / 8,51 ở epoch 0,5 / 1 / 1,5):
+  - A, MWER + smart-home 0,25: 8,40 / 8,43 / 8,51. Ngang bản cũ; chỉ clip có số tốt hơn (6,47 so với 7,48 ở epoch 1). Dừng ở epoch 1,5.
+  - B, CE + smart-home 0,25, lr 2e-5 (cách train fold gốc): 9,41 / 9,58 / 8,79 / 8,92 / 8,93 / 9,13, không lần nào dưới 8,75 → bỏ, không chạy bước MWER.
+- Không chạy 5 fold. FOSD không thử (đã không có ích với PhoWhisper).
+
+### 2026-11-15 đêm: ứng viên theo "đoạn bất đồng chung" (`asr_blend_candidates.py --slots`)
+- Định nghĩa (đề xuất của nhóm): đoạn đồng nhất = chuỗi từ chung của mọi câu (W + các fold Gipformer + 7 tốc độ TTA), khớp ở vị trí sớm nhất; phần còn lại là đoạn bất đồng, mỗi phương án của một đoạn là một ứng viên (`slot_candidates` trong `src/asr_blend.py`). Cách cũ: gióng W với từng câu một (`regions`). Chấm và ghép giữ nguyên. Code chạy: `outputs/gip_slots/run.sh` (LM SFT chấm local bằng `--max-tokens 1500`, dùng lại điểm cũ khi trùng câu).
+- Trần trên dev (`outputs/gip_mwer/slots_oracle.py`): 3,22 cả hai cách. Dev, trọng số mặc định (β 1, τ 1, γ 0,75): 4,57 (cách cũ 4,54); tốt nhất 4,55, CV 4,65 (cách cũ CV 4,64) → ngang nhau.
+- Public: `public_test__G1F2D_all_M1old_tta7_blend_gipmwer_lmsft_slots.jsonl` (Drive `asr_outputs/`), khác bản 71,26 ở 109 clip (WER giữa hai bản 0,54%). Mẫu: sửa được "triển lãm", "bãi chở hàng", "không mưa"; làm hỏng vài câu do đoạn dài bị thay cả cụm ("Bà Huế cô Ba ví hộ anh", "buổi học chiều buổi học bồn"). Public có 13 câu mỗi clip (5 fold) nên đoạn dài hơn dev (9 câu). Chờ điểm public.
+
+### 2026-11-15 đêm: Gipformer MWER + TTA3 (tốc độ 0,9 / 1,0 / 1,1) làm thêm ứng viên cho blend
+- `scripts/gipformer_transcribe.py --speed`; chạy `outputs/gip_tta/run_decode.sh`, `run_blend.sh` (cách ghép cũ, chấm local, LM SFT).
+- Gipformer đứng riêng (dev OOF): 1,0 → 7,65 · 0,9 → 8,08 · 1,1 → 8,17 · vote TTA3 7,50.
+- Blend dev, trọng số mặc định: 4,54 (= bản 71,26; CI [−0,10; +0,11], 13 tốt / 8 kém). Dò lại 4,51 (β 1, τ 1, γ 1), CV 4,59 (bản cũ CV 4,64); bootstrap −0,03, CI [−0,16; +0,11] → không khác.
+- Public: `public_test__G1F2D_all_M1old_tta7_blend_gipmwer_tta3_lmsft.jsonl` (Drive `asr_outputs/`), trọng số mặc định; khác bản 71,26 ở 73 clip (WER giữa hai bản 0,45%). Mẫu phần lớn là chính tả nhỏ: suất, nhỏ, hỏng, tên tiếng Anh.
+- **Public: 71,22** (bản 71,26 không TTA3; chênh −0,04 < 1 mẫu = 0,158 điểm → ngang nhau). Không đưa TTA3 vào bài nộp (thêm 2 lần giải mã Gipformer × 5 fold mà không lợi).
+
+### 2026-11-15: lọc trước bằng LM (Qwen chấm trước, dưới ngưỡng thì loại): không có ích
+- Script: `outputs/gip_mwer/lmgate.py` trên bộ ứng viên dev của bản 71,26. Hai cách: (a) bỏ ứng viên có ΔLM < ngưỡng rồi ghép như cũ; (b) bỏ cả câu giả thuyết (7 tốc độ TTA, Gipformer) có tổng ΔLM < ngưỡng, giữ ít nhất 1 câu.
+- Dev (đã dò lại β, τ, γ cho từng ngưỡng): không lọc 4,54 · (a) ngưỡng −10 / −5 / 0: 4,56 / 4,57 / 4,62 · (b) −10 / −5 / 0: 4,64 / 4,63 / 4,73. Lọc càng chặt càng kém: lọc chỉ bỏ được ứng viên (phần áp nhầm 0,32 điểm), không cứu được phần bỏ sót (0,87), và ngưỡng cứng bỏ mất việc bù trừ giữa ba điểm. Cũng không nhanh hơn (public 3,2 ứng viên/clip, ít hơn 12 câu giả thuyết).
+
+### 2026-11-15: ngưỡng riêng cho đoạn có động từ (ý "spaCy, vote riêng động từ"): không có ích
+- Script: `outputs/gip_mwer/pos_verb.py` (cần `underthesea`; spaCy không có model từ loại tiếng Việt, `spacy.blank("vi")` chỉ tách từ). Gán từ loại trên chữ gốc của câu (token chuẩn hoá dấu thanh làm tagger đọc sai). Tagger nhiễu trên câu ASR, ví dụ "giùm" bị gán V.
+- Dev, bộ ứng viên bản 71,26: đoạn có V (W hoặc ứng viên) 903/1.583 ứng viên, trần 1,90 điểm, bỏ sót 0,51, áp nhầm 0,24; đoạn còn lại trần 1,21, bỏ sót 0,36, áp nhầm 0,08.
+- τ riêng cho đoạn động từ (các đoạn khác giữ τ 1): tốt nhất τ_V 1,5, dev 4,50; CV 2-fold lặp 5 lần 4,52 so với 4,54 (≈ 3 từ, trong nhiễu). Chỉ xét V phía W: CV 4,55. Không đưa vào code.
+
+### 2026-11-15 tối: Gipformer + augment fold gốc; soup Gipformer theo fold (đang chạy)
+- Kiểm tra loss: `rnnt_log_prob_batch` khớp `k2.rnnt_loss` (log P và gradient, sai số float32). Fold gốc train bằng pruned RNN-T (`0.5·simple + pruned`) **có augment** (tốc độ 0,9/1/1,1, gain ±6 dB, nhiễu SNR 15–30 50%, đệm 0,2 s, SpecAugment p 0,8); `gipformer_mwer.py --mode ce` trước đây không có augment → lần B cũ overfit.
+- `gipformer_mwer.py --augment` (đúng augment fold gốc) và `--init` (bắt đầu từ checkpoint khác, vd model HF gốc `models/gipformer_base/best.pt` do `scripts/gipformer_base_ckpt.py` tạo).
+- Fold 0, CE + augment + smart-home 0,25, lr 2e-5 (`models/gip_sh_Bce_aug`): valid 8,80 / 8,66 / 8,98 / 8,73 / 8,50 / **8,33** (epoch 0,5 → 3; gốc 8,75, MWER 8,35, B cũ không augment 8,79).
+- Kế hoạch soup (bài học PhoWhisper: soup là bước lợi nhất): mỗi fold soup {gốc, MWER, Gs, GsM, R, RM, P}, trọng số Optuna trên phần valid **không thuộc dev** (`scripts/gipformer_soup.py`), dev giữ OOF để đo blend.
+  - Local `outputs/gip_soup/run_local.sh train` (log `outputs/gip_soup/*.log`): Gs fold 1–4 (4 epoch), rồi GsM = MWER trên Gs.
+  - Colab `outputs/colab/lifemate_asr_v9_gip_branches.ipynb` (+ `lifemate_v9_gip_code.zip`, đã lên Drive; tạo bằng `outputs/gip_soup/make_colab.py`): R = model HF gốc → CE + augment + smart-home 4 epoch seed 1, RM = MWER trên R, P = HF gốc → CE + augment chỉ LifeMate seed 2. Kết quả ở Drive `gip_branches/`.
+  - Sau đó `run_local.sh soup` (kéo nhánh Colab về `models/gip_colab/`) → `run_blend.sh models/gip_soup soup [public]` (dev OOF → ứng viên → chấm W/G/LM, so với bản 71,26 bằng bootstrap).
+- Thử soup 2 nhánh fold 0 (gốc + MWER): phần valid ngoài dev 8,27 (MWER 8,35, gốc 8,72).
+- `asr_blend_score_{lm,whisper}.py` chỉ nạp model khi còn ứng viên cần chấm.
+- 15/11 ~21h: **dừng**, giữ bản nộp 71,26. Đã có Gs fold 0–2 (best valid 8,33 / 7,73 / 8,21, ngang MWER 8,34 / 7,78 / 8,26), fold 3 bị dừng giữa chừng; GsM, nhánh Colab, soup và đo blend chưa chạy.
+
+## Private test (20/11)
+
+- Dữ liệu: `../data/lifemate/private_test/` (625 mẫu, 3.647 clip user, 4,62 giờ; release v3.2.0 build 16/11, README/VERSION của bản phát hành ở `private_test/RELEASE_*`).
+- Chạy đúng pipeline bản 71,26 bằng `outputs/private/run_private.sh` (soup G1F2D_all_M1old TTA7 → Gipformer MWER 5 fold → chấm W/G/LM SFT `../data/qwen_drive_1k7S/image_code/code/saved_models/llm` → `apply` trọng số mặc định), toàn bộ trên 5060 Ti: TTA7 38 phút, Gipformer 5 fold 7 phút, chấm W 10 phút, G 14 phút, LM 15 phút (13.915 ứng viên, không OOM với `--batch 16`). Tổng 1 giờ 24 phút (~1,4 s/clip).
+- Kết quả: `outputs/transcripts/private_test__G1F2D_all_M1old_tta7_blend_gipmwer_lmsft.jsonl` (W: `private_test__G1F2D_all_M1old_tta7.jsonl`). 0 câu rỗng, 0 vòng lặp. Blend sửa 1.152/3.647 clip (31,6%, public 35,1%); 1.477 ứng viên được dùng (Gipformer 1.198, TTA 279); 7 tốc độ TTA đồng ý hoàn toàn ở 46% clip (public 45%).
+- Drive: `asr_outputs/private_test__G1F2D_all_M1old_tta7[_blend_gipmwer_lmsft].jsonl`, Gipformer từng fold ở `asr_outputs/gipformer_mwer_5fold/private_test__gipformer_mwer_fold{0..4}.jsonl`.
+- Viewer: `outputs/private/asr_viewer.html` (mở local, audio theo đường dẫn tương đối; dựng bằng `outputs/private/build_viz.py` + `viz_template.html`).

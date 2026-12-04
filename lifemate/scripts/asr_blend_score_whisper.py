@@ -21,11 +21,12 @@ def main() -> None:
     a = p.parse_args()
     from transformers import WhisperForConditionalGeneration, WhisperProcessor
     proc = WhisperProcessor.from_pretrained(a.model); proc.tokenizer.set_prefix_tokens(language="vi", task="transcribe")
-    model = WhisperForConditionalGeneration.from_pretrained(a.model, dtype=torch.float16).cuda().eval()
-    start = model.config.decoder_start_token_id
     rows = read_rows(a.cands)
     if a.reuse:
         print(reuse_scores(rows, a.reuse, ["lp_w"]), "candidates reused", flush=True)
+    if any("lp_w" not in c for r in rows for c in r["cands"]):  # lazy: GPU only when something is left to score
+        model = WhisperForConditionalGeneration.from_pretrained(a.model, dtype=torch.float16).cuda().eval()
+        start = model.config.decoder_start_token_id
     for k, row in enumerate(rows):
         todo = [c for c in row["cands"] if "lp_w" not in c]
         if not todo:

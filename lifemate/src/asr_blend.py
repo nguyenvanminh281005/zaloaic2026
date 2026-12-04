@@ -124,6 +124,75 @@ def candidates(wtext: str, alts: Sequence[Tuple[str, str]]) -> List[dict]:
     return cands
 
 
+def _lcs(a: Sequence[str], b: Sequence[str]) -> List[str]:
+    n, m = len(a), len(b)
+    d = np.zeros((n + 1, m + 1), dtype=np.int32)
+    for i in range(n):
+        for j in range(m):
+            d[i + 1, j + 1] = d[i, j] + 1 if a[i] == b[j] else max(d[i, j + 1], d[i + 1, j])
+    out, i, j = [], n, m
+    while i and j:
+        if a[i - 1] == b[j - 1]:
+            out.append(a[i - 1]); i -= 1; j -= 1
+        elif d[i - 1, j] >= d[i, j - 1]:
+            i -= 1
+        else:
+            j -= 1
+    return out[::-1]
+
+
+def slots(hyps: Sequence[Sequence[str]]) -> List[List[Tuple[int, int]]]:
+    """Disagreement slots shared by all token lists: anchors = words common to every list (progressive LCS, matched at
+    the earliest position in each list); each gap between anchors where some list has words is a slot.
+    Returns one [(lo, hi) per list] per slot (token spans)."""
+    common = list(hyps[0])
+    for h in hyps[1:]:
+        common = _lcs(common, h)
+    pos = []
+    for h in hyps:
+        p, j = [], 0
+        for w in common:
+            while h[j] != w:
+                j += 1
+            p.append(j); j += 1
+        pos.append(p + [len(h)])
+    out, prev = [], [-1] * len(hyps)
+    for a in range(len(common) + 1):
+        cur = [p[a] for p in pos]
+        spans = [(s + 1, c) for s, c in zip(prev, cur)]
+        if any(hi > lo for lo, hi in spans):
+            out.append(spans)
+        prev = cur
+    return out
+
+
+def slot_candidates(wtext: str, alts: Sequence[Tuple[str, str]]) -> List[dict]:
+    """Like candidates(), but regions come from slots() over W + all alternatives at once: one candidate per distinct
+    variant of each slot (W with that slot replaced). src = "tta" if any TTA speed proposes the variant (PhoWhisper's
+    own words), else "gip"; "votes" = how many alternatives propose it."""
+    wt = tokens(wtext); w = [t for t, _, _ in wt]
+    ats = [tokens(t) for _, t in alts]
+    cands = [{"text": wtext, "gip": gip_format(wtext), "region": None, "src": "W"}]
+    seen = {wtext: 0}
+    for spans in slots([w] + [[t for t, _, _ in at] for at in ats]):
+        wl, wh = spans[0]
+        for (src, alt), at, (gl, gh) in zip(alts, ats, spans[1:]):
+            var = [t for t, _, _ in at[gl:gh]]
+            if var == w[wl:wh]:
+                continue
+            txt = splice(wtext, wt, at, [(wl, wh, gl, gh)], alt)
+            if txt in seen:
+                c = cands[seen[txt]]
+                if c["region"] is not None:
+                    c["votes"] += 1
+                    if src == "tta":
+                        c["src"] = "tta"
+                continue
+            seen[txt] = len(cands)
+            cands.append({"text": txt, "gip": gip_format(txt), "region": [wl, wh, " ".join(var)], "src": src, "votes": 1})
+    return cands
+
+
 def has_number(wtok, cand: dict) -> bool:
     wl, wh, alt = cand["region"]
     return any(t in NUMWORDS for t in alt.split()) or any(d or t in NUMWORDS for t, _, d in wtok[wl:wh])
