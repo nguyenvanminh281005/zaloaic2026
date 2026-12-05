@@ -73,3 +73,28 @@ def test_api_returns_429(tmp_path: Path):
     r = client.post("/api/ask", data={"text": "c"}, headers=visitor)
     assert r.status_code == 429 and int(r.headers["Retry-After"]) > 500 and "thử lại" in r.json()["detail"]
     assert client.post("/api/ask", data={"text": "d"}).status_code == 200  # local: no limit
+
+
+def test_tts_endpoint():
+    pytest.importorskip("fastapi")
+    pytest.importorskip("piper")
+    model = Path("models/tts/vi_VN-vais1000-medium.onnx")
+    if not model.is_file():
+        pytest.skip("needs models/tts")
+    from fastapi.testclient import TestClient
+
+    from app import create_app
+    from tts import PiperTTS
+
+    class FakeDemo:
+        def session(self, sid):
+            return "s", object()
+
+        def info(self, s):
+            return {}
+
+    client = TestClient(create_app(FakeDemo(), None, PiperTTS(model)))
+    assert client.get("/api/info").json()["tts"] is True
+    r = client.post("/api/tts", data={"text": "Dạ, em đã bật đèn rồi anh."})
+    assert r.status_code == 200 and r.content[:4] == b"RIFF" and len(r.content) > 20000
+    assert client.post("/api/tts", data={"text": " "}).status_code == 400

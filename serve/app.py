@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from lifemate.agent import AgentConfig, ExampleBank, OptFilter
@@ -35,6 +35,7 @@ from lifemate.tools.sandbox import World
 
 from gpu_pool import ModelPool, RemoteASR, RemoteLLM  # noqa: E402  (serve/ is on sys.path when app.py runs)
 from ratelimit import RateLimiter, client_ip, parse_rules  # noqa: E402
+from tts import PiperTTS  # noqa: E402
 
 HERE = Path(__file__).parent
 COOKIE = "lifemate_sid"
@@ -263,7 +264,7 @@ class Replay(Sessions):
                 yield sse(event)
 
 
-def create_app(demo: Union[Demo, Replay], limiter: Optional[RateLimiter] = None) -> FastAPI:
+def create_app(demo: Union[Demo, Replay], limiter: Optional[RateLimiter] = None, tts: Optional[PiperTTS] = None) -> FastAPI:
     app = FastAPI(title="LifeMate demo")
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
@@ -277,13 +278,16 @@ def create_app(demo: Union[Demo, Replay], limiter: Optional[RateLimiter] = None)
 
     @app.get("/api/health")
     def health() -> JSONResponse:
-        return JSONResponse({"ok": True, "mode": demo.mode, "models": demo.pool.status() if getattr(demo, "pool", None) else None})
+        models = demo.pool.status() if getattr(demo, "pool", None) else None
+        ok = not (models and models["gpu"]["ok"] is False)  # 503 when the GPU is gone: docker marks the container unhealthy
+        return JSONResponse({"ok": ok, "mode": demo.mode, "models": models}, status_code=200 if ok else 503)
 
     @app.get("/api/info")
     def info(request: Request) -> JSONResponse:
         sid, s = demo.session(request.cookies.get(COOKIE))
         data = demo.info(s)
         data["quota"] = limiter.status(client_ip(request.headers)) if limiter else None
+        data["tts"] = tts is not None
         return with_cookie(JSONResponse(data), sid)
 
     @app.post("/api/reset")
@@ -292,6 +296,14 @@ def create_app(demo: Union[Demo, Replay], limiter: Optional[RateLimiter] = None)
         with s.lock:
             s.reset()
         return with_cookie(JSONResponse(demo.info(s)), sid)
+
+    @app.post("/api/tts")
+    def speak(text: str = Form(...)) -> Response:
+        if tts is None:
+            raise HTTPException(404, "no TTS on this server")
+        if not text.strip():
+            raise HTTPException(400, "empty text")
+        return Response(tts.wav(text), media_type="audio/wav", headers={"Cache-Control": "private, max-age=3600"})
 
     @app.post("/api/ask")
     async def ask(request: Request, text: Optional[str] = Form(None), backend: Optional[str] = Form(None),
@@ -361,22 +373,26 @@ def main() -> None:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=3636)
     p.add_argument("--idle-minutes", type=float, default=15.0, help="stop the GPU worker after this long without a request (0: never)")
+    p.add_argument("--exit-on-gpu-loss", type=int, default=3, help="exit after this many failed GPU checks in a row, 30 s apart (0: never); the restart policy brings the GPU back")
     p.add_argument("--record", type=Path, default=Path("outputs/serve/recordings.jsonl"), help="append first-turn runs here ('none' to skip)")
     p.add_argument("--replay", type=Path, default=None, help="serve/replay.json: play back recorded runs, load no model")
     p.add_argument("--replay-speed", type=float, default=1.0)
+    p.add_argument("--tts", default="models/tts/vi_VN-vais1000-medium.onnx", help="Piper voice for spoken replies (CPU), or 'none' (the page then uses the browser's voice)")
     p.add_argument("--limit-ip", default="20/10m,100/1d", help="requests per visitor IP (from CF-Connecting-IP; local requests are not limited), e.g. 20/10m,100/1d; 'none' to turn off")
     p.add_argument("--limit-total", default="600/1d", help="requests from all visitors together, same format")
     args = p.parse_args()
     per_ip, total = parse_rules(args.limit_ip), parse_rules(args.limit_total)
     limiter = RateLimiter(per_ip, total) if per_ip or total else None
     print(f"rate limits per IP: {args.limit_ip}, all visitors: {args.limit_total}", flush=True)
+    tts = PiperTTS(Path(args.tts)) if args.tts != "none" and Path(args.tts).is_file() else None
+    print(f"spoken replies: {args.tts if tts else 'browser voice'}", flush=True)
 
     import uvicorn
 
     if args.replay:
         demo = Replay(args.replay, args.world, args.root, args.replay_speed)
         print(f"replay mode: {len(demo.examples)} recorded requests from {args.replay}", flush=True)
-        uvicorn.run(create_app(demo, limiter), host=args.host, port=args.port, log_level="info")
+        uvicorn.run(create_app(demo, limiter, tts), host=args.host, port=args.port, log_level="info")
         return
     record = None if str(args.record) == "none" else args.record
     if record:
@@ -385,7 +401,8 @@ def main() -> None:
     asr_path = None if args.asr == "none" else args.asr
     asr_kwargs = {"device": args.asr_device, "dtype": "float32"} if args.asr_device == "cpu" else {}
     pool = ModelPool(local, asr_path, asr_kwargs, idle_seconds=args.idle_minutes * 60,
-                     log=lambda m: print(time.strftime("%F %T"), m, flush=True)) if (local or asr_path) else None
+                     log=lambda m: print(time.strftime("%F %T"), m, flush=True),
+                     exit_on_gpu_loss=args.exit_on_gpu_loss) if (local or asr_path) else None
     backends: Dict[str, LLM] = {}
     for spec in args.llm:  # keep the order given: the first is the page's default
         name = spec.partition("=")[0] if "=" in spec else Path(spec).stem
@@ -394,7 +411,7 @@ def main() -> None:
     print(f"backends: {list(backends)} (local in the GPU worker: {list(local)}), ASR: {asr_path}; "
           f"models load on the first request and unload after {args.idle_minutes:g} min idle", flush=True)
     demo = Demo(backends, asr, args.world, args.root, record, pool)
-    uvicorn.run(create_app(demo, limiter), host=args.host, port=args.port, log_level="info")
+    uvicorn.run(create_app(demo, limiter, tts), host=args.host, port=args.port, log_level="info")
 
 
 if __name__ == "__main__":

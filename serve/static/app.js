@@ -302,14 +302,27 @@ function latencyBar(t, load) {
 // ---------- spoken reply (browser speech synthesis) ----------
 let tts = localStorage.getItem("lifemate_tts") === "1";
 function setTts(on) {
-  tts = on && "speechSynthesis" in window;
+  tts = on && (serverTts || "speechSynthesis" in window);
   localStorage.setItem("lifemate_tts", tts ? "1" : "0");
   $("ttsBtn").textContent = tts ? "🔊 Đọc to" : "🔇 Đọc to";
   $("ttsBtn").classList.toggle("on", tts);
   if (!tts && "speechSynthesis" in window) speechSynthesis.cancel();
+  if (!tts && player) player.pause();
 }
-function speak(text) {
+let serverTts = false, player = null;
+async function speak(text) {
   if (!tts || !text) return;
+  if (serverTts) {  // Piper voice on the server: the same voice on every device
+    try {
+      const form = new FormData(); form.append("text", text);
+      const r = await fetch("/api/tts", { method: "POST", body: form });
+      if (!r.ok) throw new Error(r.statusText);
+      if (player) { player.pause(); URL.revokeObjectURL(player.src); }
+      player = new Audio(URL.createObjectURL(await r.blob()));
+      await player.play();
+      return;
+    } catch (e) { /* fall back to the browser voice */ }
+  }
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "vi-VN";
   const voice = speechSynthesis.getVoices().find((v) => v.lang && v.lang.toLowerCase().startsWith("vi"));
@@ -336,18 +349,29 @@ function showStatus(models, mode) {
   if (mode === "replay") { el.hidden = false; el.className = "status replay"; el.textContent = "Xem lại bản ghi"; el.title = "GPU tắt: phát lại các lượt chạy thật"; return; }
   if (!models) { el.hidden = true; return; }
   el.hidden = false;
+  const g = models.gpu || {};
+  const vram = g.ok ? ` · GPU ${(g.used_mb / 1024).toFixed(1)}/${(g.total_mb / 1024).toFixed(0)} GB` : "";
+  if (g.ok === false) {
+    el.className = "status loading"; el.textContent = "GPU tạm mất, đang khởi động lại";
+    el.title = "Server không thấy GPU (" + (g.error || "") + "); container sẽ tự khởi động lại trong vài phút.";
+    return;
+  }
   if (models.loaded) {
     const left = Math.max(0, Math.round((models.unload_after - models.idle_seconds) / 60));
-    el.className = "status on"; el.textContent = "Model đang chạy";
+    el.className = "status on"; el.textContent = "Model đang chạy" + vram;
     el.title = `Model đang ở trên GPU; nghỉ thêm khoảng ${left} phút không ai hỏi thì tự trả VRAM.`;
   } else {
-    el.className = "status idle"; el.textContent = "Model đang nghỉ";
+    el.className = "status idle"; el.textContent = "Model đang nghỉ" + vram;
     el.title = "Model đã được gỡ khỏi GPU để nhường VRAM; yêu cầu tiếp theo sẽ nạp lại" +
       (models.last_load_seconds ? ` (lần trước mất ${models.last_load_seconds}s).` : ".");
   }
 }
 async function pollStatus() {
-  try { const r = await fetch("/api/health"); const d = await r.json(); showStatus(d.models, d.mode); } catch (e) { /* server restarting */ }
+  try {
+    const r = await fetch("/api/health"); const d = await r.json(); showStatus(d.models, d.mode);
+  } catch (e) {
+    const el = $("modelStatus"); el.hidden = false; el.className = "status loading"; el.textContent = "Server đang khởi động lại…";
+  }
 }
 
 // ---------- trace ----------
@@ -650,6 +674,8 @@ async function boot() {
   const data = await r.json();
   applyInfo(data);
   showStatus(data.models, data.mode);
+  serverTts = !!data.tts;
+  setTts(tts || localStorage.getItem("lifemate_tts") === "1");
   if (data.quota) showQuota(data.quota.left, data.quota.window_seconds);
   for (const t of data.history || []) { bubble("user", t.text); bubble("bot", t.reply); }
 }

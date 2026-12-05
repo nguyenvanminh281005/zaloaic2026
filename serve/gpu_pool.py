@@ -9,6 +9,9 @@ The agent talks to the worker through RemoteLLM / RemoteASR, which have the same
 from __future__ import annotations
 
 import multiprocessing as mp
+import os
+import shutil
+import subprocess
 import threading
 import time
 import traceback
@@ -17,6 +20,25 @@ from typing import Any, Callable, Dict, List, Optional
 import psutil
 
 from lifemate.agent.backends import LLM, Prompt, Reply
+
+
+def gpu_info() -> Dict[str, Any]:
+    """What nvidia-smi sees: {"ok": True, name, used_mb, total_mb, util}, {"ok": False, error}, or {"ok": None} without nvidia-smi.
+
+    After a `systemctl daemon-reload` (e.g. by unattended upgrades) a running container can lose its GPU
+    ("Failed to initialize NVML: Unknown Error"); this is how the server notices.
+    """
+    if not shutil.which("nvidia-smi"):
+        return {"ok": None}
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=10)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "nvidia-smi timed out"}
+    if out.returncode != 0:
+        return {"ok": False, "error": (out.stdout + out.stderr).strip()[:200]}
+    name, used, total, util = [x.strip() for x in out.stdout.splitlines()[0].split(",")]
+    return {"ok": True, "name": name, "used_mb": int(used), "total_mb": int(total), "util": int(util)}
 
 
 def _worker(conn: Any, llm_configs: Dict[str, str], asr_path: Optional[str], asr_kwargs: Dict[str, Any]) -> None:
@@ -60,7 +82,7 @@ class ModelPool:
     """Starts the worker on demand, stops it when idle. All calls are serialised (one GPU, one request at a time)."""
 
     def __init__(self, llm_configs: Dict[str, str], asr_path: Optional[str] = None, asr_kwargs: Optional[Dict[str, Any]] = None,
-                 idle_seconds: float = 900.0, log: Callable[[str], None] = print):
+                 idle_seconds: float = 900.0, log: Callable[[str], None] = print, exit_on_gpu_loss: int = 0):
         self.llm_configs, self.asr_path, self.asr_kwargs = llm_configs, asr_path, asr_kwargs or {}
         self.idle_seconds = idle_seconds
         self.log = log
@@ -72,17 +94,26 @@ class ModelPool:
         self.loaded_at: Optional[float] = None
         self.last_load_seconds: Optional[float] = None
         self.loads = 0
-        if idle_seconds > 0:
+        self.exit_on_gpu_loss = exit_on_gpu_loss  # exit after this many failed GPU checks in a row (0: never), so docker restarts us
+        self.gpu: Dict[str, Any] = {"ok": None}
+        self.gpu_checked = 0.0
+        self.gpu_failures = 0
+        if idle_seconds > 0 or exit_on_gpu_loss:
             threading.Thread(target=self._watch, daemon=True).start()
 
     @property
     def loaded(self) -> bool:
         return self.proc is not None and self.proc.is_alive()
 
+    def check_gpu(self, max_age: float = 5.0) -> Dict[str, Any]:
+        if time.monotonic() - self.gpu_checked > max_age:
+            self.gpu, self.gpu_checked = gpu_info(), time.monotonic()
+        return self.gpu
+
     def status(self) -> Dict[str, Any]:
         idle = time.monotonic() - self.last_used
         return {"loaded": self.loaded, "idle_seconds": round(idle), "unload_after": self.idle_seconds,
-                "last_load_seconds": self.last_load_seconds, "loads": self.loads}
+                "last_load_seconds": self.last_load_seconds, "loads": self.loads, "gpu": self.check_gpu()}
 
     def ensure(self) -> None:
         with self.lock:
@@ -189,8 +220,15 @@ class ModelPool:
 
     def _watch(self) -> None:
         while True:
-            time.sleep(min(30.0, max(1.0, self.idle_seconds / 4)))
-            if self.loaded and time.monotonic() - self.last_used > self.idle_seconds and self.lock.acquire(blocking=False):
+            time.sleep(min(30.0, max(1.0, self.idle_seconds / 4)) if self.idle_seconds > 0 else 30.0)
+            if self.exit_on_gpu_loss:
+                gpu = self.check_gpu(max_age=0)
+                self.gpu_failures = self.gpu_failures + 1 if gpu["ok"] is False else 0
+                if self.gpu_failures >= self.exit_on_gpu_loss:
+                    self.log(f"GPU is gone ({gpu.get('error')}); exiting so the container is restarted with the GPU attached")
+                    self._kill()
+                    os._exit(3)
+            if self.idle_seconds > 0 and self.loaded and time.monotonic() - self.last_used > self.idle_seconds and self.lock.acquire(blocking=False):
                 try:
                     if time.monotonic() - self.last_used > self.idle_seconds:
                         self.unload(f"idle for {self.idle_seconds / 60:.0f} min")

@@ -34,7 +34,17 @@ Không dùng Docker: `bash serve/run.sh start [app.py args]` (giữ server sốn
 - Cột 1: micro (WAV 16 kHz mã hoá ngay trong trình duyệt) hoặc gõ; câu mẫu chia tab (Nhà, Lịch & nhắc, Liên lạc, Ví & mua sắm, Câu khó).
 - Cột 2: ASR → LLM → App → Trả lời; từng lời gọi tool hiện ngay khi chạy (tham số, kết quả, JSON); sau cùng là khung **"Đã thay đổi trong nhà"** (diff dễ đọc của state: "đèn phòng khách · nguồn: bật → tắt", "+ báo thức 05:45 T5 26/11") và thanh thời gian theo tỉ lệ (nạp model / ASR / LLM + app / trả lời).
 - Cột 3: 18 app; ô vừa đổi được tô sáng; **bấm một ô để lấy câu gợi ý** cho app đó.
-- Thanh trên: trạng thái model (đang chạy / đang nghỉ / xem lại), nút **Đọc to** (giọng tiếng Việt của trình duyệt đọc câu trả lời), "Cách hoạt động", "Làm lại".
+- Thanh trên: trạng thái model và VRAM (đang chạy / đang nghỉ / xem lại), nút **Đọc to**, "Cách hoạt động", "Làm lại".
+
+**Đọc to** (`serve/tts.py`, `POST /api/tts`): Piper TTS trên CPU, không tốn VRAM, ~0,15 s cho một câu trả lời, giữ 256 câu gần nhất trong bộ nhớ. Giọng `vi_VN-vais1000-medium` là giọng Piper tiếng Việt duy nhất đọc đúng thanh điệu với `piper-tts` 1.9 (espeak-ng mới ghi thanh bằng chữ số 1–7; `25hours_single`, `vivos` không có các ký hiệu này nên mất hết dấu). Cài một lần:
+
+```bash
+/mnt/data/Application/miniconda3/envs/aime/bin/pip install piper-tts      # thêm onnxruntime, không đổi gói nào có sẵn
+mkdir -p models/tts && for e in onnx onnx.json; do curl -fL -o models/tts/vi_VN-vais1000-medium.$e \
+  https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.$e; done
+```
+
+Không có file giọng (hoặc `--tts none`) thì trang dùng giọng của trình duyệt như trước.
 
 ## Ngôi nhà mô phỏng
 

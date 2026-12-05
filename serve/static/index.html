@@ -21,7 +21,7 @@
     <label class="backend" id="backendWrap" hidden>Model
       <select id="backend"></select>
     </label>
-    <button class="ghost" id="ttsBtn" title="Đọc to câu trả lời bằng giọng tiếng Việt của trình duyệt">🔇 Đọc to</button>
+    <button class="ghost" id="ttsBtn" title="Đọc to câu trả lời (Piper TTS chạy trên CPU của server)">🔇 Đọc to</button>
     <button class="ghost" id="howBtn">Cách hoạt động</button>
     <button class="ghost" id="resetBtn" title="Đưa ngôi nhà về trạng thái ban đầu">Làm lại</button>
   </div>
@@ -87,7 +87,7 @@
       <li><b>Agent</b>: Qwen3.5-4B fine-tune LoRA trên các lượt gọi tool; prompt có bảng ngày, ví dụ truy hồi bằng BM25,
         các luật bằng code (bỏ tham số hiếm, chặn gọi lặp, gợi ý khi kết quả rỗng).</li>
       <li><b>App</b>: bộ mô phỏng 18 app của ban tổ chức. Mọi lời gọi được kiểm tra schema trước khi chạy.</li>
-      <li><b>Trả lời</b>: cùng model viết 1–2 câu tiếng Việt từ kết quả thật của các tool.</li>
+      <li><b>Trả lời</b>: cùng model viết 1–2 câu tiếng Việt từ kết quả thật của các tool; nút “Đọc to” đọc bằng Piper TTS (giọng vais1000, chạy trên CPU, không tốn VRAM).</li>
     </ol>
     <table class="scores">
       <tr><th>Bước cải tiến</th><th>Public test</th></tr>

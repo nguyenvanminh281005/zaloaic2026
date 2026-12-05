@@ -17,6 +17,14 @@ services:
       - /mnt/data/Application/miniconda3/envs/aime:/opt/env:ro   # Python 3.12 + vLLM 0.26 + torch 2.11 (cu128)
       - .:/app                                                   # code, configs, data/ (LLM weights), models/ (ASR), outputs/
     shm_size: 4gb                                                 # vLLM worker processes share tensors through /dev/shm
+    # Listing the device nodes keeps them in the container's device rules after a `systemctl daemon-reload`
+    # (unattended upgrades run one), which otherwise cuts a running container off its GPU ("Failed to initialize NVML").
+    devices:
+      - /dev/nvidia0:/dev/nvidia0
+      - /dev/nvidiactl:/dev/nvidiactl
+      - /dev/nvidia-uvm:/dev/nvidia-uvm
+      - /dev/nvidia-uvm-tools:/dev/nvidia-uvm-tools
+      - /dev/nvidia-modeset:/dev/nvidia-modeset
     deploy:
       resources:
         reservations:

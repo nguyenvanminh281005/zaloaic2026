@@ -33,3 +33,14 @@ def test_pool_loads_unloads_and_reloads():
     assert llm.count_tokens(prompt) > 0 and pool.loads == 2  # started again on demand
     pool.unload()
     assert not pool.loaded
+
+
+def test_gpu_loss_is_reported(monkeypatch):
+    import gpu_pool
+
+    pool = gpu_pool.ModelPool({}, idle_seconds=0)
+    monkeypatch.setattr(gpu_pool, "gpu_info", lambda: {"ok": False, "error": "Failed to initialize NVML: Unknown Error"})
+    assert pool.status()["gpu"]["ok"] is False
+    monkeypatch.setattr(gpu_pool, "gpu_info", lambda: {"ok": True, "name": "x", "used_mb": 1, "total_mb": 2, "util": 0})
+    assert pool.status()["gpu"]["ok"] is False  # cached for 5 s
+    assert pool.check_gpu(max_age=0)["ok"] is True
