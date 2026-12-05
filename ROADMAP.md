@@ -45,7 +45,7 @@ zaloaic2026/
 │   ├── train/                  # train.jsonl, catalog, environment, audio, zaic_tools
 │   └── public_test/
 ├── ROADMAP.md · README.md · CLAUDE.md
-├── lifemate/                   # package lõi (agent/, asr/, tools/, eval/, data.py, pipeline.py) — xem README · Layout
+├── lifemate/                   # package lõi (agent/, asr/, tools/, eval/, data.py, pipeline.py) — xem docs/DEVELOPMENT.md · Layout
 ├── serve/                      # web demo (FastAPI + trang tĩnh) — docs/DEMO.md
 ├── bench/                      # bộ test trên ngôi nhà demo (nhãn Claude viết)
 ├── scripts/                    # predict, evaluate, transcribe, bench, ...; scripts/asr/ = công thức ASR đã nộp
