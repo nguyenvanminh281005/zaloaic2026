@@ -18,7 +18,7 @@ Each split ships its own `zaic_tools`; one process can only import one split's c
 
 ## Web demo
 
-Speak a Vietnamese request in the browser and watch ASR → tool calls → app state → spoken reply, on a simulated 18-app household: `docker compose up -d --build`, then open http://127.0.0.1:3636 (the model loads on the first request and gives the GPU back after 15 idle minutes). Details, timings and options (local model vs API backend): [docs/DEMO.md](docs/DEMO.md).
+Speak a Vietnamese request in the browser and watch ASR → tool calls → app state → spoken reply, on a simulated 18-app household: `bash demo.sh on` (Docker; `off`, `status`, `logs`, `replay`), then open http://127.0.0.1:3636 (the model loads on the first request and gives the GPU back after 15 idle minutes). Details, timings and options (local model vs API backend): [docs/DEMO.md](docs/DEMO.md).
 
 ## Layout
 

@@ -12,6 +12,8 @@ trình duyệt ──(WAV 16 kHz / text)──> serve/app.py ──> lifemate.pi
 
 ## Chạy (Docker, cổng 3636)
 
+Cách ngắn: `bash demo.sh on | off | restart | replay | status | logs | build` (bọc các lệnh `docker compose` dưới đây; `status` in trạng thái container, model và VRAM).
+
 ```bash
 docker compose up -d --build        # http://127.0.0.1:3636 ; tự khởi động lại khi lỗi hoặc khi máy khởi động lại
 docker compose logs -f lifemate
