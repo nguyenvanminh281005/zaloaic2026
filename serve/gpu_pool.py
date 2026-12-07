@@ -82,8 +82,13 @@ class ModelPool:
     """Starts the worker on demand, stops it when idle. All calls are serialised (one GPU, one request at a time)."""
 
     def __init__(self, llm_configs: Dict[str, str], asr_path: Optional[str] = None, asr_kwargs: Optional[Dict[str, Any]] = None,
-                 idle_seconds: float = 900.0, log: Callable[[str], None] = print, exit_on_gpu_loss: int = 0):
+                 idle_seconds: float = 900.0, log: Callable[[str], None] = print, exit_on_gpu_loss: int = 0,
+                 need_fraction: float = 0.0, name: str = "lifemate-gpu", fallback_asr_kwargs: Optional[Dict[str, Any]] = None):
         self.llm_configs, self.asr_path, self.asr_kwargs = llm_configs, asr_path, asr_kwargs or {}
+        self.need_fraction = need_fraction  # share of the GPU's memory that must be free to load (vLLM's gpu_memory_utilization)
+        self.name = name
+        self.fallback_asr_kwargs = fallback_asr_kwargs  # tried when loading with asr_kwargs fails (the GPU is full: ASR on CPU)
+        self.device = asr_kwargs.get("device") if asr_kwargs else None  # where the loaded ASR runs (None: cuda when available)
         self.idle_seconds = idle_seconds
         self.log = log
         self.proc: Optional[Any] = None
@@ -110,10 +115,19 @@ class ModelPool:
             self.gpu, self.gpu_checked = gpu_info(), time.monotonic()
         return self.gpu
 
+    def room(self, max_age: float = 5.0) -> Dict[str, Any]:
+        """Whether the models fit on the GPU now: free memory against what loading them takes. Loaded counts as fitting."""
+        gpu = self.check_gpu(max_age)
+        if not gpu.get("ok"):
+            return {"available": self.loaded, "free_mb": None, "need_mb": None}
+        free = gpu["total_mb"] - gpu["used_mb"]
+        need = int(gpu["total_mb"] * self.need_fraction) + 256
+        return {"available": self.loaded or free >= need, "free_mb": free, "need_mb": need}
+
     def status(self) -> Dict[str, Any]:
         idle = time.monotonic() - self.last_used
         return {"loaded": self.loaded, "idle_seconds": round(idle), "unload_after": self.idle_seconds,
-                "last_load_seconds": self.last_load_seconds, "loads": self.loads, "gpu": self.check_gpu()}
+                "last_load_seconds": self.last_load_seconds, "loads": self.loads, "gpu": self.check_gpu(), **self.room()}
 
     def ensure(self) -> None:
         with self.lock:
@@ -121,17 +135,11 @@ class ModelPool:
                 return
             self._kill()
             started = time.monotonic()
-            self.log("loading models into a GPU worker ...")
-            ctx = mp.get_context("spawn")
-            parent, child = ctx.Pipe()
-            # not a daemon: vLLM starts its own EngineCore process, which daemonic processes may not do
-            self.proc = ctx.Process(target=_worker, args=(child, self.llm_configs, self.asr_path, self.asr_kwargs), name="lifemate-gpu")
-            self.proc.start()
-            child.close()
-            try:
-                status, value = parent.recv()
-            except EOFError:
-                status, value = "error", "worker died while loading"
+            self.log(f"loading models into the {self.name} worker ...")
+            status, value, parent = self._start(self.asr_kwargs)
+            if status != "ready" and self.fallback_asr_kwargs is not None:
+                self.log(f"{self.name}: loading failed ({str(value).strip().splitlines()[-1][:160]}); retrying with {self.fallback_asr_kwargs}")
+                status, value, parent = self._start(self.fallback_asr_kwargs)
             if status != "ready":
                 self._kill()
                 raise RuntimeError(f"model worker failed to load: {value}")
@@ -141,6 +149,21 @@ class ModelPool:
             self.last_load_seconds = round(self.loaded_at - started, 1)
             self.last_used = self.loaded_at
             self.log(f"models loaded in {self.last_load_seconds}s (pid {self.proc.pid})")
+
+    def _start(self, asr_kwargs: Dict[str, Any]) -> tuple:
+        self._kill()
+        ctx = mp.get_context("spawn")
+        parent, child = ctx.Pipe()
+        # not a daemon: vLLM starts its own EngineCore process, which daemonic processes may not do
+        self.proc = ctx.Process(target=_worker, args=(child, self.llm_configs, self.asr_path, asr_kwargs), name=self.name)
+        self.proc.start()
+        child.close()
+        try:
+            status, value = parent.recv()
+        except EOFError:
+            status, value = "error", "worker died while loading"
+        self.device = asr_kwargs.get("device") or "cuda"
+        return status, value, parent
 
     def call(self, op: str, *args: Any) -> Any:
         with self.lock:

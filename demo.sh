@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # LifeMate web demo in Docker (compose.yaml), http://127.0.0.1:3636 and the cloudflared hostname.
-#   bash demo.sh on        start (model loads on the first request, unloads after 15 idle minutes)
+#   bash demo.sh on        start: free API model (Nemotron via OpenRouter) by default, the project's model on the GPU
+#                          when a visitor picks it and the GPU has room (loads on demand, unloads after idle minutes)
 #   bash demo.sh off       stop (the container stays, `on` starts it again)
 #   bash demo.sh restart   restart, e.g. after editing Python code or to free the VRAM right away
 #   bash demo.sh replay    start in replay mode: plays back recorded runs, no GPU at all
+#   bash demo.sh api       API model only, the GPU is never touched (e.g. during a long training run)
 #   bash demo.sh status    container, model and GPU state
 #   bash demo.sh logs      follow the server log (Ctrl+C to quit)
 #   bash demo.sh build     rebuild the image (after editing docker/Dockerfile) and start
@@ -34,10 +36,12 @@ case "${1:-status}" in
   on)      LIFEMATE_ARGS= docker compose up -d && echo "http://127.0.0.1:3636" ;;
   off)     docker compose stop ;;
   restart) docker compose restart ;;
+  api)     grep -q '^OPEN_ROUTER_API_KEY=.' .env 2>/dev/null || { echo "OPEN_ROUTER_API_KEY missing in .env"; exit 1; }
+           LIFEMATE_ARGS="--llm api=configs/api-nemotron-super-free.json" docker compose up -d ;;
   replay)  [ -f serve/replay.json ] || { echo "serve/replay.json missing: record it first (docs/DEMO.md)"; exit 1; }
            LIFEMATE_ARGS="--replay serve/replay.json" docker compose up -d ;;
   build)   LIFEMATE_ARGS= docker compose up -d --build ;;
   status)  docker compose ps; echo; health ;;
   logs)    docker compose logs -f --tail 50 ;;
-  *)       sed -n '2,9p' "$0"; exit 1 ;;
+  *)       sed -n '2,11p' "$0"; exit 1 ;;
 esac

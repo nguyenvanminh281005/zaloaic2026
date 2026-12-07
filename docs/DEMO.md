@@ -83,6 +83,20 @@ PYTHONPATH=. python scripts/bench_demo.py run --set hard --llm configs/qwen3.5-4
 PYTHONPATH=. python scripts/bench_demo.py rescore --set hard --name lora   # chấm lại sau khi sửa nhãn, không cần GPU
 ```
 
+## Chọn model: API miễn phí hay model của dự án trên GPU
+
+`bash demo.sh on` (mặc định `serve/app.py`: `--llm api=configs/api-nemotron-super-free.json gpu=configs/qwen3.5-4b-sft-demo.json`):
+
+- Mặc định trả lời bằng **Nemotron 3.5 Super** (`nvidia/nemotron-3.5-super-vl:free` trên OpenRouter, miễn phí; key `OPEN_ROUTER_API_KEY` trong `.env`). Cùng prompt, ví dụ truy hồi và luật với model 4B.
+- Người xem bấm **"Model của dự án"** để chạy Qwen3.5-4B LoRA trên GPU. Nút chỉ mở khi GPU còn đủ chỗ (tính cả ASR nếu nó đang nằm trên GPU): vLLM cần `gpu_memory_utilization` × VRAM trống (0,68 × 16 GB ≈ 11,1 GB, + 256 MB dư); dòng dưới nút ghi GPU đang rảnh hay bận (trống bao nhiêu, cần bao nhiêu), trang hỏi lại mỗi 15 s.
+- Nếu GPU bị chiếm giữa lúc kiểm tra và lúc nạp (hoặc nạp lỗi, ví dụ hết bộ nhớ), câu đó tự chạy bằng API và trang hiện "GPU vừa bận… chạy bằng Nemotron qua API".
+- ASR (PhoWhisper) chạy trong worker riêng trên **GPU** (≈ 1,8 GB VRAM, ≈ 1,5 s một câu dài, nạp ≈ 8 s), tách khỏi LLM nên nói vào micro không kéo LLM 4B lên GPU. Nếu GPU đầy tới mức không nạp nổi, worker tự nạp lại trên CPU (≈ 6,6 s một câu); lần nạp sau (sau khi nghỉ `IDLE_MINUTES`) lại thử GPU trước. `--asr-device cpu` để luôn chạy trên CPU.
+- `bash demo.sh api`: chỉ có API, GPU không bao giờ bị đụng tới. Dùng khi đang huấn luyện dài: ở chế độ `on`, model có thể được nạp vào lúc GPU tạm rảnh rồi chiếm ≈ 11 GB cho tới khi nghỉ đủ `IDLE_MINUTES`, làm job huấn luyện sau đó thiếu bộ nhớ.
+
+Chọn model miễn phí (20 mẫu đầu của `splits/dev.txt`, transcript chuẩn, công thức chấm chính thức, 4 luồng): nemotron-3.5-super-vl 89,4 (23 s), nemotron-3-ultra-550b 85,0 (48 s, `configs/api-nemotron-ultra-free.json`), nemotron-3.5-lightning 53,3. Model miễn phí của OpenRouter có giới hạn lượt gọi theo ngày và theo phút (mỗi câu hỏi tốn 2–4 lượt gọi); prompt có thể bị nhà cung cấp ghi lại, nhưng ngôi nhà ở đây là dữ liệu mô phỏng.
+
+Container cần `SSL_CERT_FILE=/opt/env/ssl/cert.pem` (đặt trong `compose.yaml`): env conda mount ở `/opt/env` nên OpenSSL của nó tìm chứng chỉ ở đường dẫn của máy chủ và mọi lời gọi https đều lỗi `CERTIFICATE_VERIFY_FAILED`.
+
 ## Chế độ xem lại (khi GPU tắt)
 
 Để link trên CV lúc nào cũng mở được, trang có chế độ phát lại các lượt chạy thật, không nạp model nào:
@@ -96,7 +110,7 @@ LIFEMATE_ARGS="--replay serve/replay.json" docker compose up -d    # hoặc: bas
 
 - Mỗi bản ghi giữ mọi sự kiện kèm thời điểm thật (độ trễ hiển thị là độ trễ thật). Khi phát lại, ngôi nhà của người xem về trạng thái ban đầu và các lời gọi `executed` được chạy lại trên đó, nên các ô app thay đổi đúng như lúc chạy thật.
 - Trang hiện dải "Chế độ xem lại", câu mẫu lấy từ bản ghi; micro và ô gõ bị khoá, câu ngoài bản ghi nhận thông báo lỗi.
-- Server trực tiếp cũng ghi mọi lượt đầu (nhà còn nguyên) vào `outputs/serve/recordings.jsonl` (`--record none` để tắt), dùng để chọn thêm câu hay.
+- Server trực tiếp ghi mọi request vào `outputs/serve/recordings.jsonl` (`--record none` để tắt): `time`, `ip`, `country`, `region`, `city` (từ header Cloudflare `CF-Connecting-IP`, `CF-IPCountry`, `cf-region`, `cf-ipcity`; hai header sau chỉ có khi bật Managed Transform "Add visitor location headers"; request từ máy này không có các trường đó), `turn` (0 = nhà còn nguyên, chỉ những dòng này dùng được cho chế độ xem lại), câu yêu cầu, backend và mọi sự kiện.
 - `serve/replay.json` chứa state sinh từ dữ liệu thi nên không commit, như `world.json`.
 
 ## Đưa ra ngoài
@@ -107,4 +121,6 @@ Tunnel trên máy này chạy bằng token (`cloudflared.service`), nên hostnam
 
 Trang công khai: khách chỉ thấy `serve/static/` và `/api/*` (không có đường đọc file nào khác); mỗi khách một bản nhà riêng, tối đa 64 phiên, yêu cầu tối đa 400 ký tự / 60 s audio, model chạy lần lượt.
 
-**Giới hạn lượt hỏi** (`serve/ratelimit.py`): mặc định mỗi IP 20 câu / 10 phút và 100 câu / ngày (`--limit-ip`), cả trang 600 câu / ngày (`--limit-total`), cửa sổ trượt, giữ trong bộ nhớ (khởi động lại server thì đếm lại). IP lấy từ header `CF-Connecting-IP` do Cloudflare gắn; vì cổng 3636 chỉ mở cho localhost, yêu cầu không có header này là từ chính máy này và không bị giới hạn. Chỉ `/api/ask` bị đếm, câu không hợp lệ (rỗng, quá dài) không bị trừ lượt. Hết lượt thì trả 429 kèm `Retry-After` và câu báo tiếng Việt; trang hiện "Còn N lượt hỏi trong 10 phút tới". Đổi qua compose: `LIFEMATE_ARGS="--limit-ip 10/10m,50/1d" docker compose up -d`.
+**Giới hạn lượt hỏi** (`serve/ratelimit.py`): mặc định mỗi IP 20 câu / 10 phút và 100 câu / ngày (`--limit-ip`), cả trang 600 câu / ngày (`--limit-total`), cửa sổ trượt, giữ trong bộ nhớ (khởi động lại server thì đếm lại). IP lấy từ header `CF-Connecting-IP` do Cloudflare gắn; vì cổng 3636 chỉ mở cho localhost, yêu cầu không có header này là từ chính máy này và không bị giới hạn. `/api/ask` dùng quota này; câu không hợp lệ (rỗng, quá dài) không bị trừ lượt. Hết lượt thì trả 429 kèm `Retry-After` và câu báo tiếng Việt; trang hiện "Còn N lượt hỏi trong 10 phút tới". Đổi qua compose: `LIFEMATE_ARGS="--limit-ip 10/10m,50/1d" docker compose up -d`.
+
+Hai endpoint phụ có quota riêng (dạng `theo IP;cả trang`): tìm nhạc YouTube `--limit-music 10/10m,30/1d;80/1d` (mỗi lần tìm tốn 100 trong 10.000 đơn vị quota/ngày của key; bài đã có trong cache không bị đếm) và đọc to bằng Piper `--limit-tts 40/10m,300/1d;3000/1d`. Hết lượt tìm nhạc thì thanh nhạc báo lỗi; hết lượt đọc to thì trang chuyển sang giọng của trình duyệt.

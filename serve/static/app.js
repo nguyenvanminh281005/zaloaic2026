@@ -203,17 +203,23 @@ function renderTiles(changed = []) {
   }
   const first = changed.length && $("tile-" + changed[0]);
   if (first) first.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  window.__lifemateState = state;
+  window.LifeMate3D?.updateState(state);
+  syncMusicPlayer(state.music);
 }
 
 function suggest(appId) {
   if (busy) return;
   const list = SUGGEST[appId];
+  if (!list) return;
   const i = suggestTurn[appId] = ((suggestTurn[appId] ?? -1) + 1) % list.length;
   const input = $("textInput");
   input.value = list[i];
+  if (phone.matches) setView("chat");
   input.focus();
   input.select();
 }
+window.suggestForApp = (appId) => { if (info?.mode !== "replay") suggest(appId); };
 
 // ---------- what changed: a readable diff of the app states ----------
 const FIELD = { power: "nguồn", brightness: "độ sáng", mode: "chế độ", temperature: "nhiệt độ", speed: "tốc độ", status: "trạng thái",
@@ -299,6 +305,110 @@ function latencyBar(t, load) {
     `<span class="${cls}" style="flex:${sec / total}" title="${name} ${sec.toFixed(2)}s">${name} ${sec.toFixed(1)}s</span>`).join("") + `</div>`;
 }
 
+// ---------- YouTube music mini-player ----------
+let ytPlayer = null, ytReady = false, ytLoadingApi = false, ytPendingId = null, currentMusicKey = "", currentVideoMeta = null;
+
+function ensureYtApi() {
+  if (window.YT?.Player) {
+    if (!ytPlayer) {
+      ytPlayer = new window.YT.Player("ytPlayer", {
+        height: "1", width: "1",
+        playerVars: { autoplay: 1, playsinline: 1 },
+        events: {
+          onReady() { ytReady = true; if (ytPendingId) { ytPlayer.loadVideoById(ytPendingId); ytPendingId = null; } },
+          onStateChange(e) {
+            const playing = e.data === window.YT.PlayerState.PLAYING;
+            $("musicEq")?.classList.toggle("playing", playing);
+            if ($("musicToggle")) $("musicToggle").textContent = playing ? "⏸" : "▶";
+            if (currentVideoMeta) window.LifeMate3D?.setTvStream({ ...currentVideoMeta, playing });
+          },
+        },
+      });
+    }
+    return;
+  }
+  if (ytLoadingApi) return;
+  ytLoadingApi = true;
+  window.onYouTubeIframeAPIReady = () => ensureYtApi();
+  const s = document.createElement("script");
+  s.src = "https://www.youtube.com/iframe_api";
+  document.head.appendChild(s);
+}
+
+function stopMusicPlayer() {
+  currentMusicKey = "";
+  currentVideoMeta = null;
+  ytPendingId = null;
+  if (ytReady && ytPlayer?.stopVideo) ytPlayer.stopVideo();
+  $("musicEq")?.classList.remove("playing");
+  if ($("musicBar")) $("musicBar").hidden = true;
+  window.LifeMate3D?.setTvStream(null);
+}
+
+async function syncMusicPlayer(m) {
+  const np = m && m.now_playing;
+  if (!np) { stopMusicPlayer(); return; }
+  const track = (m.tracks || []).find((t) => t.id === (np.track_id || np.id));
+  const title = track ? track.title : (pick(np, ["title", "name", "playlist_id", "track_id"]) || "Nhạc");
+  const artist = track ? track.artist : (np.artist || "");
+  const query = [title, artist].filter(Boolean).join(" ");
+  const paused = !!(np.paused || np.status === "paused");
+
+  $("musicBar").hidden = false;
+  $("musicTitle").textContent = artist ? `${title} – ${artist}` : title;
+  playYouTubeQuery(query, paused);
+}
+
+function playYouTubeVideo(data, paused = false) {
+  if (!data || !data.videoId) return;
+  currentMusicKey = data.videoId;
+  currentVideoMeta = { videoId: data.videoId, title: data.title || "YouTube", channel: data.channel || "" };
+  $("musicBar").hidden = false;
+  $("musicTitle").textContent = currentVideoMeta.title;
+  $("musicSub").textContent = currentVideoMeta.channel ? `YouTube · ${currentVideoMeta.channel}` : "YouTube";
+  ensureYtApi();
+  window.LifeMate3D?.setTvStream({ ...currentVideoMeta, playing: !paused });
+  if (ytReady && ytPlayer?.loadVideoById) {
+    ytPlayer.loadVideoById(data.videoId);
+    if (paused) ytPlayer.pauseVideo();
+  } else {
+    ytPendingId = data.videoId;
+  }
+}
+
+async function playYouTubeQuery(query, paused = false) {
+  if (!query) return;
+  $("musicBar").hidden = false;
+  if (!$("musicTitle").textContent || $("musicTitle").textContent === "—") $("musicTitle").textContent = query;
+  if (query !== currentMusicKey) {
+    currentMusicKey = query;
+    $("musicSub").textContent = "Đang tìm trên YouTube…";
+    ensureYtApi();
+    try {
+      const r = await fetch(`/api/music/search?q=${encodeURIComponent(query)}`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+      const data = await r.json();
+      if (currentMusicKey !== query) return;
+      $("musicTitle").textContent = data.title || query;
+      $("musicSub").textContent = data.channel ? `YouTube · ${data.channel}` : "YouTube";
+      currentVideoMeta = { videoId: data.videoId, title: data.title || query, channel: data.channel || "" };
+      window.LifeMate3D?.setTvStream({ ...currentVideoMeta, playing: !paused });
+      if (ytReady && ytPlayer?.loadVideoById) {
+        ytPlayer.loadVideoById(data.videoId);
+        if (paused) ytPlayer.pauseVideo();
+      } else {
+        ytPendingId = data.videoId;
+      }
+    } catch (e) {
+      $("musicSub").textContent = `Không phát được (${e.message})`;
+      $("musicEq")?.classList.remove("playing");
+    }
+  } else if (ytReady && ytPlayer) {
+    if (paused && ytPlayer.getPlayerState?.() === window.YT?.PlayerState?.PLAYING) ytPlayer.pauseVideo();
+    else if (!paused && ytPlayer.getPlayerState?.() === window.YT?.PlayerState?.PAUSED) ytPlayer.playVideo();
+  }
+}
+
 // ---------- spoken reply (browser speech synthesis) ----------
 let tts = localStorage.getItem("lifemate_tts") === "1";
 function setTts(on) {
@@ -343,10 +453,75 @@ function showQuota(left, windowSeconds) {
   el.textContent = left > 0 ? `Còn ${left} lượt hỏi trong ${span}` : `Đã hết lượt hỏi trong ${span}`;
 }
 
+// ---------- model picker: the project's model on the GPU when it has room, a free API model otherwise ----------
+const MODEL_NAMES = { "nvidia/nemotron-3.5-super-vl:free": "Nemotron 3.5 Super", "nvidia/nemotron-3-ultra-550b-a55b:free": "Nemotron 3 Ultra" };
+let backend = null, lastModels = null;
+const isLocal = (name) => (info?.local_backends || []).includes(name);
+function modelName(name) {
+  if (isLocal(name)) return "Qwen3.5-4B LoRA";
+  const id = info?.backend_models?.[name] || name;
+  return MODEL_NAMES[id] || id.split("/").pop().replace(/:free$/, "").replace(/-/g, " ");
+}
+const fallbackBackend = () => (info?.backends || []).find((n) => !isLocal(n));
+function renderBackends() {
+  const names = info.backends || [];
+  $("modelBar").hidden = !names.length || info.mode === "replay";
+  const saved = localStorage.getItem("lifemate_backend");
+  backend = names.includes(saved) ? saved : names[0];
+  $("backendSeg").hidden = names.length < 2;
+  $("backendSeg").innerHTML = names.map((n) => `<button type="button" role="radio" data-name="${esc(n)}">` +
+    (isLocal(n) ? `🖥️ Model của dự án<small>${esc(modelName(n))} · GPU</small>` : `☁️ API miễn phí<small>${esc(modelName(n))}</small>`) + `</button>`).join("");
+  updateGpu(lastModels);
+}
+function selectBackend(name, remember = false) {
+  backend = name;
+  if (remember) localStorage.setItem("lifemate_backend", name);
+  document.querySelectorAll("#backendSeg button").forEach((b) => { b.classList.toggle("active", b.dataset.name === name); b.setAttribute("aria-checked", b.dataset.name === name); });
+  const stage = document.querySelector('.stage[data-stage="llm"] b');
+  stage.textContent = isLocal(name) ? "LLM 4B" : "LLM API";
+  stage.title = modelName(name);
+}
+function updateGpu(models) {
+  lastModels = models;
+  if (!info || info.mode === "replay") return;
+  const locals = info.local_backends || [], note = $("gpuNote");
+  const gb = (mb) => (mb / 1024).toFixed(1);
+  let available = false;
+  if (!locals.length) {
+    $("modelBar").hidden = true;
+  } else if (!models) {
+    $("modelBar").hidden = true;
+  } else if (models.gpu?.ok === false) {
+    $("modelBar").hidden = false;
+    note.className = "gpu-note busy"; note.textContent = "⚠️ GPU tạm mất, đang dùng API dự phòng.";
+  } else if (models.loaded) {
+    $("modelBar").hidden = true;
+    available = true;
+  } else if (models.available) {
+    $("modelBar").hidden = true;
+    available = true;
+  } else {
+    $("modelBar").hidden = false;
+    const room = models.free_mb != null ? ` (${gb(models.free_mb)}/${gb(models.need_mb)} GB)` : "";
+    note.className = "gpu-note busy";
+    note.textContent = `⏳ GPU đang bận${room} · tạm dùng API.`;
+  }
+  document.querySelectorAll("#backendSeg button").forEach((b) => {
+    const off = isLocal(b.dataset.name) && !available;
+    b.disabled = off;
+    b.title = off ? "GPU đang bận, chưa nạp được model của dự án" : "";
+  });
+  const want = localStorage.getItem("lifemate_backend");
+  if (isLocal(backend) && !available) selectBackend(fallbackBackend() || backend);
+  else if (want && isLocal(want) && available && (info.backends || []).includes(want)) selectBackend(want);  // GPU came back: the visitor's choice again
+  else selectBackend(backend);
+}
+
 // ---------- model status (GPU worker loaded / idle / replay) ----------
 function showStatus(models, mode) {
   const el = $("modelStatus");
   if (mode === "replay") { el.hidden = false; el.className = "status replay"; el.textContent = "Xem lại bản ghi"; el.title = "GPU tắt: phát lại các lượt chạy thật"; return; }
+  updateGpu(models);
   if (!models) { el.hidden = true; return; }
   el.hidden = false;
   const g = models.gpu || {};
@@ -358,10 +533,10 @@ function showStatus(models, mode) {
   }
   if (models.loaded) {
     const left = Math.max(0, Math.round((models.unload_after - models.idle_seconds) / 60));
-    el.className = "status on"; el.textContent = "Model đang chạy" + vram;
+    el.className = "status on"; el.textContent = "Model dự án trên GPU" + vram;
     el.title = `Model đang ở trên GPU; nghỉ thêm khoảng ${left} phút không ai hỏi thì tự trả VRAM.`;
   } else {
-    el.className = "status idle"; el.textContent = "Model đang nghỉ" + vram;
+    el.className = "status idle"; el.textContent = "Model dự án đang nghỉ" + vram;
     el.title = "Model đã được gỡ khỏi GPU để nhường VRAM; yêu cầu tiếp theo sẽ nạp lại" +
       (models.last_load_seconds ? ` (lần trước mất ${models.last_load_seconds}s).` : ".");
   }
@@ -419,6 +594,31 @@ function thinking(text) {
   return el;
 }
 
+// ---------- phone layout: one panel at a time ----------
+const phone = window.matchMedia("(max-width: 760px)");
+function setView(v) {
+  $("grid").dataset.view = v;
+  document.querySelectorAll("#views button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === v);
+    if (b.dataset.view === v) b.classList.remove("has-new");
+  });
+  if (v === "chat") $("messages").scrollTop = $("messages").scrollHeight;
+  if (v === "trace") $("steps").scrollTop = $("steps").scrollHeight;
+  if (v === "home") requestAnimationFrame(() => window.LifeMate3D?.resize());
+}
+function markView(v, cls, on = true) {  // dot on a tab: "live" while running, "has-new" until the tab is opened
+  if (cls === "has-new" && $("grid").dataset.view === v) return;
+  document.querySelector(`#views button[data-view="${v}"]`)?.classList.toggle(cls, on);
+}
+function peekButtons(el, items) {
+  for (const [view, label] of items) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "peek"; b.textContent = label;
+    b.addEventListener("click", () => setView(view));
+    el.appendChild(b);
+  }
+}
+
 // ---------- chat ----------
 function bubble(cls, text, meta = "") {
   $("hint")?.remove();
@@ -448,13 +648,23 @@ async function ask({ text, wav }) {
   let loadSeconds = 0, loadTimer = null;
   const userBubble = text ? bubble("user", text) : bubble("user", "🎤 …");
   const pending = bubble("bot pending", "Đang xử lý…");
-  let spin = null;
+  peekButtons(pending, [["trace", "⚙️ Xem agent đang làm"]]);
+  markView("trace", "live");
+  let spin = null, pendingMusicQuery = "", ytTurnOverride = false;
   const swapSpin = (el) => { spin?.remove(); spin = el; if (el) steps.appendChild(el); steps.scrollTop = steps.scrollHeight; };
 
   const form = new FormData();
-  if (wav) { form.append("audio", wav, "voice.wav"); setStage("asr", "active"); swapSpin(thinking("Đang nghe và chuyển giọng nói thành chữ…")); }
-  else form.append("text", text);
-  if (!$("backendWrap").hidden) form.append("backend", $("backend").value);
+  if (wav) {
+    form.append("audio", wav, "voice.wav");
+    setStage("asr", "active");
+    swapSpin(thinking("Đang nghe và chuyển giọng nói thành chữ…"));
+    window.LifeMate3D?.setPhase("asr", "🎤 Bot đang nghe…");
+  } else {
+    form.append("text", text);
+    window.LifeMate3D?.setPhase("thinking", "🧠 Bot đang đọc yêu cầu…");
+  }
+  let used = backend;
+  if (backend) form.append("backend", backend);
 
   try {
     const resp = await fetch("/api/ask", { method: "POST", body: form });
@@ -481,9 +691,11 @@ async function ask({ text, wav }) {
     swapSpin(null);
     pending.className = "bubble bot error";
     pending.textContent = "Lỗi: " + e.message;
+    window.LifeMate3D?.setPhase("idle");
   } finally {
     swapSpin(null);
     clearInterval(loadTimer);
+    markView("trace", "live", false);
     setBusy(false);
     pollStatus();
   }
@@ -491,20 +703,31 @@ async function ask({ text, wav }) {
   function handle(ev) {
     if (ev.type === "world") {  // replay: every recorded request starts from the original household
       state = structuredClone(ev.state); initial = structuredClone(ev.state); before = structuredClone(ev.state); renderTiles();
+    } else if (ev.type === "fallback") {
+      used = ev.to;
+      selectBackend(ev.to);
+      const room = ev.free_mb != null ? ` (còn trống ${(ev.free_mb / 1024).toFixed(1)} GB, cần khoảng ${(ev.need_mb / 1024).toFixed(1)} GB)` : "";
+      const el = document.createElement("div");
+      el.className = "fallback";
+      el.textContent = `⏳ GPU vừa bận việc khác${room}, nên câu này chạy bằng ${modelName(ev.to)} qua API.`;
+      steps.appendChild(el);
+      pollStatus();
     } else if (ev.type === "loading") {
       const el = document.createElement("div");
       el.className = "loadbox";
       const hint = ev.expected_seconds ? ` (lần trước mất ${Math.round(ev.expected_seconds)}s)` : "";
-      el.innerHTML = `<span class="spinner"></span><span>Model đang nghỉ để nhường GPU cho việc khác, đang nạp lại lên GPU… <b id="loadSec">0</b>s${hint}</span>`;
+      const what = ev.what === "asr" ? "Đang nạp model nhận dạng giọng nói…" : "Model của dự án đang nghỉ để nhường GPU, đang nạp lại lên GPU…";
+      el.innerHTML = `<span class="spinner"></span><span>${what} <b id="loadSec">0</b>s${hint}</span>`;
       swapSpin(el);
-      $("modelStatus").className = "status loading"; $("modelStatus").textContent = "Đang nạp model"; $("modelStatus").hidden = false;
+      if (ev.what !== "asr") { $("modelStatus").className = "status loading"; $("modelStatus").textContent = "Đang nạp model"; $("modelStatus").hidden = false; }
       const t0 = performance.now();
       loadTimer = setInterval(() => { const s = document.getElementById("loadSec"); if (s) s.textContent = Math.round((performance.now() - t0) / 1000); }, 500);
     } else if (ev.type === "loaded") {
       clearInterval(loadTimer);
-      loadSeconds = ev.seconds || 0;
+      loadSeconds += ev.seconds || 0;
       swapSpin(null);
-      const n = document.createElement("p"); n.className = "muted"; n.textContent = `Đã nạp model lên GPU trong ${loadSeconds}s.`;
+      const n = document.createElement("p"); n.className = "muted";
+      n.textContent = ev.what === "asr" ? `Đã nạp model nhận dạng giọng nói lên ${ev.device === "cpu" ? "CPU (GPU đang đầy)" : "GPU"} trong ${ev.seconds}s.` : `Đã nạp model lên GPU trong ${ev.seconds}s.`;
       steps.appendChild(n);
       pollStatus();
     } else if (ev.type === "queued" && ev.ahead > 0) swapSpin(thinking(`Đang chờ ${ev.ahead} yêu cầu khác…`));
@@ -518,20 +741,33 @@ async function ask({ text, wav }) {
     } else if (ev.type === "step") {
       setStage("llm", "active");
       swapSpin(thinking(ev.step === 0 ? "LLM đang đọc yêu cầu và chọn tool…" : `Bước ${ev.step + 1}: LLM đọc kết quả, quyết định làm tiếp…`));
+      window.LifeMate3D?.setPhase("thinking", "🧠 Bot đang suy nghĩ…");
     } else if (ev.type === "call") {
       setStage("tools", "active");
       spin?.remove(); spin = null;
       steps.appendChild(callCard(ev));
       steps.scrollTop = steps.scrollHeight;
+      window.LifeMate3D?.onToolCall(ev);
+      if (ev.name === "music.list_tracks" && ev.arguments) {
+        pendingMusicQuery = ev.arguments.query || ev.arguments.q || ev.arguments.title || "";
+      } else if (ev.name === "music.play") {
+        pendingMusicQuery = "";
+      }
       if (ev.changed && Object.keys(ev.changed).length) {
         Object.assign(state, ev.changed);
-        renderTiles(Object.keys(ev.changed));
+        if (!ytTurnOverride) renderTiles(Object.keys(ev.changed));
       }
+    } else if (ev.type === "yt_play") {
+      pendingMusicQuery = "";
+      ytTurnOverride = true;
+      playYouTubeVideo(ev, false);
     } else if (ev.type === "responding") {
       setStage("llm", "done"); setStage("tools", "done"); setStage("reply", "active");
       swapSpin(thinking("Đang soạn câu trả lời…"));
+      window.LifeMate3D?.setPhase("reply", "💬 Bot đang trả lời…");
     } else if (ev.type === "done") {
       setStage("reply", "done");
+      window.LifeMate3D?.setPhase("idle");
       swapSpin(null);
       const lines = diffStates(before, state);
       if (lines.length) steps.appendChild(changesBox(lines));
@@ -541,13 +777,22 @@ async function ask({ text, wav }) {
       }
       pending.className = "bubble bot";
       pending.textContent = ev.reply || ev.final_text || "Xong.";
+      const spoken = pending.textContent;
+      peekButtons(pending, [["trace", `⚙️ ${ev.tool_calls.length} lời gọi tool`], ...(lines.length ? [["home", `🏠 ${lines.length} thay đổi`]] : [])]);
+      markView("trace", "has-new");
+      if (ev.changed.length) markView("home", "has-new");
       const t = ev.timing;
-      $("timing").textContent = (ev.replayed ? "▶ bản ghi · " : "") + `${ev.tool_calls.length} lời gọi · ${ev.steps} bước LLM · ${ev.prompt_tokens} token prompt · ` +
+      $("timing").textContent = (ev.replayed ? "▶ bản ghi · " : used ? modelName(used) + " · " : "") + `${ev.tool_calls.length} lời gọi · ${ev.steps} bước LLM · ${ev.prompt_tokens} token prompt · ` +
         `tổng ${(t.total + loadSeconds).toFixed(1)}s`;
       $("timing").insertAdjacentHTML("beforeend", latencyBar(t, loadSeconds));
       steps.scrollTop = steps.scrollHeight;
-      speak(pending.textContent);
-      if (ev.changed.length) renderTiles(ev.changed);
+      speak(spoken);
+      if (ev.changed.length && !ytTurnOverride) renderTiles(ev.changed);
+      if (pendingMusicQuery && !(state.music && state.music.now_playing)) {
+        $("musicTitle").textContent = pendingMusicQuery;
+        playYouTubeQuery(pendingMusicQuery, false);
+        pendingMusicQuery = "";
+      }
     } else if (ev.type === "error") {
       pending.className = "bubble bot error";
       pending.textContent = "Lỗi: " + ev.message;
@@ -557,11 +802,30 @@ async function ask({ text, wav }) {
 
 // ---------- recording: 16 kHz mono 16-bit WAV, encoded in the browser ----------
 let recorder = null;
+function micError(e) {
+  const ua = navigator.userAgent;
+  const inApp = /Zalo|FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|TikTok|; wv\)/i.test(ua);
+  let msg;
+  if (!window.isSecureContext) msg = "Trang đang mở qua http nên trình duyệt chặn micro. Hãy mở bằng địa chỉ https.";
+  else if (inApp || !navigator.mediaDevices?.getUserMedia) msg = "Trình duyệt trong app (Zalo, Messenger…) không cho dùng micro. Bấm ⋯ rồi chọn “Mở bằng trình duyệt” (Chrome/Safari), hoặc gõ yêu cầu.";
+  else if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) msg = "Micro đang bị chặn. Bấm biểu tượng 🔒/ⓘ cạnh thanh địa chỉ → Quyền → Micro → Cho phép, rồi thử lại. Trên iPhone: Cài đặt → Safari → Micro.";
+  else if (e && (e.name === "NotFoundError" || e.name === "OverconstrainedError")) msg = "Không tìm thấy micro trên thiết bị.";
+  else if (e && e.name === "NotReadableError") msg = "Micro đang bị app khác dùng (cuộc gọi, ghi âm…). Tắt app đó rồi thử lại.";
+  else msg = "Không mở được micro" + (e ? ": " + (e.message || e.name) : "") + ".";
+  bubble("bot error", "🎤 " + msg);
+}
 async function startRec() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { micError(null); return; }
+  // Create and resume the AudioContext inside the tap itself: iOS Safari keeps a context made after an await suspended,
+  // which records nothing.
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new Ctx();
+  const resumed = ctx.resume().catch(() => {});
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
-  catch (e) { alert("Không mở được micro: " + e.message + "\n(Trình duyệt chỉ cho dùng micro trên https hoặc localhost.)"); return; }
-  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch (e) { ctx.close(); micError(e); return; }
+  await resumed;
+  if (ctx.state !== "running") await ctx.resume().catch(() => {});
   const src = ctx.createMediaStreamSource(stream);
   const proc = ctx.createScriptProcessor(4096, 1, 1);
   const chunks = [];
@@ -586,6 +850,7 @@ function stopRec(send) {
   const rate = ctx.sampleRate; ctx.close();
   if (!send) return;
   const total = chunks.reduce((n, c) => n + c.length, 0);
+  if (total === 0) { bubble("bot error", "🎤 Không nhận được âm thanh từ micro. Thử tải lại trang, hoặc mở bằng Chrome/Safari."); return; }
   if (total < rate * 0.3) { bubble("bot error", "Bản ghi quá ngắn, bấm micro, nói xong rồi bấm lần nữa."); return; }
   const pcm = new Float32Array(total); let o = 0; for (const c of chunks) { pcm.set(c, o); o += c.length; }
   ask({ wav: encodeWav(resample(pcm, rate, 16000), 16000) });
@@ -614,11 +879,8 @@ function applyInfo(data) {
   $("userName").textContent = data.user.name;
   $("appCount").textContent = data.apps.length;
   const d = new Date(data.clock.slice(0, 19));
-  $("clock").textContent = "🕒 Trong nhà: " + d.toLocaleString("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-  if (data.backends.length > 1) {
-    $("backendWrap").hidden = false;
-    $("backend").innerHTML = data.backends.map((b) => `<option>${esc(b)}</option>`).join("");
-  }
+  $("clock").textContent = "🕒 " + d.toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", weekday: "short", day: "2-digit", month: "2-digit" });
+  renderBackends();
   if (data.mode === "replay") {
     $("replayBanner").hidden = false;
     $("textInput").disabled = true; $("sendBtn").disabled = true;
@@ -653,12 +915,25 @@ function setExamples(texts) {
 
 async function boot() {
   setExamples(null);
+  $("views").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setView(b.dataset.view); });
+  $("homeTabs")?.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const mode = b.dataset.home;
+    document.querySelectorAll("#homeTabs button").forEach((x) => x.classList.toggle("active", x === b));
+    $("home3d").hidden = mode !== "3d";
+    $("tiles").hidden = mode !== "tiles";
+    if (mode === "3d") requestAnimationFrame(() => window.LifeMate3D?.resize());
+  });
+  if (["#trace", "#home"].includes(location.hash)) setView(location.hash.slice(1));
   $("exTabs").addEventListener("click", (e) => { const t = e.target.closest(".tab"); if (t) showGroup(t.dataset.key); });
   $("ttsBtn").addEventListener("click", () => setTts(!tts));
+  $("backendSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled && !busy) selectBackend(b.dataset.name, true); });
   setTts(tts);
   if ("speechSynthesis" in window) speechSynthesis.getVoices();  // voices load asynchronously
   setInterval(pollStatus, 15000);
   $("examples").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (b) ask({ text: b.textContent }); });
+  $("examples").addEventListener("wheel", (e) => { if (phone.matches && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { $("examples").scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
   $("composer").addEventListener("submit", (e) => { e.preventDefault(); const t = $("textInput").value.trim(); if (t) { $("textInput").value = ""; ask({ text: t }); } });
   $("micBtn").addEventListener("click", () => (recorder ? stopRec(true) : busy ? null : startRec()));
   $("resetBtn").addEventListener("click", async () => {
@@ -670,6 +945,12 @@ async function boot() {
   });
   $("howBtn").addEventListener("click", () => $("howDialog").showModal());
   $("howClose").addEventListener("click", () => $("howDialog").close());
+  $("musicToggle")?.addEventListener("click", () => {
+    if (!ytReady || !ytPlayer) return;
+    if (ytPlayer.getPlayerState?.() === window.YT?.PlayerState?.PLAYING) ytPlayer.pauseVideo();
+    else ytPlayer.playVideo();
+  });
+  $("musicStop")?.addEventListener("click", stopMusicPlayer);
   const r = await fetch("/api/info");
   const data = await r.json();
   applyInfo(data);

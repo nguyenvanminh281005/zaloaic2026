@@ -1,0 +1,10 @@
+{
+  "backend": "api",
+  "model": "nvidia/nemotron-3.5-super-vl:free",
+  "base_url": "https://openrouter.ai/api/v1",
+  "api_key_env": "OPEN_ROUTER_API_KEY",
+  "max_new_tokens": 1024,
+  "context_limit": 131072,
+  "timeout": 120,
+  "extra_body": {"reasoning": {"enabled": false}, "usage": {"include": true}}
+}

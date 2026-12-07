@@ -61,7 +61,7 @@ def test_api_returns_429(tmp_path: Path):
         def session(self, sid):
             return "s", object()
 
-        def run(self, s, backend, text, data):
+        def run(self, s, backend, text, data, who=None):
             yield 'data: {"type": "done"}\n\n'
 
     client = TestClient(create_app(FakeDemo(), RateLimiter([(2, 600)], [])))
@@ -98,3 +98,27 @@ def test_tts_endpoint():
     r = client.post("/api/tts", data={"text": "Dạ, em đã bật đèn rồi anh."})
     assert r.status_code == 200 and r.content[:4] == b"RIFF" and len(r.content) > 20000
     assert client.post("/api/tts", data={"text": " "}).status_code == 400
+
+
+def test_side_limits(monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    import app as app_mod
+
+    monkeypatch.setenv("YOUTUBE_API_KEY", "x")
+    monkeypatch.setattr(app_mod, "_yt_search", lambda q: app_mod._YT_CACHE.setdefault(app_mod.norm(q), {"videoId": "v"}))
+    monkeypatch.setattr(app_mod, "_YT_CACHE", {})
+
+    class FakeDemo:
+        def session(self, sid):
+            return "s", object()
+
+    client = TestClient(app_mod.create_app(FakeDemo(), None, None, {"music": RateLimiter([(2, 600)], [])}))
+    visitor = {"CF-Connecting-IP": "203.0.113.7"}
+    assert client.get("/api/music/search", params={"q": "a"}, headers=visitor).status_code == 200
+    assert client.get("/api/music/search", params={"q": "b"}, headers=visitor).status_code == 200
+    r = client.get("/api/music/search", params={"q": "c"}, headers=visitor)
+    assert r.status_code == 429 and "Tìm nhạc" in r.json()["detail"]
+    assert client.get("/api/music/search", params={"q": "a"}, headers=visitor).status_code == 200  # cached: free
+    assert client.get("/api/music/search", params={"q": "d"}).status_code == 200  # local: no limit

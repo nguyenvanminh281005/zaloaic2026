@@ -2,75 +2,119 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
 <title>LifeMate · Trợ lý giọng nói tiếng Việt</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=20261206k">
 </head>
 <body>
 <header class="top">
   <div class="brand">
     <div class="logo">LM</div>
-    <div>
+    <div class="brand-text">
       <h1>LifeMate</h1>
-      <p class="sub">Nói tiếng Việt → AI hiểu → thao tác trên điện thoại &amp; nhà thông minh</p>
+      <span class="clock" id="clock" title="Giờ mô phỏng trong nhà"></span>
     </div>
   </div>
   <div class="controls">
     <span class="status" id="modelStatus" hidden></span>
-    <span class="clock" id="clock" title="Giờ trong ngôi nhà mô phỏng"></span>
-    <label class="backend" id="backendWrap" hidden>Model
-      <select id="backend"></select>
-    </label>
-    <button class="ghost" id="ttsBtn" title="Đọc to câu trả lời (Piper TTS chạy trên CPU của server)">🔇 Đọc to</button>
-    <button class="ghost" id="howBtn">Cách hoạt động</button>
-    <button class="ghost" id="resetBtn" title="Đưa ngôi nhà về trạng thái ban đầu">Làm lại</button>
+    <button class="ghost" id="ttsBtn" title="Đọc to câu trả lời">🔇 Đọc to</button>
+    <button class="ghost" id="howBtn" title="Cách hệ thống hoạt động">?</button>
+    <button class="ghost" id="resetBtn" title="Đưa ngôi nhà về trạng thái ban đầu">↻ Làm lại</button>
   </div>
 </header>
 <div class="replay-banner" id="replayBanner" hidden>
-  ▶ <b>Chế độ xem lại:</b> máy chủ GPU đang tắt, nên trang phát lại các lượt chạy thật đã ghi (đúng lời gọi tool, đúng thời gian).
-  Chọn một câu mẫu để xem; micro và ô gõ sẽ mở lại khi model chạy trực tiếp.
+  ▶ <b>Chế độ xem lại:</b> đang phát các lượt chạy đã ghi sẵn. Chọn một câu mẫu bên dưới để xem.
 </div>
 
-<main class="grid">
+<nav class="views" id="views" role="tablist">
+  <button type="button" data-view="chat" class="active">💬 Trò chuyện</button>
+  <button type="button" data-view="trace">⚡ Agent<span class="dot"></span></button>
+  <button type="button" data-view="home">🏠 Ngôi nhà<span class="dot"></span></button>
+</nav>
+
+<main class="grid" id="grid" data-view="chat">
   <section class="panel chat">
-    <h2><span class="num">1</span> Bạn nói</h2>
+    <div class="panel-head">
+      <h2>💬 Trò chuyện</h2>
+      <div class="seg" id="backendSeg" role="radiogroup" aria-label="Chọn model"></div>
+    </div>
+    <div class="modelbar" id="modelBar" hidden>
+      <p class="gpu-note" id="gpuNote"></p>
+    </div>
     <div class="messages" id="messages">
       <div class="hint" id="hint">
-        Bấm vào micro rồi nói một yêu cầu, hoặc chọn một câu mẫu bên dưới.<br>
-        Bạn đang ở trong nhà của <b id="userName"></b>, có <span id="appCount"></span> app.
+        Xin chào! Nói hoặc nhập yêu cầu để điều khiển nhà của <b id="userName"></b> (<span id="appCount"></span> ứng dụng).
       </div>
     </div>
     <div class="quota" id="quota" hidden></div>
-    <div class="tabs" id="exTabs" role="tablist"></div>
-    <div class="examples" id="examples"></div>
+    <div class="prompt-dock">
+      <div class="tabs" id="exTabs" role="tablist"></div>
+      <div class="examples" id="examples"></div>
+    </div>
     <form class="composer" id="composer">
       <button type="button" class="mic" id="micBtn" title="Bấm để nói, bấm lần nữa để gửi">
-        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.93V22h2v-3.07A7 7 0 0 0 19 12h-2Z"/></svg>
+        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.93V22h2v-3.07A7 7 0 0 0 19 12h-2Z"/></svg>
       </button>
-      <input id="textInput" maxlength="400" placeholder="…hoặc gõ yêu cầu bằng tiếng Việt" autocomplete="off">
+      <input id="textInput" maxlength="400" placeholder="Nói hoặc nhập yêu cầu…" autocomplete="off">
       <button class="send" id="sendBtn" type="submit">Gửi</button>
     </form>
     <div class="recbar" id="recbar" hidden><span class="dot"></span> Đang nghe… <span id="recTime">0.0</span>s · bấm micro để gửi</div>
   </section>
 
   <section class="panel trace">
-    <h2><span class="num">2</span> Agent làm gì</h2>
-    <div class="pipeline" id="pipeline">
-      <div class="stage" data-stage="asr"><b>ASR</b><span>giọng → chữ</span></div>
-      <div class="arrow">→</div>
-      <div class="stage" data-stage="llm"><b>LLM 4B</b><span>chọn tool</span></div>
-      <div class="arrow">→</div>
-      <div class="stage" data-stage="tools"><b>App</b><span>thực thi</span></div>
-      <div class="arrow">→</div>
-      <div class="stage" data-stage="reply"><b>Trả lời</b><span>bằng lời</span></div>
+    <div class="panel-head">
+      <h2>⚡ Agent</h2>
     </div>
-    <div class="steps" id="steps"><p class="muted">Các lời gọi tool sẽ hiện ở đây, từng bước một.</p></div>
+    <div class="pipeline" id="pipeline">
+      <div class="stage" data-stage="asr"><b>ASR</b></div>
+      <div class="arrow">→</div>
+      <div class="stage" data-stage="llm"><b>LLM</b></div>
+      <div class="arrow">→</div>
+      <div class="stage" data-stage="tools"><b>App</b></div>
+      <div class="arrow">→</div>
+      <div class="stage" data-stage="reply"><b>Trả lời</b></div>
+    </div>
+    <div class="steps" id="steps"><p class="muted empty-trace">Chưa có lượt chạy nào.</p></div>
     <div class="timing" id="timing"></div>
   </section>
 
   <section class="panel home">
-    <h2><span class="num">3</span> Ngôi nhà &amp; điện thoại <span class="h2hint" id="tileHint">bấm vào một ô để lấy câu gợi ý</span></h2>
-    <div class="tiles" id="tiles"></div>
+    <div class="panel-head">
+      <h2>🏠 Ngôi nhà</h2>
+      <div class="home-tabs" id="homeTabs" role="tablist">
+        <button type="button" data-home="3d" class="active">🧊 3D</button>
+        <button type="button" data-home="tiles">📱 18 App</button>
+      </div>
+      <span id="tileHint" hidden></span>
+    </div>
+    <div class="home3d" id="home3d">
+      <canvas id="scene3d"></canvas>
+      <div class="hud-top">
+        <div class="bot-pill" id="botStatus"><span class="bot-dot"></span><span id="botStatusText">🤖 Bot đang tung tăng</span></div>
+        <div class="cam-pills" id="camPills">
+          <button type="button" data-cam="overview" class="active">Toàn cảnh</button>
+          <button type="button" data-cam="floor1">Tầng 1</button>
+          <button type="button" data-cam="floor2">Tầng 2</button>
+          <button type="button" data-cam="follow">Theo Bot</button>
+        </div>
+      </div>
+      <div class="hud-bottom">
+        <div class="hud-stats" id="hudStats"></div>
+      </div>
+      <div class="hud-toast" id="hudToast" hidden></div>
+    </div>
+    <div class="tiles" id="tiles" hidden></div>
+    <div class="music-bar" id="musicBar" hidden>
+      <div class="eq" id="musicEq"><span></span><span></span><span></span></div>
+      <div class="music-meta">
+        <b id="musicTitle">—</b>
+        <small id="musicSub">YouTube</small>
+      </div>
+      <button type="button" class="music-btn" id="musicToggle" title="Phát / Tạm dừng">⏸</button>
+      <button type="button" class="music-btn" id="musicStop" title="Tắt nhạc">✕</button>
+      <div id="ytWrap" style="position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;"><div id="ytPlayer"></div></div>
+    </div>
   </section>
 </main>
 
@@ -97,11 +141,15 @@
       <tr><td>+ ASR blend (Gipformer MWER + LM chấm ứng viên)</td><td><b>71,26</b></td></tr>
     </table>
     <p class="muted">Trên 300 mẫu dev với transcript chuẩn, LoRA nâng điểm agent từ 56,66 lên 78,15.</p>
+    <p class="muted"><b>Hai lựa chọn model.</b> “Model của dự án” là Qwen3.5-4B LoRA ở trên, chạy trên GPU của máy chủ (cần khoảng 11 GB VRAM trống).
+      GPU này còn dùng để huấn luyện, nên khi nó bận, trang dùng <b>Nemotron 3.5 Super</b> (NVIDIA, gọi qua API miễn phí của OpenRouter) với cùng prompt và cùng các luật.
+      Nhận dạng giọng nói luôn là PhoWhisper fine-tune của dự án (khoảng 2 GB VRAM, chạy trên CPU nếu GPU đầy).</p>
     <p class="muted">Ngôi nhà ở đây là dữ liệu mô phỏng; mỗi người xem có một bản riêng, bấm “Làm lại” để đưa về ban đầu.
       Đồng hồ trong nhà cố định ở thời điểm của dữ liệu, nên “ngày mai” tính theo đồng hồ đó.</p>
   </article>
 </dialog>
 
-<script src="/static/app.js"></script>
+<script type="module" src="/static/scene3d.js?v=20261206k"></script>
+<script src="/static/app.js?v=20261206k"></script>
 </body>
 </html>

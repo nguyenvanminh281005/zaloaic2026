@@ -20,6 +20,14 @@ def client_ip(headers: Dict[str, str]) -> Optional[str]:
     return ip.strip() if ip else None
 
 
+VISITOR_HEADERS = {"ip": "cf-connecting-ip", "country": "cf-ipcountry", "region": "cf-region", "city": "cf-ipcity"}
+
+
+def visitor(headers: Dict[str, str]) -> Dict[str, str]:
+    """IP and IP-based location from Cloudflare's headers (region/city need "Add visitor location headers"); empty if local."""
+    return {k: headers[h].strip() for k, h in VISITOR_HEADERS.items() if headers.get(h, "").strip()}
+
+
 def fmt_wait(seconds: float) -> str:
     seconds = max(1, int(seconds + 0.999))
     if seconds < 60:

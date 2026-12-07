@@ -12,6 +12,9 @@ services:
     ports: ["127.0.0.1:3636:3636"]
     environment:
       IDLE_MINUTES: "${IDLE_MINUTES:-15}"
+      OPEN_ROUTER_API_KEY: "${OPEN_ROUTER_API_KEY:-}"            # from .env, for `demo.sh api`
+      YOUTUBE_API_KEY: "${YOUTUBE_API_KEY:-}"                    # from .env, for /api/music/search
+      SSL_CERT_FILE: /opt/env/ssl/cert.pem                         # the env's OpenSSL looks under the host path otherwise (https for API backends)
     command: ${LIFEMATE_ARGS:-}
     volumes:
       - /mnt/data/Application/miniconda3/envs/aime:/opt/env:ro   # Python 3.12 + vLLM 0.26 + torch 2.11 (cu128)
