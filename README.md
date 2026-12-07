@@ -2,9 +2,9 @@
 
 Speak a request in Vietnamese ("Tắt đèn phòng khách rồi bật điều hoà 26 độ"), and the agent calls the right tools on a phone and smart-home simulator (alarms, calendar, messages, wallet, lights, ...) until the apps end up in the state the user wanted. Built for **Zalo AI Challenge 2026, LifeMate track**: **rank 98 of 2,200 teams**.
 
-**Live demo:** https://zalo-aic.nvming.id.vn: speak or type, watch ASR → tool calls → app state → spoken reply, on a simulated 18-app household.
+**Live demo:** https://zalo-aic.nvming.id.vn: speak or type, watch ASR → tool calls → app state → spoken reply, on a simulated 18-app household shown as a 3D house where a robot walks to each device the agent changes. Pick the project's fine-tuned 4B model (local GPU) or a free API model.
 
-![LifeMate demo: one request turns off every light that is on and arms the home security, tool call by tool call](docs/img/demo.gif)
+![LifeMate demo: one request to the fine-tuned 4B model turns off every light that is on and arms the home security; the robot in the 3D house flips each switch as the tool calls run](docs/img/demo.gif)
 
 Constraints of the challenge: the whole system under 6B parameters (LLM under 5B, context ≤ 16k tokens), fully offline, ≤ 30 s per request on one GPU, deterministic decoding. A sample scores 0 if the final app state is wrong, otherwise the F1 of its tool calls.
 
@@ -40,12 +40,12 @@ audio ─► ASR ─► agent loop (LLM ⇄ tools) ─► app state + tool calls
 
 - **ASR:** PhoWhisper-medium fine-tuned on the challenge audio (SpecAugment, noise/speed augmentation, MWER), several runs averaged into a model soup with Optuna-chosen weights, speed TTA. For the submission it is blended with a 5-fold Gipformer RNN-T; where the two disagree, an LM scores the candidates. Details: [docs/ASR_PROGRESS.md](docs/ASR_PROGRESS.md), [docs/ASR_BLEND.md](docs/ASR_BLEND.md).
 - **Agent:** Qwen3.5-4B with a LoRA trained on 1.1k tool-call traces. The prompt holds the tool schemas, a date table, and examples retrieved with BM25. Rules in code wrap the model: drop rarely used optional arguments, block repeated calls, give hints after empty look-ups, ask for missing information instead of guessing. Every call is validated against the schema before it runs.
-- **Demo server:** FastAPI + vLLM in Docker. Models load on the first request and free the GPU after 15 idle minutes. Spoken replies use Piper TTS on the CPU, and each visitor IP has a request limit. Details: [docs/DEMO.md](docs/DEMO.md).
+- **Demo server:** FastAPI + vLLM in Docker, with a three.js view of the household. The default backend is a free API model (Nemotron via OpenRouter); the project's model loads on the GPU when a visitor picks it and the GPU has room (otherwise the request falls back to the API) and frees the GPU after idle minutes. Spoken replies use Piper TTS on the CPU; requests, music search and TTS have per-IP limits. Details: [docs/DEMO.md](docs/DEMO.md).
 
 ## Run
 
 ```bash
-bash demo.sh on          # web demo in Docker at http://127.0.0.1:3636 (off | restart | status | logs | replay)
+bash demo.sh on          # web demo in Docker at http://127.0.0.1:3636 (off | restart | status | logs | replay | api)
 PYTHONPATH=. python -m pytest -q
 ```
 
